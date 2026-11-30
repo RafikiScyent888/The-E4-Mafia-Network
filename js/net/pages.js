@@ -15,6 +15,7 @@ export function tabsFor(sim, id) {
     router: [["status", "Status"], ["dhcp", "LAN & DHCP"], ["clients", "DHCP clients"], ["wifi", "Wi-Fi"], ["forward", "Port forwarding"]],
     rogue: [["admin", "Admin page"]],
     modem: [["lights", "Lights"], ["status", "Status page"]],
+    ont: [["lights", "Lights"]],   /* provider B's fibre terminal (Level 5, work order 5) */
     switch: [["lights", "Lights"]],
     mswitch: [["lights", "Lights"]],
     brouter: [["lights", "Lights"]],
@@ -209,6 +210,12 @@ export function page(sim, id, key, opts) {
       const log = syn ? ["Cable Modem Reboot due to power reset", "DHCP renew: WAN address handed to the router"] : sig ? ["No Ranging Response received - T3 time-out"] : ["SYNC Timing Synchronization failure - Failed to acquire QAM/QPSK symbol timing", "No Ranging Response received - T3 time-out"];
       return { kind: "rows", title: "Status page", rows: rows, log: log, facts: { page: "modem-status", synced: syn, signal: sig } };
     }
+  }
+  if (x.kind === "ont" && key === "lights") {   /* provider B's fibre terminal: power, the provider's light on the fibre, the alarm, the Ethernet to the router */
+    const b = sim.net.isp2 || {}, pon = sim.on(id) && b.up && !b.outage, c = sim.net.cables.find(function (k) { return k.a.dev === id || k.b.dev === id; }), eth = !!c && sim.cableUp(c);
+    const L = { POWER: sim.on(id) ? "on" : "off", PON: pon ? "on" : sim.on(id) ? "blinking" : "off", ALARM: sim.on(id) && !pon ? "on" : "off", "LINK/ACT": eth ? "blinking" : "off", ETHERNET: eth ? "on" : "off" };
+    const say = { on: "on (steady)", off: "off", blinking: "blinking" }, mean = { POWER: "power", PON: "the provider's light on the fibre: steady once the terminal is registered", ALARM: "red: no light from the provider", "LINK/ACT": "traffic on the Ethernet port", ETHERNET: "Ethernet to the router: a link" };
+    return { kind: "lights", title: "Lights", lights: Object.keys(L).map(function (k) { return { name: k, state: L[k], text: say[L[k]], mean: mean[k] }; }), facts: { page: id + "-lights", lights: L } };
   }
   if ((x.kind === "switch" || x.kind === "mswitch") && key === "lights") {
     const rows = [], n = x.kind === "mswitch" ? 24 : x.ports || 5;

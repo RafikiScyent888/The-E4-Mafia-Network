@@ -484,3 +484,94 @@ test("EN-J4: rungs and the ladder; a saved job replays exactly; the help never n
   const R = B.restore(EJ4, JSON.parse(JSON.stringify(B.save(U))));
   assert.equal(JSON.stringify(R.sim.net), JSON.stringify(U.sim.net));
 });
+
+/* ---------------------------------------------------------------- EN-J5, a second provider and BGP at the edge */
+const EJ5 = ENTERPRISE_JOBS.find((d) => d.id === "EN-J5");
+const solve5 = (J, swap) => { const acts = EJ5.solve(J.v); return swap ? swap(acts) : acts; };
+
+test("EN-J5 starts with its work still to do, for the real reason; the walk-through passes every line", () => {
+  for (const s of seeds.slice(0, Math.max(1, N - 1))) {
+    let J = B.open(EJ5, s), c = B.check(J);
+    for (const r of c.res) { if (EJ5.already.indexOf(r.id) >= 0) assert.ok(r.ok, s + " " + r.id + " met before any work: " + r.ev); else { assert.equal(r.ok, false, s + " " + r.id); assert.ok(r.ev && r.ev.length > 10); } }
+    assert.equal(line(J, "ont").cause, "cable"); assert.equal(line(J, "links").cause, "dhcp"); assert.equal(line(J, "sess").cause, "proc"); assert.equal(line(J, "ann").cause, "none");
+    assert.equal(line(J, "prim").cause, "onedef"); assert.equal(line(J, "nat").cause, "iface"); assert.equal(line(J, "fail").cause, "noroute");
+    J = B.open(EJ5, s); run(J, EJ5.solve(J.v)); c = B.check(J);
+    for (const r of c.res) assert.ok(r.ok, s + " " + r.id + " not met after the walk-through: " + r.ev);
+    assert.equal(J.done, true);
+  }
+});
+
+test("EN-J5: the edge router's own view: both sessions, the BGP table and its best paths, B* and Null0 in the routes, what's announced, the pool, the campus's default; then provider A's line pulled", () => {
+  const s = seeds[0], J = B.open(EJ5, s); run(J, EJ5.solve(J.v)); const p = J.v.plan, G = p.bgp, K = G.block, esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const [sum, tbl, rt, adv, nat] = sshOn(J, gearAddr(p, "edge"), ["show ip bgp summary", "show ip bgp", "show ip route", "show ip bgp neighbors " + G.B.peer + " advertised-routes", "show running-config | include nat"]);
+  assert.match(sum, /BGP router identifier \S+, local AS number 65010/); assert.match(sum, new RegExp("^" + esc(G.A.peer) + "\\s+4\\s+64500\\s.*\\s1$", "m"), "provider A Established, one prefix"); assert.match(sum, new RegExp("^" + esc(G.B.peer) + "\\s+4\\s+64510\\s.*\\s1$", "m"), "provider B Established, one prefix");
+  assert.match(tbl, new RegExp("^ \\*>  0\\.0\\.0\\.0\\s+" + esc(G.A.peer) + "\\s+0\\s+200 64500 i$", "m"), "provider A's default the best path, weight 200"); assert.match(tbl, new RegExp("^ \\*\\s+" + esc(G.B.peer) + "\\s+0\\s+0 64510 i$", "m"), "provider B's default valid, not best");
+  assert.match(tbl, new RegExp("^ \\*>  " + esc(K.net) + "/29\\s*\\n\\s+0\\.0\\.0\\.0\\s+0\\s+32768 i$", "m"), "Rafiki's own block, weight 32768");
+  assert.match(rt, new RegExp("^B\\*\\s+0\\.0\\.0\\.0/0 \\[20/0\\] via " + esc(G.A.peer) + ", GigabitEthernet0/0$", "m"), "the default by BGP, distance 20"); assert.match(rt, new RegExp("^S\\s+" + esc(K.net) + "/29 is directly connected, Null0$", "m"), "the block to Null0");
+  assert.match(adv, new RegExp(esc(K.net) + "/29") ); assert.match(adv, /Total number of prefixes 1/);
+  assert.match(nat, new RegExp("^ip nat pool " + G.pool + " " + esc(K.first) + " " + esc(K.last) + " netmask " + esc(K.mask) + "$", "m")); assert.match(nat, new RegExp("^ip nat inside source list 1 pool " + G.pool + " overload$", "m"));
+  const [core] = sshOn(J, gearAddr(p, "core1"), ["show ip route"]);
+  assert.match(core, /^O\*E2\s+0\.0\.0\.0\/0 \[110\/1\] via /m, "the core still has the way out, from OSPF");
+  const pg = (B.act(J, { t: "cmd", dev: "sd1", line: "ping 8.8.8.8" }) || {}).out || ""; assert.match(pg, /Reply from 8\.8\.8\.8: bytes=32/);
+  const [xl] = sshOn(J, gearAddr(p, "edge"), ["show ip nat translations"]); assert.match(xl, new RegExp("^icmp " + esc(K.first) + ":", "m"), "translated to the block's first address");
+  /* provider A's line pulled: through provider B */
+  const mc = J.sim.net.cables.find((c) => [c.a.dev, c.b.dev].includes("modem") && [c.a.dev, c.b.dev].includes("edge")); B.act(J, { t: "pull", cable: mc.id });
+  const pg2 = (B.act(J, { t: "cmd", dev: "sd1", line: "ping 8.8.8.8" }) || {}).out || ""; assert.match(pg2, /Reply from 8\.8\.8\.8: bytes=32/, "through provider B");
+  assert.equal(J.sim.route("sd1", "8.8.8.8").isp, "isp2");
+  const r2 = J.sim.bgpOf("edge").sessions.find((q) => q.ip === G.A.peer); assert.equal(r2.state, "Active", "provider A's session down with its line");
+});
+
+test("EN-J5: the tempting wrong ways each fail their own line for their own cause", () => {
+  const s = seeds[0], o = () => B.open(EJ5, s), p = o().v.plan, G = p.bgp, K = G.block, w = (f) => { const J = o(); return run(J, solve5(J, f)); };
+  const nb = (P) => "neighbor " + P.peer + " remote-as " + P.as, pool = "ip nat inside source list 1 pool " + G.pool + " overload", pl = "ip nat pool " + G.pool + " " + K.first + " " + K.last + " netmask " + K.mask;
+  const cases = [
+    ["the fibre ONT never cabled", (a) => a.filter((x) => !(x.t === "lay" && x.a.dev === "ont2")), "ont", "cable"],
+    ["the fibre ONT into Gi0/5", (a) => a.map((x) => (x.t === "lay" && x.a.dev === "ont2" ? Object.assign({}, x, { b: { dev: "edge", port: "Gi0/5" } }) : x)), "ont", "port"],
+    ["Gi0/0 left on DHCP", (a) => conSwap(0, "ip address " + G.A.ours + " " + G.A.mask, null)(conSwap(0, "no ip address dhcp", null)(a)), "links", "dhcp"],
+    ["provider B's address in another block", conSwap(0, "ip address " + G.B.ours + " " + G.B.mask, "ip address 192.0.2.134 " + G.B.mask), "links", "baddr"],
+    ["Gi0/4 not NAT outside", conSwap(0, "ip nat outside", null, "interface " + G.B.port), "links", "bnat"],
+    ["Rafiki's AS mistyped", conSwap(0, "router bgp " + G.as, "router bgp 65001"), "sess", "ownas"],
+    ["provider A's AS mistyped", conSwap(0, nb(G.A), "neighbor " + G.A.peer + " remote-as 64501"), "sess", "as"],
+    ["provider B left out", conSwap(0, nb(G.B), null), "sess", "nonbr"],
+    ["the neighbour statement at Rafiki's own end", (a) => conSwap(0, "neighbor " + G.A.peer + " weight " + G.weight, "neighbor " + G.A.ours + " weight " + G.weight)(conSwap(0, nb(G.A), "neighbor " + G.A.ours + " remote-as " + G.A.as)(a)), "sess", "nonbr"],
+    ["no network statement", conSwap(0, "network " + K.net + " mask " + K.mask, null), "ann", "none"],
+    ["the network without its mask", conSwap(0, "network " + K.net + " mask " + K.mask, "network " + K.net), "ann", "mask"],
+    ["no route to Null0 for the block", conSwap(0, "ip route " + K.net + " " + K.mask + " Null0", null), "ann", "norib"],
+    ["no weight", conSwap(0, "neighbor " + G.A.peer + " weight " + G.weight, null), "prim", "tie"],
+    ["the weight on provider B", conSwap(0, "neighbor " + G.A.peer + " weight " + G.weight, "neighbor " + G.B.peer + " weight " + G.weight), "prim", "wrong"],
+    ["still translating to Gi0/0's address", (a) => conSwap(0, pl, null)(conSwap(0, pool, null)(a)), "nat", "iface"],
+    ["the pool without overload", conSwap(0, pool, pool.replace(" overload", "")), "nat", "over"],
+    ["a pool of provider A's link", conSwap(0, pl, "ip nat pool " + G.pool + " " + G.A.ours + " " + G.A.ours + " netmask " + G.A.mask), "nat", "block"],
+    ["never saved", conSwap(0, "copy running-config startup-config", null), "saved", "unsaved"]
+  ];
+  for (const [name, f, id, cause] of cases) { const J = w(f); assert.equal(line(J, id).cause, cause, name + ": " + line(J, id).ev); }
+  /* the backup that isn't ready: B's interface not translating, or still translating to A's address: with A down, nobody gets out */
+  { const J = w(conSwap(0, "ip nat outside", null, "interface " + G.B.port)); assert.equal(line(J, "fail").cause, "nat"); }
+  { const J = w((a) => conSwap(0, pl, null)(conSwap(0, pool, null)(a))); assert.equal(line(J, "fail").cause, "nat", "translating to A's address: nothing translates what leaves by B"); }
+  /* the block not in the table: nothing announced, so B carries no reply with A down */
+  { const J = w(conSwap(0, "ip route " + K.net + " " + K.mask + " Null0", null)); assert.equal(line(J, "fail").cause, "ann"); }
+  /* provider B left out: with A down there's no way out at all */
+  { const J = w(conSwap(0, nb(G.B), null)); assert.equal(line(J, "fail").cause, "noroute"); }
+});
+
+test("EN-J5: other right ways pass: the pool by prefix length and smaller, descriptions, a router ID, a weight of 300, the network statement first", () => {
+  const s = seeds[0], o = () => B.open(EJ5, s), p = o().v.plan, G = p.bgp, K = G.block, pl = "ip nat pool " + G.pool + " " + K.first + " " + K.last + " netmask " + K.mask;
+  const f = (a) => {
+    a = conSwap(0, pl, "ip nat pool " + G.pool + " " + K.first + " " + K.first.replace(/\d+$/, (n) => +n + 2) + " prefix-length 29")(a);
+    a = conSwap(0, "neighbor " + G.A.peer + " weight " + G.weight, "neighbor " + G.A.peer + " weight 300")(a);
+    a = conAdd(0, "router bgp " + G.as, ["bgp router-id 10.255.255.1", "network " + K.net + " mask " + K.mask, "neighbor " + G.A.peer + " remote-as " + G.A.as, "neighbor " + G.A.peer + " description " + G.aDesc])(a);
+    return a;
+  };
+  const J = o(); run(J, solve5(J, f));
+  for (const r of B.check(J).res) assert.ok(r.ok, r.id + ": " + r.ev);
+});
+
+test("EN-J5: rungs and the ladder; a saved job replays exactly; the help never names a password, an address, an AS or the pool", () => {
+  const J = B.open(EJ5, seeds[0]), p = J.v.plan, G = p.bgp, K = G.block;
+  const texts = [].concat(...EJ5.reqs.map((q) => [q.text, q.rung1(J.v, J.sim), q.rung2(J.v, J.sim), q.ok(J.v, J.sim)]), [EJ5.mason]).map((x) => String(x).toLowerCase());
+  for (const t of texts) for (const bad of [p.secret, p.console, G.A.peer, G.A.ours, G.B.peer, G.B.ours, K.net, K.first, K.last, "64500", "64510", "65010", G.pool, "weight 200"].map((x) => String(x).toLowerCase())) assert.ok(t.indexOf(bad) < 0, "names " + bad + ": " + t);
+  for (const q of EJ5.reqs.filter((r) => r.id !== "saved")) assert.ok(q.causes(J.sim, J.v).length >= 2, q.id + " has two causes or more, so the third rung can narrow");
+  const U = B.open(EJ5, seeds[0]); run(U, EJ5.solve(U.v).slice(0, 18));
+  const R = B.restore(EJ5, JSON.parse(JSON.stringify(B.save(U))));
+  assert.equal(JSON.stringify(R.sim.net), JSON.stringify(U.sim.net));
+});

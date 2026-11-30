@@ -8,6 +8,7 @@ if os.environ.get("TESTS"): TESTS = os.environ["TESTS"].split()
 E, SV, SW, RT, CMD, LX, MO = "js/build/enterprise.js", "js/net/svc.js", "js/net/swcli.js", "js/net/rtcli.js", "js/net/cmd.js", "js/net/linux.js", "js/net/mon.js"
 SIM = "js/net/sim.js"
 EG = "js/net/eigrp.js"
+BG = "js/net/bgp.js"
 OS = "js/net/ospf.js"
 PLANTS = [
  # EN-J1's lines: every cause, each must be the one a wrong way stops at
@@ -156,7 +157,7 @@ PLANTS = [
  ("EN-J4: an unsaved router passes", E, 'C("unsaved-" + id, unsaved(sim.d[id].sw), Cap(theR4(id))', 'C("unsaved-" + id, false, Cap(theR4(id))'),
  ("EN-J4: the routing table keeps the first route, whatever its distance", RT, 'else if (AD_OF(c) < AD_OF(T[i])) T[i] = c;', 'else if (false) T[i] = c;'),
  ("EN-J4: a static route's own distance ignored", RT, 'const ad = dv != null ? +dv : null;', 'const ad = null;'),
- ("EN-J4: EIGRP externals at distance 90", RT, '/^D/.test(t.code) ? (t.ext ? 170 : 90) : 0; };', '/^D/.test(t.code) ? 90 : 0; };'),
+ ("EN-J4: EIGRP externals at distance 90", RT, '/^D/.test(t.code) ? (t.ext ? 170 : 90) :', '/^D/.test(t.code) ? 90 :'),
  ("EN-J4: redistribute eigrp stores subnets always", RT, 'let sub = false, metric = null; for (let i = 1;', 'let sub = true, metric = null; for (let i = 1;'),
  ("EN-J4: D EX printed run together", RT, "(t.ext ? (/\\*$/.test(t.code) ? \"\" : \" \") + t.ext : \"\")", "(t.ext ? t.ext : \"\")"),
  ("EN-J4: OSPF takes every EIGRP route without subnets", SIM, 'const add = function (net, mask) { if (!X.subnets && !this.classful(net, mask)) return;', 'const add = function (net, mask) { if (false) return;'),
@@ -166,6 +167,39 @@ PLANTS = [
  ("EN-J4: EIGRP neighbours across autonomous systems", EG, 'return a.id !== b.id && routers[a.id].as === routers[b.id].as && a.f.mask', 'return a.id !== b.id && a.f.mask'),
  ("EN-J4: EIGRP hellos from a passive interface", EG, 'if (f.passive || !f.seg) return;', 'if (!f.seg) return;'),
  ("EN-J4: EIGRP's metric without the delay", EG, 'return 256 * (Math.floor(10000000 / Math.max(1, bw)) + delay);', 'return 256 * Math.floor(10000000 / Math.max(1, bw));'),
+
+ # EN-J5's lines: every cause a wrong way stops at, and the engine under them (BGP, NAT onto a pool, Null0, two providers)
+ ("EN-J5: ont: never cabled passes", E, 'C("cable", !c, "Provider B\'s fibre terminal isn\'t cabled', 'C("cable", false, "Provider B\'s fibre terminal isn\'t cabled'),
+ ("EN-J5: ont: the wrong port passes", E, 'C("port", !!c && !right, "Provider B\'s terminal', 'C("port", false, "Provider B\'s terminal'),
+ ("EN-J5: links: Gi0/0 on DHCP passes", E, 'C("dhcp", !!a.dhcp,', 'C("dhcp", false,'),
+ ("EN-J5: links: B's address wrong passes", E, 'C("baddr", b.ip !== G.B.ours || b.mask !== G.B.mask,', 'C("baddr", false,'),
+ ("EN-J5: links: Gi0/4 not NAT outside passes", E, 'C("bnat", b.ip === G.B.ours && b.nat !== "outside",', 'C("bnat", false,'),
+ ("EN-J5: sess: Rafiki's AS wrong passes", E, 'C("ownas", !!w && w.as !== G.as,', 'C("ownas", false,'),
+ ("EN-J5: sess: a neighbour left out passes", E, 'C("nonbr", !!w && w.as === G.as && !!missing,', 'C("nonbr", false,'),
+ ("EN-J5: sess: a provider's AS wrong passes", E, 'C("as", !!bad && bad.why === "wrong-as",', 'C("as", false,'),
+ ("EN-J5: ann: no network statement passes", E, 'C("none", !st, "Rafiki\'s block isn\'t in a network statement', 'C("none", false, "Rafiki\'s block isn\'t in a network statement'),
+ ("EN-J5: ann: the statement's mask wrong passes", E, 'C("mask", !!st && !exact,', 'C("mask", false,'),
+ ("EN-J5: ann: no exact route passes", E, 'C("norib", !!exact && !rib,', 'C("norib", false,'),
+ ("EN-J5: prim: the tie to B passes", E, 'C("tie", two && best.nh === G.B.peer && !(wB && wB.weight),', 'C("tie", false,'),
+ ("EN-J5: prim: B weighted passes", E, 'C("wrong", two && best.nh === G.B.peer && !!(wB && wB.weight),', 'C("wrong", false,'),
+ ("EN-J5: nat: the interface's address passes", E, 'C("iface", !!rule && !rule.pool,', 'C("iface", false,'),
+ ("EN-J5: nat: no overload passes", E, 'C("over", !!pool && inB(pool.start) && inB(pool.end) && pool.mask === K.mask && !rule.overload,', 'C("over", false,'),
+ ("EN-J5: nat: a pool outside the block passes", E, 'C("block", !!pool && (!inB(pool.start) || !inB(pool.end) || pool.mask !== K.mask),', 'C("block", false,'),
+ ("EN-J5: fail: untranslated by B passes", E, 'C("nat", why === "nat",', 'C("nat", false,'),
+ ("EN-J5: fail: the block not announced passes", E, 'C("ann", why === "ann",', 'C("ann", false,'),
+ ("EN-J5: fail: no way out by B passes", E, 'C("noroute", why === "noroute",', 'C("noroute", false,'),
+ ("EN-J5: an unsaved edge router passes", E, 'return [C("unsaved", unsaved(sim.d.edge.sw), "The edge router hasn\'t been saved: a power cut takes the changes away", "It\'s saved."', 'return [C("unsaved", false, "The edge router hasn\'t been saved: a power cut takes the changes away", "It\'s saved."'),
+ ("EN-J5: a session up with the wrong remote AS", BG, 'else if (nb.remoteAs !== P.as) { state = "Idle"; why = "wrong-as"; }', 'else if (false) { state = "Idle"; why = "wrong-as"; }'),
+ ("EN-J5: a session up with the wrong own AS", BG, 'else if (me.as !== P.cust.as) { state = "Idle"; why = "their-as"; }', 'else if (false) { state = "Idle"; why = "their-as"; }'),
+ ("EN-J5: a network statement announced with no route", BG, 'const own = me.nets.filter(function (n) { return me.rib.some(function (r) { return r.net === n.net && r.mask === n.mask; }); });', 'const own = me.nets.slice();'),
+ ("EN-J5: the weight ignored", BG, 'if (a.weight !== b.weight) return a.weight > b.weight;', 'if (false) return a.weight > b.weight;'),
+ ("EN-J5: the tie to the highest router ID", BG, 'return n4(a.rid || "255.255.255.255") < n4(b.rid || "255.255.255.255");', 'return n4(a.rid || "255.255.255.255") > n4(b.rid || "255.255.255.255");'),
+ ("EN-J5: BGP's routes at distance 200", RT, '/^B/.test(t.code) ? 20 : 0; };', '/^B/.test(t.code) ? 255 : 0; };'),
+ ("EN-J5: a route to Null0 never in the table", RT, 'if (s.iface === "Null0" || rtStatus(r, s.iface)[1] === "up") cand.push(', 'if (rtStatus(r, s.iface)[1] === "up") cand.push('),
+ ("EN-J5: every provider carries the pool's replies", SIM, 'if (isPrivate(a.ip) && rule && rule.pool && glob !== w.addr && !this.announcedTo(rid, w.isp || "isp", glob))', 'if (false)'),
+ ("EN-J5: a pool translation only on the first provider", SIM, 'const rule = R.nat.find(function (x) { return (x.iface === outIf || (x.pool && (R.natPools || {})[x.pool]))', 'const rule = R.nat.find(function (x) { return (x.iface === outIf || (x.pool && (R.natPools || {})[x.pool] && outIf === "GigabitEthernet0/0"))'),
+ ("EN-J5: provider B's interface never found", SIM, 'const b = this.net.isp2, n = b && RT.RT_PORTS.find(', 'const b = null, n = b && RT.RT_PORTS.find('),
+ ("EN-J5: OSPF never originates a BGP default", SIM, 'return t.code === "S*" || t.code === "B*"; });', 'return t.code === "S*"; });'),
 
 ]
 only = sys.argv[1:]

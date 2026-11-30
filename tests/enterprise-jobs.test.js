@@ -418,7 +418,7 @@ test("EN-J4: the routers' own view: EIGRP neighbours, D and D EX routes, the old
 });
 
 test("EN-J4: the tempting wrong ways each fail their own line for their own cause", () => {
-  const s = seeds[0], o = () => B.open(EJ4, s), p = o().v.plan, P = p.shop, L = P.link, sn = p.vlans.servers.net, w = (f) => run(o(), solve4(o(), f));
+  const s = seeds[0], o = () => B.open(EJ4, s), p = o().v.plan, P = p.shop, L = P.link, sn = p.vlans.servers.net, w = (f) => { const J = o(); return run(J, solve4(J, f)); };   /* one opening a case: the walk-through reads the job it runs on */
   const oldNo = "no ip route " + sn + " " + p.mask + " " + P.lan.vpn, net = "network " + L.net + " 0.0.0.3", rIn = "redistribute eigrp " + P.as + " subnets";
   const cases = [
     ["the branch router's end left shut", conSwap(0, "no shutdown", null, "interface " + P.brPort), "link", "shut"],
@@ -454,7 +454,7 @@ test("EN-J4: the tempting wrong ways each fail their own line for their own caus
   /* no seed metric: the shop has no way out */
   { const J = w(conSwap(0, seedLine, "redistribute ospf 1")); assert.equal(line(J, "net").cause, "noway"); }
   /* the run pulled: its line says so first */
-  { const J = run(o(), solve4(o())); B.act(J, { t: "pull", cable: "c-shop-link" }); assert.equal(line(J, "link").cause, "cable"); assert.equal(line(J, "eigrp").cause, "down"); }
+  { const J = w(null); B.act(J, { t: "pull", cable: "c-shop-link" }); assert.equal(line(J, "link").cause, "cable"); assert.equal(line(J, "eigrp").cause, "down"); }
 });
 
 test("EN-J4: other right ways pass: a default-metric, a floating static above 170, the run's own address as the network, the edge's list taking the whole 172.16 block, passive-interface default", () => {
@@ -467,7 +467,7 @@ test("EN-J4: other right ways pass: a default-metric, a floating static above 17
     a = conSwap(1, oldNo, "ip route " + sn + " " + p.mask + " " + P.lan.vpn + " 250")(a);
     return conSwap(2, "access-list 1 permit " + P.lan.net + " 0.0.0.255", "access-list 1 permit 172.16.0.0 0.0.255.255")(a);
   };
-  const J = run(o(), solve4(o(), f));
+  const J = o(); run(J, solve4(J, f));
   for (const r of B.check(J).res) assert.ok(r.ok, r.id + ": " + r.ev);
   /* the floating route comes back if EIGRP's goes: the run pulled, the shop router falls back to it (and it leads nowhere, as it should) */
   B.act(J, { t: "pull", cable: "c-shop-link" });

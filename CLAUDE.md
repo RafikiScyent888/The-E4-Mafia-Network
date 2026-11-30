@@ -4368,6 +4368,45 @@ the LAN; the link added to the edge router's OSPF); the branch desks' addresses 
 subnet for the branch in dhcpd.conf, restarted); the edge router's new port NAT inside (or the branch reaches HQ but not the internet);
 everyone still works; both routers saved. Drawn as its own block, like the Annex, the fibre a labelled stub at each end.
 
+### EN-J4, the repair shop next door to the branch: EIGRP, redistribution, route selection (built 30 November 2026, on `save/level5-en4`)
+
+Objectives read 30 November 2026 (Network+ V9 unchanged); the item: "static and dynamic routing (BGP, EIGRP, OSPF), route selection, NAT,
+PAT, FHRP, VIP, and subinterfaces".
+- **The job:** Rafiki has bought the repair shop next door to the branch (`shopKit` in `js/net/campus.js`: one of three, its router as its
+  old contractor left it, a five-port switch, the counter PC; the cabler's 38 m run through the wall from the branch router's Gi0/1 to the
+  shop router's Gi0/2, both ends shut). The shop's routing stays its contractor's EIGRP until their contract ends, so the branch router joins
+  the two: it runs both and redistributes each way. The shop router still has a static route to the file server's network via the VPN box
+  that went back with its cancelled internet line (distance 1, so it beats EIGRP's external 170), and its old default route sits in its
+  configuration with its way out gone (so it isn't in the table). The shop's internet comes through HQ's edge router, whose list 1 takes in
+  only 10.b.0.0/16. Lines: the run up on its /30 (the branch first usable, the shop second, described); the two routers EIGRP neighbours
+  (causes: no EIGRP at the branch, another AS, the run down, either end not in a network statement, passive) and EIGRP nowhere else on the
+  branch router (`network 10.0.0.0` takes in the leased line and the branch's LAN); the shop router still only EIGRP, in its own AS; HQ
+  learns the shop (nothing at the branch to pass on, not redistributed, the wrong AS, without `subnets` only classful networks go); the shop
+  learns HQ (no neighbour, not redistributed, the wrong process, no seed metric); route selection (the old static at 1, raised but not above
+  170, a static of your own, nothing learned yet); the counter PC reaches the file server (the shop's way, HQ's way back) and the internet
+  (no way out, no way back, not translated); everyone at HQ and the branch still works; all three routers saved.
+- **The router** (`js/net/rtcli.js`): `router eigrp <AS>` (one per router) with `network` (classful without a wildcard), `passive-interface
+  [default]`, `redistribute ospf <pid> [metric b d r l m]`, `default-metric`, `eigrp router-id`, `no auto-summary`, and the `no` forms;
+  `redistribute eigrp <AS> [subnets] [metric n]` in OSPF (without subnets it warns that only classful networks go); `ip route ... <distance>`
+  (a floating static). The routing table keeps the lowest administrative distance per network (connected 0, static 1 or its own, EIGRP 90,
+  OSPF 110, EIGRP external 170); `show ip route` codes D, D EX, D*EX, O E2. `show ip eigrp neighbors|topology|interfaces`; `show ip
+  protocols` gives both protocols, the boundary's redistribution lines and the distances.
+- **The simulation** (`js/net/eigrp.js`, `sim.js`): neighbours on one segment, the same AS, mask and subnet, neither passive; the composite
+  metric with the default K values (256 × (10^7 / slowest bandwidth in kb/s + summed delay in tens of µs): a gigabit hop is 2816, two are
+  3072); equal paths kept; externals start from their seed metric. The boundary's externals are worked out from EIGRP with nothing
+  redistributed (`eigrpBase`), so redistribution both ways at one router can't chase its own tail: OSPF gets EIGRP's routes in the boundary's
+  table and its own EIGRP networks (E2 at 20 unless given); EIGRP gets OSPF's routes the boundary keeps (EIGRP's own beat them there) and its
+  own OSPF networks, the default too, at the seed metric. `js/net/ospf.js` carries externals (never over an intra-area route).
+- **The drawings:** the shop is a block under the branch's on the logical diagram, the run straight down from the branch router; a band of its
+  own on the floor plan (the shop's back room and floor). The run is an ordinary one: only a run between the town's rooms and HQ's is drawn
+  as the leased line's stubs (`TOWN_ROOMS`).
+- **Found on the way (EN-J2's code):** the server read every v3 trap: the engine ID it compared was never set, so it matched a createUser
+  line without `-e`. It now compares the sender's own (`snmpEngineId`, as `show snmp engineID` prints it); fixed on `save/level5-en2`
+  (f9e1f53) and merged up. EN-J2's wrong-ways test caught it on EN-J3's tree, then on its own: the "17 of 17" in the 26 November save point
+  was from before that test's last edit.
+- **Checks:** `tests/enterprise-jobs.test.js` EN-J4 (5 tests); the drive (`ONLY=enterprise JOB=EN-J4`); 5 contrast states ("enterprise:
+  EN-J4"); 32 Node plants and 6 page plants. Results below as they come.
+
 ## Objectives
 
 Read from the owner's "All updated Objectives" Google Doc

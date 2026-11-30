@@ -29,7 +29,7 @@ export function newRouter(o = {}) {
     ifs: ifs, subs: {}, routes: [], excluded: [], pools: {}, acls: {}, nat: [], statics: [], lldp: true,
     links: o.links || {}, mac: o.mac || "00e0.4d██.████", serial: "██████████", startup: null, uptime: o.uptime || "2 minutes" };
 }
-const RT_KEYS = ["hostname", "enableSecret", "enablePassword", "encrypt", "con", "vty", "users", "domain", "rsa", "keyGen", "banner", "ifs", "subs", "routes", "excluded", "pools", "acls", "nat", "statics", "lldp", "ospf", "ntp", "logHosts", "logTrap", "snmp", "snmpUsers"];   /* ospf: made only when used (Level 4), so a router saved before reads as it was */
+const RT_KEYS = ["hostname", "enableSecret", "enablePassword", "encrypt", "con", "vty", "users", "domain", "rsa", "keyGen", "banner", "ifs", "subs", "routes", "excluded", "pools", "acls", "nat", "statics", "lldp", "ospf", "ntp", "logHosts", "logTrap", "snmp", "snmpUsers", "eigrp"];   /* ospf: made only when used (Level 4), so a router saved before reads as it was */
 /* LLDP on: everywhere unless turned off (no lldp run), and on a port unless it's told not to send or listen there.
    A router saved before LLDP could be turned off has it on (undefined) */
 export function lldpSends(r, n) { const f = r.ifs[n]; return r.lldp !== false && !(f && f.lldpTx === false); }
@@ -83,8 +83,11 @@ export function addrOf(r, n, live) {
 }
 
 /* ------------------------------------------------------------ routing */
-/* the routing table: connected networks (an interface up with an address), then the static routes whose way out is up.
-   One per network: connected wins (distance 0 against 1) */
+/* the routing table: connected networks (an interface up with an address), then every route that knows another network: the static
+   routes whose way out is up (distance 1, or their own), what OSPF learned (110), what EIGRP learned (90 inside its system, 170 for what
+   was redistributed into it). One per network: connected can't be replaced; otherwise the lowest distance (Level 5, work order 4: before
+   it, a static route always beat OSPF, which is what the lower distance says too) */
+const AD_OF = function (t) { return t.ad != null ? t.ad : t.dhcp ? 254 : /^S/.test(t.code) ? 1 : /^O/.test(t.code) ? 110 : /^D/.test(t.code) ? (t.ext ? 170 : 90) : 0; };
 export function routes(r, live) {
   const T = [];
   allIfs(r).forEach(function (n) {
@@ -93,16 +96,18 @@ export function routes(r, live) {
     T.push({ code: "C", net: netOf(a.ip, a.mask), mask: a.mask, iface: n }, { code: "L", net: a.ip, mask: "255.255.255.255", iface: n });
     if (a.dhcp && a.gw) T.push({ code: "S*", net: "0.0.0.0", mask: "0.0.0.0", nh: a.gw, dhcp: true });
   });
+  const cand = [], dflt = function (o) { return o.net === "0.0.0.0" && o.mask === "0.0.0.0"; };
   r.routes.forEach(function (s) {
-    if (T.some(function (t) { return t.code === "C" && t.net === s.net && t.mask === s.mask; })) return;
-    if (s.iface) { if (rtStatus(r, s.iface)[1] === "up") T.push({ code: s.net === "0.0.0.0" && s.mask === "0.0.0.0" ? "S*" : "S", net: s.net, mask: s.mask, iface: s.iface }); return; }
+    if (s.iface) { if (rtStatus(r, s.iface)[1] === "up") cand.push({ code: dflt(s) ? "S*" : "S", net: s.net, mask: s.mask, iface: s.iface, ad: s.ad != null ? s.ad : 1 }); return; }
     const via = T.find(function (t) { return t.code === "C" && wildMatch(s.nh, t.net, s4(Math.pow(2, 32) - 1 - n4(t.mask))); });
-    if (via) T.push({ code: s.net === "0.0.0.0" && s.mask === "0.0.0.0" ? "S*" : "S", net: s.net, mask: s.mask, nh: s.nh, iface: via.iface });
+    if (via) cand.push({ code: dflt(s) ? "S*" : "S", net: s.net, mask: s.mask, nh: s.nh, iface: via.iface, ad: s.ad != null ? s.ad : 1 });
   });
-  /* what OSPF learned (Level 4), believed at distance 110: never over a connected network or a static route */
-  ((live && live("learned")) || []).forEach(function (o) {
-    if (T.some(function (t) { return t.code !== "L" && t.net === o.net && t.mask === o.mask; })) return;
-    T.push({ code: o.net === "0.0.0.0" && o.mask === "0.0.0.0" ? "O*" : "O", ext: o.ext || "", net: o.net, mask: o.mask, nh: o.nh, iface: o.iface, ad: 110, metric: o.metric || 0, paths: o.paths });
+  ((live && live("learned")) || []).forEach(function (o) { cand.push({ code: dflt(o) ? "O*" : "O", ext: o.ext || "", net: o.net, mask: o.mask, nh: o.nh, iface: o.iface, ad: 110, metric: o.metric || 0, paths: o.paths }); });   /* what OSPF learned (Level 4) */
+  ((live && live("eigrp")) || []).forEach(function (o) { cand.push({ code: dflt(o) ? "D*" : "D", ext: o.ext || "", net: o.net, mask: o.mask, nh: o.nh, iface: o.iface, ad: o.ext ? 170 : 90, metric: o.metric || 0, paths: o.paths }); });   /* what EIGRP learned (Level 5) */
+  cand.forEach(function (c) {
+    if (T.some(function (t) { return t.code === "C" && t.net === c.net && t.mask === c.mask; })) return;
+    const i = T.findIndex(function (t) { return t.code !== "L" && t.code !== "C" && t.net === c.net && t.mask === c.mask; });
+    if (i < 0) T.push(c); else if (AD_OF(c) < AD_OF(T[i])) T[i] = c;
   });
   return T;
 }
@@ -305,10 +310,12 @@ function natRule(S, a, off) {
 function ipRoute(S, a, off) {
   if (a.length < 3) return inc; if (!ip4(a[0]) || !isMask(a[1])) return bad;
   const net = a[0], mask = a[1]; if (netOf(net, mask) !== net) return ["%Inconsistent address and mask"];
-  let nh = null, iface = null; if (ip4(a[2])) nh = a[2]; else { const f = rtName(a, 2); if (!f || f.err) return bad; iface = f.name; }
+  let nh = null, iface = null, used = 1; if (ip4(a[2])) nh = a[2]; else { const f = rtName(a, 2); if (!f || f.err) return bad; iface = f.name; used = f.used; }
+  /* a distance of its own (1 to 255): a floating static route, believed only while nothing better knows the way (Level 5, work order 4) */
+  const dv = a[2 + used]; if (dv != null && (!/^\d+$/.test(dv) || +dv < 1 || +dv > 255)) return bad; const ad = dv != null ? +dv : null;
   const same = function (x) { return x.net === net && x.mask === mask && x.nh === nh && x.iface === iface; };
   if (off) { S.sw.routes = S.sw.routes.filter(function (x) { return !(x.net === net && x.mask === mask && (a.length < 3 || same(x))); }); return []; }
-  if (!S.sw.routes.some(same)) S.sw.routes.push({ net: net, mask: mask, nh: nh, iface: iface });
+  const had = S.sw.routes.find(same); if (had) { if (ad != null) had.ad = ad; else delete had.ad; } else S.sw.routes.push(ad != null ? { net: net, mask: mask, nh: nh, iface: iface, ad: ad } : { net: net, mask: mask, nh: nh, iface: iface });
   return [];
 }
 function excluded(S, a, off) {
@@ -422,6 +429,14 @@ const RT_ROUTER = [
     if (O.passiveDefault) O.active = (O.active || []).filter(function (x) { return x !== f.name; }); else if (O.passive.indexOf(f.name) < 0) O.passive.push(f.name); return [];
   }],
   ["default-information", "Control distribution of default information", [["originate", "Distribute a default route", function (S) { rtOspfOf(S.sw).originate = true; return []; }]]],
+  /* redistribute eigrp <AS> [subnets] [metric <n>] (Level 5, work order 4): EIGRP's routes into OSPF as externals. Without subnets only the
+     networks at their classful size go, as the real thing warns */
+  ["redistribute", "Redistribute information from another routing protocol", [["eigrp", "Enhanced Interior Gateway Routing Protocol (EIGRP)", function (S, a) {
+    if (!a.length) return inc; if (!/^\d+$/.test(a[0]) || +a[0] < 1 || +a[0] > 65535) return bad;
+    let sub = false, metric = null; for (let i = 1; i < a.length; i++) { if (/^s/i.test(a[i])) sub = true; else if (/^m/i.test(a[i]) && /^\d+$/.test(a[i + 1] || "")) { metric = +a[i + 1]; i++; } else return bad; }
+    const O = rtOspfOf(S.sw); O.redist = O.redist || {}; O.redist.eigrp = { as: +a[0], subnets: sub, metric: metric };
+    return sub ? [] : ["% Only classful networks will be redistributed"];
+  }, { sub: [["<1-65535>", "Autonomous system number, then subnets"]] }]]],
   ["auto-cost", "Calculate OSPF interface cost according to bandwidth", [["reference-bandwidth", "Use reference bandwidth method to assign OSPF cost", function (S, a) {
     if (!a.length) return inc; if (!/^\d+$/.test(a[0]) || +a[0] < 1 || +a[0] > 4294967) return bad; rtOspfOf(S.sw).refBw = +a[0];
     return ["% OSPF: Reference bandwidth is changed.", "        Please ensure reference bandwidth is consistent across all routers."];
@@ -435,7 +450,46 @@ const RT_ROUTER = [
       if (O.passiveDefault) { O.active = O.active || []; if (O.active.indexOf(f.name) < 0) O.active.push(f.name); } else O.passive = O.passive.filter(function (x) { return x !== f.name; }); return [];
     }],
     ["default-information", "Control distribution of default information", [["originate", "Distribute a default route", function (S) { delete rtOspfOf(S.sw).originate; return []; }]]],
+    ["redistribute", "Redistribute information from another routing protocol", [["eigrp", "Enhanced Interior Gateway Routing Protocol (EIGRP)", function (S) { const O = rtOspfOf(S.sw); if (O.redist) delete O.redist.eigrp; return []; }]]],
     ["auto-cost", "Calculate OSPF interface cost according to bandwidth", [["reference-bandwidth", "Use reference bandwidth method to assign OSPF cost", function (S) { rtOspfOf(S.sw).refBw = 100; return []; }]]]]],
+  ["do", "To run exec commands in config mode", null],
+  ["end", "Exit from configure mode", function (S) { S.mode = "priv"; return []; }],
+  ["exit", "Exit from routing protocol configuration mode", function (S) { S.mode = "config"; return []; }]
+];
+/* EIGRP on the router (Level 5, work order 4: the acquired shop's router runs it, and the branch router joins it): one autonomous system */
+const classfulWild = function (ip) { const o = +ip.split(".")[0]; return o < 128 ? "0.255.255.255" : o < 192 ? "0.0.255.255" : "0.0.0.255"; };
+const eigOf = function (r) { return r.eigrp; };
+const eigMetric = function (a, i) { const v = a.slice(i, i + 5); if (v.length < 5) return null; if (!v.every(function (x) { return /^\d+$/.test(x); })) return null; return { bw: +v[0], delay: +v[1], rel: +v[2], load: +v[3], mtu: +v[4] }; };
+const RT_EIGRP = [
+  ["network", "Enable routing on an IP network", function (S, a) {
+    if (!a.length) return inc; if (!ip4(a[0]) || (a[1] && !wildOk(a[1]))) return bad;
+    const E = eigOf(S.sw), w = a[1] || classfulWild(a[0]); if (!E.nets.some(function (x) { return x.net === a[0] && x.wild === w; })) E.nets.push({ net: a[0], wild: w }); return [];
+  }, { sub: [["A.B.C.D", "Network number, then its wildcard bits (without them, the whole classful network)"]] }],
+  ["passive-interface", "Suppress routing updates on an interface", function (S, a) {
+    if (!a.length) return inc; const E = eigOf(S.sw);
+    if (/^d/i.test(a[0])) { E.passiveDefault = true; E.active = []; return []; }
+    const f = rtName(a, 0); if (!f || f.err) return bad;
+    if (E.passiveDefault) E.active = (E.active || []).filter(function (x) { return x !== f.name; }); else if (E.passive.indexOf(f.name) < 0) E.passive.push(f.name); return [];
+  }],
+  ["redistribute", "Redistribute IPv4 routes from another routing protocol", [["ospf", "Open Shortest Path First (OSPF)", function (S, a) {
+    if (!a.length) return inc; if (!/^\d+$/.test(a[0])) return bad;
+    let metric = null; if (a[1]) { if (!/^m/i.test(a[1])) return bad; metric = eigMetric(a, 2); if (!metric) return a.length < 7 ? inc : bad; }
+    const E = eigOf(S.sw); E.redist = E.redist || {}; E.redist.ospf = { pid: +a[0], metric: metric }; return [];
+  }, { sub: [["<1-65535>", "Process ID, then metric <bandwidth> <delay> <reliability> <load> <MTU>"]] }]]],
+  ["default-metric", "Set metric of redistributed routes", function (S, a) { const m = eigMetric(a, 0); if (!m) return a.length < 5 ? inc : bad; eigOf(S.sw).defMetric = m; return []; }, { sub: [["<1-4294967295>", "Bandwidth in Kbits per second, then delay (tens of microseconds), reliability, load, MTU"]] }],
+  ["eigrp", "EIGRP specific commands", [["router-id", "router-id for this EIGRP process", function (S, a) { if (!a.length) return inc; if (!ip4(a[0])) return bad; eigOf(S.sw).rid = a[0]; return []; }]]],
+  ["auto-summary", "Enable automatic network number summarization", function (S) { eigOf(S.sw).auto = true; return []; }],
+  ["no", "Negate a command or set its defaults", [
+    ["network", "Enable routing on an IP network", function (S, a) { const E = eigOf(S.sw), w = a[1] || (a[0] && ip4(a[0]) ? classfulWild(a[0]) : null); E.nets = E.nets.filter(function (x) { return !(x.net === a[0] && x.wild === w); }); return []; }],
+    ["passive-interface", "Suppress routing updates on an interface", function (S, a) {
+      const E = eigOf(S.sw); if (/^d/i.test(a[0] || "")) { E.passiveDefault = false; E.active = []; return []; }
+      const f = rtName(a, 0); if (!f || f.err) return bad;
+      if (E.passiveDefault) { E.active = E.active || []; if (E.active.indexOf(f.name) < 0) E.active.push(f.name); } else E.passive = E.passive.filter(function (x) { return x !== f.name; }); return [];
+    }],
+    ["redistribute", "Redistribute IPv4 routes from another routing protocol", [["ospf", "Open Shortest Path First (OSPF)", function (S) { const E = eigOf(S.sw); if (E.redist) delete E.redist.ospf; return []; }]]],
+    ["default-metric", "Set metric of redistributed routes", function (S) { delete eigOf(S.sw).defMetric; return []; }],
+    ["eigrp", "EIGRP specific commands", [["router-id", "router-id for this EIGRP process", function (S) { delete eigOf(S.sw).rid; return []; }]]],
+    ["auto-summary", "Enable automatic network number summarization", function (S) { eigOf(S.sw).auto = false; return []; }]]],
   ["do", "To run exec commands in config mode", null],
   ["end", "Exit from configure mode", function (S) { S.mode = "priv"; return []; }],
   ["exit", "Exit from routing protocol configuration mode", function (S) { S.mode = "config"; return []; }]
@@ -445,7 +499,11 @@ const RT_CONFIG = pick(CONFIG, ["hostname", "enable", "line", "username", "crypt
     if (!a.length) return inc; if (!/^\d+$/.test(a[0]) || +a[0] < 1 || +a[0] > 65535) return bad;
     if (S.sw.ospf && S.sw.ospf.pid !== +a[0]) return ["% OSPF process " + S.sw.ospf.pid + " is already running: this router runs one"];
     S.sw.ospf = S.sw.ospf || { pid: +a[0], nets: [], passive: [], refBw: 100 }; S.mode = "router"; return [];
-  }, { sub: [["<1-65535>", "Process ID"]] }]]],
+  }, { sub: [["<1-65535>", "Process ID"]] }], ["eigrp", "Enhanced Interior Gateway Routing Protocol (EIGRP)", function (S, a) {
+    if (!a.length) return inc; if (!/^\d+$/.test(a[0]) || +a[0] < 1 || +a[0] > 65535) return bad;
+    if (S.sw.eigrp && S.sw.eigrp.as !== +a[0]) return ["% EIGRP " + S.sw.eigrp.as + " is already running: this router runs one autonomous system"];
+    S.sw.eigrp = S.sw.eigrp || { as: +a[0], nets: [], passive: [], auto: false }; S.mode = "eigrp"; return [];
+  }, { sub: [["<1-65535>", "Autonomous system number"]] }]]],
   ["lldp", "Global LLDP configuration subcommands", [["run", "Enable LLDP", function (S) { S.sw.lldp = true; return []; }]]],
   ["interface", "Select an interface to configure", function (S, a) {
     if (!a.length) return inc;
@@ -470,7 +528,7 @@ const RT_CONFIG = pick(CONFIG, ["hostname", "enable", "line", "username", "crypt
     return aclLine(S, a[0], type, a.slice(1));
   }, { sub: [["<1-99>", "IP standard access list (sources)"], ["<100-199>", "IP extended access list (protocol, source, destination, port)"]] }],
   ["no", "Negate a command or set its defaults", pick(has(CONFIG, "no")[2], ["hostname", "enable", "username", "service", "banner", "ntp", "logging", "snmp-server"]).concat([
-    ["router", "Enable a routing process", [["ospf", "Open Shortest Path First (OSPF)", function (S) { delete S.sw.ospf; return []; }]]],
+    ["router", "Enable a routing process", [["ospf", "Open Shortest Path First (OSPF)", function (S) { delete S.sw.ospf; return []; }], ["eigrp", "Enhanced Interior Gateway Routing Protocol (EIGRP)", function (S) { delete S.sw.eigrp; return []; }]]],
     ["lldp", "Global LLDP configuration subcommands", [["run", "Enable LLDP", function (S) { S.sw.lldp = false; return []; }]]],
     ["interface", "Select an interface to configure", function (S, a) { const f = rtName(a, 0); if (!f || f.err || f.sub == null) return ["% Invalid input detected at '^' marker.", "  (only a subinterface can be removed)"]; delete S.sw.subs[f.name]; return []; }],
     ["ip", "Global IP configuration subcommands", [
@@ -498,6 +556,7 @@ RT_IFACE.find(function (c) { return c[0] === "interface"; }).splice(2, 2, has(RT
 const RT_LINE = LINE.filter(function (c) { return c[0] !== "vlan"; });
 RT_IFACE.splice(0, 0, ["line", "Configure a terminal line", has(CONFIG, "line")[2]]);
 RT_ROUTER[RT_ROUTER.findIndex(function (c) { return c[0] === "do"; })] = has(RT_CONFIG, "do");
+RT_EIGRP[RT_EIGRP.findIndex(function (c) { return c[0] === "do"; })] = has(RT_CONFIG, "do");
 RT_POOL.splice(0, 0, ["interface", "Select an interface to configure", has(RT_CONFIG, "interface")[2], has(RT_CONFIG, "interface")[3]]);
 const RT_LINE2 = RT_LINE.map(function (c) { return c[0] === "line" ? ["line", c[1], has(CONFIG, "line")[2]] : c; });
 RT_LINE2.splice(0, 0, ["interface", "Select an interface to configure", has(RT_CONFIG, "interface")[2], has(RT_CONFIG, "interface")[3]]);
@@ -509,15 +568,15 @@ function rtBrief(r, live) {
   return L;
 }
 function rtRoutes(r, live) {
-  const T = routes(r, live), gw = T.find(function (t) { return t.code === "S*"; }) || T.find(function (t) { return t.code === "O*"; });
-  const L = ["Codes: L - local, C - connected, S - static, O - OSPF, E2 - OSPF external type 2, * - candidate default", "", gw ? "Gateway of last resort is " + (gw.nh || "0.0.0.0") + " to network 0.0.0.0" : "Gateway of last resort is not set", ""];
+  const T = routes(r, live), gw = T.find(function (t) { return /\*$/.test(t.code); });
+  const L = ["Codes: L - local, C - connected, S - static, O - OSPF, E2 - OSPF external type 2, D - EIGRP, EX - EIGRP external, * - candidate default", "", gw ? "Gateway of last resort is " + (gw.nh || "0.0.0.0") + " to network 0.0.0.0" : "Gateway of last resort is not set", ""];
   T.slice().sort(function (a, b) { return n4(a.net) - n4(b.net) || bits(a.mask) - bits(b.mask); }).forEach(function (t) {
     const len = "/" + bits(t.mask);
     if (t.code === "C") L.push("C        " + t.net + len + " is directly connected, " + t.iface);
     else if (t.code === "L") L.push("L        " + t.net + len + " is directly connected, " + t.iface);
     else {
-      L.push(pad(t.code + (t.ext || ""), 9) + t.net + len + " [" + (t.ad || (t.dhcp ? 254 : 1)) + "/" + (t.metric || 0) + "] via " + (t.nh || t.iface) + (t.nh && t.iface ? ", " + t.iface : ""));
-      (t.paths || []).slice(1).forEach(function (h) { L.push(" ".repeat(9 + (t.net + len).length + 1) + "[" + t.ad + "/" + (t.metric || 0) + "] via " + h.nh + ", " + h.iface); });   /* equal-cost paths */
+      L.push(pad(t.code + (t.ext ? (/\*$/.test(t.code) ? "" : " ") + t.ext : ""), 9) + t.net + len + " [" + AD_OF(t) + "/" + (t.metric || 0) + "] via " + (t.nh || t.iface) + (t.nh && t.iface ? ", " + t.iface : ""));
+      (t.paths || []).slice(1).forEach(function (h) { L.push(" ".repeat(9 + (t.net + len).length + 1) + "[" + AD_OF(t) + "/" + (t.metric || 0) + "] via " + h.nh + ", " + h.iface); });   /* equal-cost paths */
     }
   });
   return L;
@@ -603,10 +662,15 @@ function rtRunning(r, startup) {
   });
   if (r.ospf) { const O = r.ospf; L.push("router ospf " + O.pid); if (O.rid) L.push(" router-id " + O.rid); if (O.refBw && O.refBw !== 100) L.push(" auto-cost reference-bandwidth " + O.refBw);
     if (O.passiveDefault) { L.push(" passive-interface default"); (O.active || []).forEach(function (n) { L.push(" no passive-interface " + n); }); } else O.passive.forEach(function (n) { L.push(" passive-interface " + n); });
+    if (O.redist && O.redist.eigrp) L.push(" redistribute eigrp " + O.redist.eigrp.as + (O.redist.eigrp.metric != null ? " metric " + O.redist.eigrp.metric : "") + (O.redist.eigrp.subnets ? " subnets" : ""));
     O.nets.forEach(function (x) { L.push(" network " + x.net + " " + x.wild + " area " + x.area); }); if (O.originate) L.push(" default-information originate"); L.push("!"); }
+  if (r.eigrp) { const E = r.eigrp, M = function (m) { return m.bw + " " + m.delay + " " + m.rel + " " + m.load + " " + m.mtu; }; L.push("router eigrp " + E.as);
+    if (E.rid) L.push(" eigrp router-id " + E.rid); if (E.passiveDefault) { L.push(" passive-interface default"); (E.active || []).forEach(function (n) { L.push(" no passive-interface " + n); }); } else E.passive.forEach(function (n) { L.push(" passive-interface " + n); });
+    if (E.defMetric) L.push(" default-metric " + M(E.defMetric)); if (E.redist && E.redist.ospf) L.push(" redistribute ospf " + E.redist.ospf.pid + (E.redist.ospf.metric ? " metric " + M(E.redist.ospf.metric) : ""));
+    E.nets.forEach(function (x) { L.push(" network " + x.net + " " + x.wild); }); if (E.auto) L.push(" auto-summary"); L.push("!"); }
   r.nat.forEach(function (x) { L.push("ip nat inside source list " + x.list + " interface " + x.iface + (x.overload ? " overload" : "")); });
   r.statics.forEach(function (x) { L.push("ip nat inside source static " + (x.proto ? x.proto + " " : "") + x.local + (x.lport != null ? " " + x.lport : "") + (x.iface ? " interface " + x.iface : " " + x.global) + (x.gport != null ? " " + x.gport : "")); });
-  r.routes.forEach(function (x) { L.push("ip route " + x.net + " " + x.mask + " " + (x.nh || x.iface)); });
+  r.routes.forEach(function (x) { L.push("ip route " + x.net + " " + x.mask + " " + (x.nh || x.iface) + (x.ad != null ? " " + x.ad : "")); });
   if (r.nat.length || r.statics.length || r.routes.length) L.push("!");
   Object.keys(r.acls).forEach(function (k) {
     const A = r.acls[k];
@@ -628,6 +692,41 @@ function rtPing(S, a) {
   return ["Type escape sequence to abort.", "Sending 5, 100-byte ICMP Echos to " + a[0] + ", timeout is 2 seconds:", marks, "Success rate is " + (n * 20) + " percent (" + n + "/5)" + (n ? ", round-trip min/avg/max = 1/1/2 ms" : "")];
 }
 
+/* EIGRP's show commands (Level 5, work order 4), from what the network settled (live("eigrpshow")) */
+const lenOf = function (m) { return bits(m); };
+function eigrpShow(S, what) {
+  const E = S.sw.eigrp; if (!E) return [];
+  const L = (S.live && S.live("eigrpshow")) || { as: E.as, rid: E.rid || "0.0.0.0", ifs: [], nbrs: [], routes: [], extern: [] };
+  if (what === "neighbors") return ["EIGRP-IPv4 Neighbors for AS(" + E.as + ")", "H   Address                 Interface              Hold Uptime   SRTT   RTO  Q  Seq", "                                                   (sec)         (ms)       Cnt Num"].concat(L.nbrs.map(function (q, i) { return pad(i, 4) + pad(q.ip, 24) + pad(short(q.iface), 23) + pad(" 1" + (2 + q.ip.length % 3), 5) + "00:0" + (1 + i) + ":1" + (q.ip.length % 10) + "    1   100  0  " + (5 + i); }));
+  if (what === "interfaces") return ["EIGRP-IPv4 Interfaces for AS(" + E.as + ")", "                       Xmit Queue   PeerQ        Mean   Pacing Time   Multicast    Pending", "Interface      Peers   Un/Reliable  Un/Reliable  SRTT   Un/Reliable   Flow Timer   Routes"].concat(L.ifs.filter(function (f) { return !f.passive; }).map(function (f) { const p = L.nbrs.filter(function (q) { return q.iface === f.name; }).length; return pad(short(f.name), 15) + pad(p, 8) + pad("0/0", 13) + pad("0/0", 13) + pad(p ? 1 : 0, 7) + pad("0/0", 14) + pad(p ? 50 : 0, 13) + "0"; }));
+  const T = ["EIGRP-IPv4 Topology Table for AS(" + E.as + ")/ID(" + L.rid + ")", "Codes: P - Passive, A - Active, U - Update, Q - Query, R - Reply,", "       r - reply Status, s - sia Status", ""], rows = [];
+  L.ifs.forEach(function (f) { const net = netOf(f.ip, f.mask); rows.push({ net: net, mask: f.mask, fd: 256 * (Math.floor(1e7 / f.bw) + f.delay), via: ["        via Connected, " + f.name] }); });
+  L.extern.forEach(function (x) { if (rows.some(function (r) { return r.net === x.net && r.mask === x.mask; })) return; const fd = 256 * (Math.floor(1e7 / Math.max(1, x.bw)) + x.delay); rows.push({ net: x.net, mask: x.mask, fd: fd, via: ["        via Redistributed (" + fd + "/0)"] }); });
+  L.routes.forEach(function (t) { rows.push({ net: t.net, mask: t.mask, fd: t.metric, via: t.paths.map(function (p) { return "        via " + p.nh + " (" + t.metric + "/" + p.rd + "), " + p.iface; }) }); });
+  rows.sort(function (a, b) { return n4(a.net) - n4(b.net) || lenOf(a.mask) - lenOf(b.mask); }).forEach(function (r) { T.push("P " + r.net + "/" + lenOf(r.mask) + ", " + Math.max(1, r.via.length) + " successors, FD is " + r.fd); r.via.forEach(function (v) { T.push(v); }); });
+  return T;
+}
+/* show ip protocols on the router: OSPF's section (with what it redistributes), then EIGRP's */
+function rtProtocols(S) {
+  const out = [], O = S.sw.ospf, E = S.sw.eigrp;
+  if (O) { const P = ospfShow(S, "protocols"), X = O.redist && O.redist.eigrp; if (X) { const i = P.findIndex(function (l) { return /Router ID/.test(l); }) + 1; P.splice(i, 0, "  It is an autonomous system boundary router", " Redistributing External Routes from,", "    eigrp " + X.as + (X.metric != null ? " with metric mapped to " + X.metric : "") + (X.subnets ? ", includes subnets in redistribution" : "")); } out.push.apply(out, P); }
+  if (E) {
+    const L = (S.live && S.live("eigrpshow")) || { rid: E.rid || "0.0.0.0", nbrs: [] }, X = E.redist && E.redist.ospf;
+    if (out.length) out.push("");
+    out.push("Routing Protocol is \"eigrp " + E.as + "\"", "  Outgoing update filter list for all interfaces is not set", "  Incoming update filter list for all interfaces is not set", "  Default networks flagged in outgoing updates", "  Default networks accepted from incoming updates");
+    if (X) out.push("  Redistributing: ospf " + X.pid);
+    out.push("  EIGRP-IPv4 Protocol for AS(" + E.as + ")", "    Metric weight K1=1, K2=0, K3=1, K4=0, K5=0", "    Router-ID: " + L.rid, "    Topology : 0 (base)", "      Active Timer: 3 min", "      Distance: internal 90 external 170", "      Maximum path: 4", "      Maximum hopcount 100", "      Maximum metric variance 1");
+    if (E.defMetric) out.push("      Default redistribution metric is " + [E.defMetric.bw, E.defMetric.delay, E.defMetric.rel, E.defMetric.load, E.defMetric.mtu].join(" "));
+    out.push("", "  Automatic Summarization: disabled", "  Maximum path: 4", "  Routing for Networks:");
+    E.nets.forEach(function (x) { const cw = classfulWild(x.net); out.push("    " + (x.wild === cw ? x.net : x.net + "/" + (32 - x.wild.split(".").map(function (p) { return (+p).toString(2); }).join("").replace(/0/g, "").length))); });
+    const pas = E.passiveDefault ? null : E.passive;
+    if (E.passiveDefault) out.push("  Passive Interface(s):", "    (every interface but " + ((E.active || []).map(short).join(", ") || "none") + ")"); else if (pas.length) { out.push("  Passive Interface(s):"); pas.forEach(function (n) { out.push("    " + n); }); }
+    out.push("  Routing Information Sources:", "    Gateway         Distance      Last Update");
+    L.nbrs.forEach(function (q) { out.push("    " + pad(q.ip, 16) + pad("90", 14) + "00:01:1" + (q.ip.length % 10)); });
+    out.push("  Distance: internal 90 external 170");
+  }
+  return out;
+}
 const RT_SHOW = pick(SHOW, ["startup-config", "history", "clock", "users", "ssh", "crypto", "ntp", "logging", "snmp"]).concat([
   ["version", "System hardware and software status", function (S) { const r = S.sw; return ["BR-4200 Network Operating System, Version 4.2.1", "", r.hostname + " uptime is " + r.uptime, "", "Model number: BR-4200 (8 x 10/100/1000 + 2 x SFP routed ports)", "Base MAC address: " + r.mac, "System serial number: " + r.serial, "", "System returned to ROM by " + (r.restart || "power-on"), "", "Configuration register: 0x2102"]; }],
   ["running-config", "Current operating configuration", function (S) { return rtRunning(S.sw); }],
@@ -638,7 +737,8 @@ const RT_SHOW = pick(SHOW, ["startup-config", "history", "clock", "users", "ssh"
     ["dhcp", "Show items in the DHCP database", [["binding", "DHCP address bindings", function (S) { return rtBindings(S.sw, S.live); }], ["pool", "DHCP pools information", function (S) { return rtPools(S.sw, S.live); }]]],
     ["nat", "IP NAT information", [["translations", "Translation entries", function (S) { return rtNat(S.sw, S.live); }]]],
     ["ospf", "OSPF information", [["neighbor", "Neighbor list", function (S) { return ospfShow(S, "neighbor"); }], ["interface", "Interface information", [["brief", "Brief summary of OSPF interfaces", function (S) { return ospfShow(S, "brief"); }]]]]],
-    ["protocols", "IP routing protocol process parameters and statistics", function (S) { return ospfShow(S, "protocols"); }],
+    ["eigrp", "IP-EIGRP show commands", [["neighbors", "IP-EIGRP neighbors", function (S) { return eigrpShow(S, "neighbors"); }], ["topology", "IP-EIGRP topology table", function (S) { return eigrpShow(S, "topology"); }], ["interfaces", "IP-EIGRP interfaces", function (S) { return eigrpShow(S, "interfaces"); }]]],
+    ["protocols", "IP routing protocol process parameters and statistics", function (S) { return rtProtocols(S); }],
     ["access-lists", "List IP access lists", function (S, a) { return rtAcls(S.sw, a[0], S.live); }]]],
   ["access-lists", "List access lists", function (S, a) { return rtAcls(S.sw, a[0], S.live); }],
   ["arp", "ARP table", function (S) { return rtArp(S.live); }],
@@ -654,8 +754,8 @@ const RT_CLEAR_IP = ["ip", "IP", [["nat", "Clear NAT", [["translation", "Clear d
 const RT_PRIV = EXEC_PRIV.map(function (c) { return c[0] === "show" ? ["show", c[1], RT_SHOW] : c[0] === "ping" ? ["ping", c[1], function (S, a) { return rtPing(S, a); }] : c[0] === "clear" ? ["clear", c[1], c[2].concat([RT_CLEAR_IP])] : c; });
 
 registerOS("router", {
-  tree: { user: RT_USER, priv: RT_PRIV, config: RT_CONFIG, if: RT_IFACE, line: RT_LINE2, dhcp: RT_POOL, nacl: RT_NACL, sacl: RT_NACL, router: RT_ROUTER },
-  prompts: { if: "(config-if)#", dhcp: "(dhcp-config)#", nacl: "(config-ext-nacl)#", sacl: "(config-std-nacl)#", router: "(config-router)#" },
+  tree: { user: RT_USER, priv: RT_PRIV, config: RT_CONFIG, if: RT_IFACE, line: RT_LINE2, dhcp: RT_POOL, nacl: RT_NACL, sacl: RT_NACL, router: RT_ROUTER, eigrp: RT_EIGRP },
+  prompts: { if: "(config-if)#", dhcp: "(dhcp-config)#", nacl: "(config-ext-nacl)#", sacl: "(config-std-nacl)#", router: "(config-router)#", eigrp: "(config-router)#" },
   keys: RT_KEYS, fresh: function () { return newRouter(); }, config: rtRunning, image: "BR-4200 Network Operating System, Version 4.2.1",
   bootUp: function (r, n) { const f = ifOf(r, n); if (f) f.shutdown = false; }
 });

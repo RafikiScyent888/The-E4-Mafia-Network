@@ -38,12 +38,12 @@ const BACKUP_V = [80, 180, 238];
 const SRV_USERS = ["sysadmin", "srvadmin", "opsadmin"], SRV_PW = ["Rack!Files26", "Backup#Night9", "Tape*Vault31"];
 const NAMES = { svc: "SERVICE-DESK", bench: "BENCH", office: "OFFICE", servers: "SERVERS", printers: "PRINTERS", mgmt: "MGMT", native: "NATIVE-UNUSED", parking: "PARKING" };
 /* the rooms, floor by floor, and the cable runs between them (metres; the riser carries the uplinks up the building) */
-export const CAMPUS_FLOORS = { data: 1, svc: 1, c2: 2, bench: 2, c3: 3, office: 3, c4: 4, train: 4, acomms: "A", class: "A", bcomms: "B", boffice: "B" };   /* the branch office across town (Level 5, work order 3) */   /* the fourth floor, the training room (work order 7); the Annex across the car park (work order 8) */
+export const CAMPUS_FLOORS = { data: 1, svc: 1, c2: 2, bench: 2, c3: 3, office: 3, c4: 4, train: 4, acomms: "A", class: "A", bcomms: "B", boffice: "B", scomms: "S", sfloor: "S" };   /* the repair shop next door to the branch (Level 5, work order 4) */   /* the branch office across town (Level 5, work order 3) */   /* the fourth floor, the training room (work order 7); the Annex across the car park (work order 8) */
 export const CAMPUS_RUN = { data: { svc: 22, c2: 38, bench: 52, c3: 54, office: 68, c4: 70, train: 84 }, svc: { c2: 50, bench: 60, c3: 66, office: 76, c4: 82, train: 92 }, c2: { bench: 18, c3: 26, office: 40, c4: 34, train: 48 }, bench: { c3: 40, office: 48, c4: 52, train: 58 }, c3: { office: 16, c4: 18, train: 32 }, office: { c4: 30, train: 40 }, c4: { train: 16 },
   /* the Training Annex, across the car park (work order 8): every run from the main building there goes out through the duct, well past copper's 100 m */
   acomms: { data: 185, svc: 195, c2: 210, bench: 220, c3: 225, office: 235, c4: 240, train: 250, class: 14 },
   /* the branch office across town (Level 5, work order 3): only the provider's leased fibre pair reaches it, 8.4 km from the data room */
-  bcomms: { data: 8400, boffice: 12 }, class: { data: 196, svc: 206, c2: 221, bench: 231, c3: 236, office: 246, c4: 251, train: 261 } };
+  bcomms: { data: 8400, boffice: 12, scomms: 38, sfloor: 46 }, scomms: { data: 8438, boffice: 46, sfloor: 10 }, sfloor: { data: 8446, boffice: 52 }, class: { data: 196, svc: 206, c2: 221, bench: 231, c3: 236, office: 246, c4: 251, train: 261 } };
 /* the fibre a run between two rooms is laid on, where it isn't the office's OM2 multimode: the duct to the Annex carries OS2 single-mode */
 export const CAMPUS_FIBRE = { "acomms|data": { fiber: "SMF", jacket: "OS2 9/125 µm SINGLE-MODE", extra: 0 }, "bcomms|data": { fiber: "SMF", jacket: "OS2 9/125 µm SINGLE-MODE · LEASED PAIR", extra: 0 } };
 /* the logical diagram (three tiers, the provider at the top) and the floor plan (three floors, one band each) */
@@ -51,7 +51,7 @@ export const CAMPUS_LAYOUT = {
   isp: { x: 10, y: 40 }, modem: { x: 210, y: 40, px: 120, py: 110, room: "data" }, edge: { x: 560, y: 40, lab: "right", px: 290, py: 110, room: "data" },
   core1: { x: 300, y: 150, lab: "left", px: 460, py: 110, room: "data" }, core2: { x: 820, y: 150, lab: "right", px: 460, py: 195, room: "data" },
   dist1: { x: 380, y: 270, lab: "left", px: 290, py: 195, room: "data" }, dist2: { x: 740, y: 270, lab: "right", px: 120, py: 280, room: "data" },
-  tech: { x: 30, y: 240, px: 120, py: 195, room: "data", alt: { c4: { x: 1040, y: 270, px: 265, py: 855 }, acomms: { x: 120, y: 1100, px: 320, py: 1100 }, bcomms: { x: 120, y: 1430, px: 320, py: 1360 } } },   /* carried to the Annex's comms room (work order 8): under the Annex core, in its block */   /* carried to the 4F closet (work order 7): beside the new switch on both drawings */
+  tech: { x: 30, y: 240, px: 120, py: 195, room: "data", alt: { c4: { x: 1040, y: 270, px: 265, py: 855 }, acomms: { x: 120, y: 1100, px: 320, py: 1100 }, bcomms: { x: 120, y: 1430, px: 320, py: 1360 }, scomms: { x: 120, y: 1770, px: 320, py: 1620 } } },   /* carried to the Annex's comms room (work order 8): under the Annex core, in its block */   /* carried to the 4F closet (work order 7): beside the new switch on both drawings */
   /* the access row in four (the fourth floor, work order 7), in the same width (a wider diagram would shrink every name on it):
      staggered, 1F and 3F up, 2F and 4F down, so no two names share a line; the desks on two rows under them */
   acc1: { x: 100, y: 410, lab: "right", px: 460, py: 280, room: "data" }, acc2: { x: 370, y: 470, lab: "right", px: 115, py: 455, room: "c2" }, acc3: { x: 630, y: 410, lab: "right", px: 115, py: 655, room: "c3" }, acc4: { x: 860, y: 470, lab: "right", px: 115, py: 855, room: "c4" },
@@ -70,6 +70,7 @@ export const CAMPUS_LAYOUT = {
      each end), a band of its own under the Annex on the floor plan */
   brt: { x: 120, y: 1290, lab: "right", px: 150, py: 1315, room: "bcomms" }, bsw2: { x: 380, y: 1430, px: 150, py: 1405, room: "bcomms" },
   bpc1: { x: 620, y: 1350, px: 540, py: 1335, room: "boffice" }, bpc2: { x: 840, y: 1430, px: 780, py: 1335, room: "boffice" },
+  srt: { x: 120, y: 1650, lab: "right", px: 150, py: 1575, room: "scomms" }, ssw: { x: 380, y: 1770, px: 150, py: 1665, room: "scomms" }, spc1: { x: 660, y: 1700, px: 600, py: 1600, room: "sfloor" },   /* the repair shop next door to the branch (Level 5, work order 4) */
   /* CP-15's switch on the bench, nobody's records: on the floor plan only, at the bench's far end */
   dsw: { px: 900, py: 420, room: "bench" }
 };
@@ -93,7 +94,7 @@ export function addDeskSwitch(sim, kind) {
   L.dsw = "bench"; sim.arp.dsw = {};
   net.extra.stray = { dev: "dsw", moves: moves, leads: leads, take: kind === "customer" ? "Take the customer's switch off the network: bench PC 1's cable back in" : "Take the desk switch away: each bench PC's cable back in" };
 }
-export const CAMPUS_ROOM_BOX = { data: [30, 30, 560, 345], svc: [560, 30, 980, 345], c2: [30, 365, 260, 545], bench: [260, 365, 980, 545], c3: [30, 565, 260, 745], office: [260, 565, 980, 745], c4: [30, 765, 330, 945], train: [330, 765, 980, 945], acomms: [30, 985, 400, 1205], class: [400, 985, 980, 1205], bcomms: [30, 1245, 400, 1465], boffice: [400, 1245, 980, 1465] };   /* the branch's band, below the Annex (Level 5) */   /* the Annex's band, below the main building (work order 8) */
+export const CAMPUS_ROOM_BOX = { data: [30, 30, 560, 345], svc: [560, 30, 980, 345], c2: [30, 365, 260, 545], bench: [260, 365, 980, 545], c3: [30, 565, 260, 745], office: [260, 565, 980, 745], c4: [30, 765, 330, 945], train: [330, 765, 980, 945], acomms: [30, 985, 400, 1205], class: [400, 985, 980, 1205], bcomms: [30, 1245, 400, 1465], boffice: [400, 1245, 980, 1465], scomms: [30, 1505, 400, 1725], sfloor: [400, 1505, 980, 1725] };   /* the shop next door, below the branch (Level 5, work order 4) */   /* the branch's band, below the Annex (Level 5) */   /* the Annex's band, below the main building (work order 8) */
 const swMac = function (hi, lo) { return "00e0.4c" + hi.toString(16).padStart(2, "0") + "." + lo.toString(16).padStart(4, "0"); };
 const run = function (sw, lines) { const S = session(sw); ["", "enable", "configure terminal"].concat(lines, ["end", "copy running-config startup-config", ""]).forEach(function (l) { exec(S, l); }); return sw; };
 
@@ -291,6 +292,39 @@ export function branchKit(net) {
   net.roomNames.bcomms = "Branch comms cupboard"; net.roomNames.boffice = "Branch office";
   ["brt", "bsw2", "bpc1", "bpc2"].forEach(function (id) { net.rooms[id] = CAMPUS_LAYOUT[id].room; });
   [["bpc1", "1"], ["bpc2", "2"]].forEach(function (q) { const id = "c-" + q[0]; if (!net.cables.some(function (c) { return c.id === id; })) net.cables.push({ id: id, kind: "cat6", a: { dev: "bsw2", port: q[1], seated: true }, b: { dev: q[0], port: "NIC", seated: true }, cond: "good", length: 12 }); });
+}
+/* the repair shop next door to the branch, bought last month (Level 5, work order 4): its own router as its old contractor left it, running
+   EIGRP from when it swapped routes with the VPN box it used to reach Rafiki's file server (the box went back with the old internet
+   line, and its route stayed); a five-port switch; the counter's PC. The cabler's run through the wall from the branch router's Gi0/1
+   to the shop router's Gi0/2 is in, both ends shut */
+const SHOPS = ["Mill Lane", "Station Road", "Market Street"], SHOP_V = [40, 64, 118], SHOP_AS = [200, 300, 450];
+const SHOP_PW = [["Sh0pFix!24", "c0unter#7", "fixit", "W0rkb3nch!"], ["R3pair$hop", "b3nch#22", "techie", "Scr3wdr1ver!"], ["Kw1kM3nd!", "t1ll#45", "mender", "S0ld3r1ng!"]];
+export function shopKit(net) {
+  const p = net.plan, r = rng(net.seed ^ 0x5b0f), D = net.devices, b = p.vlans.svc.net.split(".")[1];
+  const i = SHOPS.indexOf(r.pick(SHOPS)), s = SHOP_V[i], lan = "172.16." + s + ".", lk = "10." + b + ".255.", pw = SHOP_PW[i], name = SHOPS[i];
+  const host = name.toUpperCase().replace(/[^A-Z]/g, "") + "-RTR";
+  p.shop = { name: name + " Repairs", host: host, as: SHOP_AS[i], lan: { net: lan + "0", mask: "255.255.255.0", gw: lan + "1", vpn: lan + "254" }, link: { net: lk + "40", mask: "255.255.255.252", br: lk + "41", shop: lk + "42" },
+    brPort: "Gi0/1", shopPort: "Gi0/2", lanPort: "Gi0/0", oldWan: "Gi0/1", isp: { ip: "192.0.2." + (8 + i * 8 + 2), gw: "192.0.2." + (8 + i * 8 + 1), mask: "255.255.255.248" },
+    secret: pw[0], console: pw[1], user: pw[2], userPw: pw[3], brDesc: "SHOP-NEXT-DOOR", shopDesc: "RIT-BRANCH", run: 38 };
+  const P = p.shop, srv = p.vlans.servers.net;
+  const rt = newRouter({ mac: swMac(0x42, 0x0001) }), RS = session(rt);
+  ["", "enable", "configure terminal", "hostname " + host, "enable secret " + P.secret, "line console 0", "password " + P.console, "login", "exit", "ip domain-name " + name.toLowerCase().replace(/[^a-z]/g, "") + ".local", "username " + P.user + " secret " + P.userPw, "crypto key generate rsa modulus 2048", "line vty 0 4", "login local", "transport input ssh", "exit",
+    "interface " + P.lanPort, "description SHOP-LAN", "ip address " + P.lan.gw + " " + P.lan.mask, "ip nat inside", "no shutdown", "exit",
+    "interface " + P.oldWan, "description OLD-PROVIDER (CANCELLED)", "ip address " + P.isp.ip + " " + P.isp.mask, "ip nat outside", "no shutdown", "exit",
+    "ip dhcp excluded-address " + lan + "1 " + lan + "20", "ip dhcp pool SHOP", "network " + P.lan.net + " " + P.lan.mask, "default-router " + P.lan.gw, "dns-server " + p.dns.join(" "), "exit",
+    "router eigrp " + P.as, "network 172.16.0.0", "passive-interface " + P.lanPort, "exit",
+    "ip route 0.0.0.0 0.0.0.0 " + P.isp.gw, "ip route " + srv + " " + p.mask + " " + P.lan.vpn,
+    "access-list 1 permit " + P.lan.net + " 0.0.0.255", "ip nat inside source list 1 interface " + P.oldWan + " overload", "end", "copy running-config startup-config", ""].forEach(function (l) { exec(RS, l); });
+  const nic = function () { return [{ name: "Ethernet", type: "eth", port: "NIC", mac: mac(r), desc: "Gigabit Network Connection", cfg: { mode: "dhcp", dnsMode: "auto" }, lease: null, apipa: null }]; };
+  D.srt = { id: "srt", kind: "brouter", label: "Shop router", sub: "BR-4200", on: true, fixed: ["scomms", "on the shelf in the shop's back room"], sw: rt, sfp: { "Gi0/8": null, "Gi0/9": null } };
+  D.ssw = { id: "ssw", kind: "switch", label: "Shop switch", sub: "5-port", on: true, fixed: ["scomms", "on the shelf in the shop's back room"] };
+  D.spc1 = { id: "spc1", kind: "pc", label: "Shop counter PC", sub: "DHCP", on: true, os: "windows", user: "counter", host: host.replace(/-RTR$/, "") + "-COUNTER", ifaces: nic() };
+  net.roomNames.scomms = "Shop back room"; net.roomNames.sfloor = "Shop floor";
+  ["srt", "ssw", "spc1"].forEach(function (id) { net.rooms[id] = CAMPUS_LAYOUT[id].room; });
+  const cab = function (id, a, bb, len) { if (!net.cables.some(function (c) { return c.id === id; })) net.cables.push({ id: id, kind: "cat6", a: a, b: bb, cond: "good", length: len }); };
+  cab("c-shop-lan", { dev: "srt", port: P.lanPort, seated: true }, { dev: "ssw", port: "1", seated: true }, 1);
+  cab("c-spc1", { dev: "ssw", port: "2", seated: true }, { dev: "spc1", port: "NIC", seated: true }, 10);
+  cab("c-shop-link", { dev: "brt", port: P.brPort, seated: true }, { dev: "srt", port: P.shopPort, seated: true }, P.run);   /* the cabler's run through the wall */
 }
 export function monKit(net) {
   const p = net.plan, r = rng(net.seed ^ 0x5a4d), x = net.devices.fsrv, used = net.cables.filter(function (c) { return c.a.dev === "acc1" || c.b.dev === "acc1"; }).map(function (c) { return c.a.dev === "acc1" ? c.a.port : c.b.port; });

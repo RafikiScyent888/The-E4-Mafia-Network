@@ -21,7 +21,7 @@ export function ifCost(mbps, ref) { return Math.max(1, Math.floor((ref || 100) /
 const ridCmp = function (a, b) { return n4(a) - n4(b); };
 
 /* routers: { id: { rid, ifs: [{ name, ip, mask, area, cost, passive, mtu, pri, seg }], originate: bool (default-information
-   originate with a default route of its own) } }. Returns { nbrs: { id: [{ rid, ip, iface, pri, state }] }, roles: { "id name":
+   originate with a default route of its own), extern: [{ net, mask, metric }] (what it redistributes) } }. Returns { nbrs: { id: [{ rid, ip, iface, pri, state }] }, roles: { "id name":
    "DR"|"BDR"|"DROTHER" }, routes: { id: [{ code, net, mask, nh, iface, metric, paths: [{ nh, iface }] }] }, dupRid: [ids] } */
 const MAXPATHS = 4;
 const addHops = function (into, hops) { hops.forEach(function (h) { if (!into.some(function (x) { return x.nh === h.nh; })) into.push(h); }); return into; };
@@ -82,15 +82,23 @@ export function solve(routers) {
       routers[x].ifs.forEach(function (f) {
         const key = netOf(f.ip, f.mask) + "/" + f.mask; if (mine.indexOf(key) >= 0) return;
         const m = dist[x] + (f.cost || 1);
-        if (!best[key] || m < best[key].metric) best[key] = { code: "O", net: netOf(f.ip, f.mask), mask: f.mask, metric: m, paths: first[x].slice() };
+        if (!best[key] || best[key].ext || m < best[key].metric) best[key] = { code: "O", net: netOf(f.ip, f.mask), mask: f.mask, metric: m, paths: first[x].slice() };   /* inside the area beats anything redistributed */
         else if (m === best[key].metric) addHops(best[key].paths, first[x]);
+      });
+      /* what a router redistributes into OSPF (Level 5, work order 4: EIGRP's routes at the boundary), as external type 2: the seed metric
+         doesn't grow along the way, so the lower one wins, then the nearer redistributing router; never over a route inside the area */
+      (routers[x].extern || []).forEach(function (e) {
+        const key = e.net + "/" + e.mask, cur = best[key]; if (mine.indexOf(key) >= 0 || (cur && !cur.ext)) return;
+        const em = e.metric || 20;
+        if (!cur || em < cur.metric || (em === cur.metric && dist[x] < cur.fwd)) best[key] = { code: "O", ext: "E2", net: e.net, mask: e.mask, metric: em, fwd: dist[x], paths: first[x].slice() };
+        else if (em === cur.metric && dist[x] === cur.fwd) addHops(cur.paths, first[x]);
       });
       if (routers[x].originate) {
         if (!asbr || dist[x] < asbr.d) { asbr = { d: dist[x] }; best["0.0.0.0/0.0.0.0"] = { code: "O", ext: "E2", net: "0.0.0.0", mask: "0.0.0.0", metric: 1, paths: first[x].slice() }; }
         else if (dist[x] === asbr.d) addHops(best["0.0.0.0/0.0.0.0"].paths, first[x]);
       }
     });
-    out.routes[src] = Object.keys(best).map(function (k) { const r = best[k]; r.paths = r.paths.sort(byNh).slice(0, MAXPATHS); r.nh = r.paths[0].nh; r.iface = r.paths[0].iface; return r; });
+    out.routes[src] = Object.keys(best).map(function (k) { const r = best[k]; delete r.fwd; r.paths = r.paths.sort(byNh).slice(0, MAXPATHS); r.nh = r.paths[0].nh; r.iface = r.paths[0].iface; return r; });
   });
   return out;
 }

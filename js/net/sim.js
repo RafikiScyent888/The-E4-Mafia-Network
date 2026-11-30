@@ -7,6 +7,7 @@
 import { rng, hash, ip2n, n2ip, sameSubnet, isIp, isApipa, isPublic, isPrivate, isLoopback, broadcast, network, maskBits } from "./util.js";
 import { reload as reloadSwitch, duplexEnds, carries, ownAddrs, psRunOf, errDisabled, dotMac, l3Ifs, l3Route, l3Table, chanState, portUp, ospfPassive, PORT_NAMES as SW_PORTS } from "./swcli.js";
 import { solve as ospfSolve, wildMatch as ospfMatch, ifCost as ospfCost } from "./ospf.js";
+import { solve as eigrpSolve, GIG as EIGRP_GIG } from "./eigrp.js";
 import { solve as stpSolve, costOf as stpCost } from "./stp.js";
 import * as RT from "./rtcli.js";
 import { applyNetplan, reboot as rebootServer, dhcpdHears, dhcpdPick, dhcpdLease, dhcpdRefused, dhcpdRelease, clock as lxClock } from "./linux.js";
@@ -1158,7 +1159,8 @@ export class Sim {
   ospfAll0() {
     const ids = Object.keys(this.d).filter(function (id) { const x = this.d[id]; return x.kind === "mswitch" && x.sw.os === "l3switch" && x.sw.ospf && x.sw.routing && this.on(id); }, this);
     const brs = Object.keys(this.d).filter(function (id) { const x = this.d[id]; return x.kind === "brouter" && x.sw.ospf && this.on(id); }, this);   /* a business router running OSPF (the campus's edge router, Level 4) */
-    const sig = JSON.stringify(Object.keys(this.d).filter(function (id) { return this.d[id].kind === "mswitch"; }, this).map(function (id) { const w = this.d[id].sw; return [id, this.on(id), w.ports, w.svis, w.ospf, w.routes, w.routing, w.vlans, w.pcs, w.stp, w.vlan1]; }, this)) + JSON.stringify(brs.map(function (id) { const w = this.d[id].sw, wan = this.rtWan(id); return [id, w.ifs, w.subs, w.ospf, w.routes, wan && wan.lease]; }, this)) + JSON.stringify(this.net.cables);
+    const ext = this.ospfExterns(brs);   /* what each boundary router redistributes from EIGRP (Level 5, work order 4); nothing anywhere else */
+    const sig = JSON.stringify(Object.keys(this.d).filter(function (id) { return this.d[id].kind === "mswitch"; }, this).map(function (id) { const w = this.d[id].sw; return [id, this.on(id), w.ports, w.svis, w.ospf, w.routes, w.routing, w.vlans, w.pcs, w.stp, w.vlan1]; }, this)) + JSON.stringify(brs.map(function (id) { const w = this.d[id].sw, wan = this.rtWan(id); return [id, w.ifs, w.subs, w.ospf, w.routes, wan && wan.lease]; }, this)) + JSON.stringify(this.net.cables) + JSON.stringify(ext);
     if (this._ospf && this._ospf.sig === sig) return this._ospf.res;
     if (!this._emOn) return this.withEdges(function () { return this.ospfAll0(); });   /* worked out again: its segments from one set of links */
     const routers = {}, segs = {};
@@ -1177,7 +1179,7 @@ export class Sim {
       routers[id] = { rid: rid, ifs: ifs, originate: def };
     }, this);
     brs.forEach(function (id) {   /* the router: its interfaces up with an address, matched to its network statements; a default it has of its own (the provider's, by DHCP, or one typed) to originate */
-      const r = this.d[id].sw, O = r.ospf, R = this.rtView(id), live = this.rtLive(id), bare = function (k, n) { return k === "learned" ? null : live(k, n); }, ifs = [], up = [];
+      const r = this.d[id].sw, O = r.ospf, R = this.rtView(id), live = this.rtLive(id), bare = function (k, n) { return k === "learned" || k === "eigrp" ? null : live(k, n); }, ifs = [], up = [];
       RT.allIfs(R).forEach(function (n) {
         const a = RT.addrOf(R, n, bare); if (!a || RT.rtStatus(R, n)[1] !== "up") return; up.push(a.ip);
         const st = O.nets.find(function (x) { return ospfMatch(a.ip, x.net, x.wild); }); if (!st) return;
@@ -1186,7 +1188,7 @@ export class Sim {
       }, this);
       const rid = O.rid || up.sort(function (a, b) { return ip2n(b) - ip2n(a); })[0] || "0.0.0.0";
       const def = !!O.originate && RT.routes(R, bare).some(function (t) { return t.code === "S*"; });
-      routers[id] = { rid: rid, ifs: ifs, originate: def };
+      routers[id] = ext[id] ? { rid: rid, ifs: ifs, originate: def, extern: ext[id] } : { rid: rid, ifs: ifs, originate: def };
     }, this);
     const res = ospfSolve(routers); res.routers = routers;
     this._ospf = { sig: sig, res: res }; return res;
@@ -1243,6 +1245,94 @@ export class Sim {
     return back.length ? { local: true, owner: back, addr: a, next: dst } : { fail: "no-reply", owner: owners, addr: a };
   }
 
+  /* ------------------------------------------------------------ EIGRP (Level 5, work order 4: eigrp.js) */
+  /* the routers running it: business routers, switched on, with "router eigrp" */
+  eigrpIds() { return Object.keys(this.d).filter(function (id) { const x = this.d[id]; return x.kind === "brouter" && x.sw.eigrp && this.on(id); }, this); }
+  /* a router's interfaces as EIGRP sees them: up, with an address, in one of its network statements; each on its segment, its
+     bandwidth and delay by its speed (a gigabit port 1,000,000 kb/s and 10 microseconds, as the real thing reports them) */
+  eigrpIfs(id, segOf) {
+    const r = this.d[id].sw, E = r.eigrp, R = this.rtView(id), live = this.rtLive(id), bare = function (k, n) { return k === "learned" || k === "eigrp" ? null : live(k, n); }, ifs = [], up = [];
+    RT.allIfs(R).forEach(function (n) {
+      const a = RT.addrOf(R, n, bare); if (!a || RT.rtStatus(R, n)[1] !== "up") return; up.push(a.ip);
+      if (!E.nets.some(function (x) { return ospfMatch(a.ip, x.net, x.wild); })) return;
+      const rec = n.indexOf(".") > 0 ? r.subs[n] : r.ifs[n], sp = rec.speed && rec.speed !== "auto" ? +rec.speed : 1000;
+      const passive = E.passiveDefault ? (E.active || []).indexOf(n) < 0 : E.passive.indexOf(n) >= 0;
+      ifs.push({ name: n, ip: a.ip, mask: a.mask, passive: passive, bw: sp * 1000, delay: sp >= 1000 ? EIGRP_GIG.delay : sp >= 100 ? 10 : 100, seg: segOf ? segOf(this.rtNode(id, n)) : null });
+    }, this);
+    return { ifs: ifs, rid: E.rid || up.sort(function (a, b) { return ip2n(b) - ip2n(a); })[0] || "0.0.0.0" };
+  }
+  /* what EIGRP settles on with nothing redistributed into it: what the boundary hands OSPF is worked out from this (redistribution
+     in both directions at one router would otherwise chase its own tail); kept until a router or a cable changes */
+  eigrpBase() { return this.scoped("eigrpb", this.eigrpBase0); }
+  eigrpBase0() {
+    const ids = this.eigrpIds(); if (!ids.length) return { nbrs: {}, routes: {}, routers: {} };
+    const sig = JSON.stringify(ids.map(function (id) { const w = this.d[id].sw; return [id, w.ifs, w.subs, w.eigrp]; }, this)) + JSON.stringify(this.net.cables);
+    if (this._eigrpB && this._eigrpB.sig === sig) return this._eigrpB.res;
+    if (!this._emOn) return this.withEdges(function () { return this.eigrpBase0(); });
+    const res = this.eigrpSolveAll(ids, {});
+    this._eigrpB = { sig: sig, res: res }; return res;
+  }
+  eigrpSolveAll(ids, ext) {
+    const segs = {}, routers = {};
+    const segOf = function (node) { if (segs[node]) return segs[node]; const D = [...this.domain(node)].sort(), k = D[0]; D.forEach(function (n) { segs[n] = k; }); return k; }.bind(this);
+    ids.forEach(function (id) { const E = this.d[id].sw.eigrp, f = this.eigrpIfs(id, segOf); routers[id] = { as: E.as, rid: f.rid, ifs: f.ifs, extern: ext[id] || [] }; }, this);
+    const res = eigrpSolve(routers); res.routers = routers; return res;
+  }
+  /* a classful network's own size: a route the size of its class A, B or C network */
+  classful(net, mask) { const o = +net.split(".")[0], m = o < 128 ? "255.0.0.0" : o < 192 ? "255.255.0.0" : "255.255.255.0"; return mask === m; }
+  /* the connected and static routes a router has in its table now: a route redistributed has to be the one in the table */
+  rtStatics(id) { const R = this.rtView(id), live = this.rtLive(id), bare = function (k, n) { return k === "learned" || k === "eigrp" ? null : live(k, n); }; return RT.routes(R, bare).filter(function (t) { return /^[SC]/.test(t.code); }); }
+  /* what each boundary router redistributes into OSPF: "redistribute eigrp <AS>" in its OSPF, the same AS its EIGRP runs: EIGRP's routes
+     in its table and its own networks in EIGRP, external type 2 at the seed metric (20 unless given); without "subnets" only those the
+     size of their classful network */
+  ospfExterns(brs) {
+    const out = {}; if (!brs.some(function (id) { const O = this.d[id].sw.ospf; return O.redist && O.redist.eigrp && this.d[id].sw.eigrp; }, this)) return out;
+    const B = this.eigrpBase();
+    brs.forEach(function (id) {
+      const w = this.d[id].sw, O = w.ospf, X = O.redist && O.redist.eigrp; if (!X || !w.eigrp || w.eigrp.as !== X.as || !B.routers[id]) return;
+      const st = this.rtStatics(id), mine = st.filter(function (t) { return t.code === "C"; }), L = [];
+      const add = function (net, mask) { if (!X.subnets && !this.classful(net, mask)) return; if (st.some(function (t) { return t.code !== "C" && t.net === net && t.mask === mask; })) return; if (!L.some(function (e) { return e.net === net && e.mask === mask; })) L.push({ net: net, mask: mask, metric: X.metric != null ? X.metric : 20 }); }.bind(this);
+      B.routers[id].ifs.forEach(function (f) { const c = mine.find(function (t) { return t.iface === f.name; }); if (c) add(c.net, c.mask); });
+      (B.routes[id] || []).forEach(function (r) { if (!mine.some(function (t) { return t.net === r.net && t.mask === r.mask; })) add(r.net, r.mask); });
+      if (L.length) out[id] = L;
+    }, this);
+    return out;
+  }
+  /* what each boundary router redistributes into EIGRP: "redistribute ospf <pid>" in its EIGRP, the process it runs, with a seed metric
+     (on the line or "default-metric": without one nothing goes, as the real thing has it): OSPF's routes in its table (EIGRP's own
+     beat them there, at 90 against 110) and its own networks in OSPF; the default route too, if OSPF gave it one */
+  eigrpExterns(ids) {
+    const out = {};
+    ids.forEach(function (id) {
+      const w = this.d[id].sw, E = w.eigrp, X = E.redist && E.redist.ospf; if (!X || !w.ospf || w.ospf.pid !== X.pid) return;
+      const m = X.metric || E.defMetric; if (!m) return;
+      const O = this.ospfAll(), me = O.routers[id], B = this.eigrpBase(), st = this.rtStatics(id), mine = st.filter(function (t) { return t.code === "C"; }), L = [];
+      const add = function (net, mask) { if (st.some(function (t) { return t.code !== "C" && t.net === net && t.mask === mask; })) return; if ((B.routes[id] || []).some(function (r) { return r.net === net && r.mask === mask; })) return; if (!L.some(function (e) { return e.net === net && e.mask === mask; })) L.push({ net: net, mask: mask, bw: m.bw, delay: m.delay }); };
+      if (me) me.ifs.forEach(function (f) { const c = mine.find(function (t) { return t.iface === f.name; }); if (c) add(c.net, c.mask); });
+      (O.routes[id] || []).forEach(function (r) { if (!mine.some(function (t) { return t.net === r.net && t.mask === r.mask; })) add(r.net, r.mask); });
+      if (L.length) out[id] = L;
+    }, this);
+    return out;
+  }
+  /* what EIGRP settles on, redistributed routes and all */
+  eigrpAll() { return this.scoped("eigrp", this.eigrpAll0); }
+  eigrpAll0() {
+    const ids = this.eigrpIds(); if (!ids.length) return { nbrs: {}, routes: {}, routers: {} };
+    const ext = this.eigrpExterns(ids); if (!Object.keys(ext).length) return this.eigrpBase();
+    const sig = JSON.stringify(ids.map(function (id) { const w = this.d[id].sw; return [id, w.ifs, w.subs, w.eigrp]; }, this)) + JSON.stringify(this.net.cables) + JSON.stringify(ext);
+    if (this._eigrp && this._eigrp.sig === sig) return this._eigrp.res;
+    if (!this._emOn) return this.withEdges(function () { return this.eigrpAll0(); });
+    const res = this.eigrpSolveAll(ids, ext);
+    this._eigrp = { sig: sig, res: res }; return res;
+  }
+  /* what EIGRP has settled, as the router's show commands print it */
+  eigrpLive(id) {
+    const R = this.eigrpAll(), me = R.routers[id]; if (!me) return null;
+    const O = this.d[id].sw.ospf;
+    return { as: me.as, rid: me.rid, ifs: me.ifs, nbrs: R.nbrs[id] || [], routes: R.routes[id] || [], extern: me.extern || [],
+      ospfIn: !!(O && O.redist && O.redist.eigrp), ospfInSub: !!(O && O.redist && O.redist.eigrp && O.redist.eigrp.subnets) };
+  }
+
   /* ------------------------------------------------------------ the business router (BR-4200: rtcli.js) */
   /* each of its interfaces (a port, a subinterface) is a node of its own on layer 2 */
   rtNode(id, n) { return id + "@" + n; }
@@ -1286,6 +1376,8 @@ export class Sim {
       if (k === "clear-hits") { x.hits = {}; return null; }
       if (k === "learned") return self.learned(id);   /* what OSPF learned (Level 4) */
       if (k === "ospf") return self.ospfLive(id);
+      if (k === "eigrp") { if (!x.sw.eigrp || !self.on(id)) return []; return self.eigrpAll().routes[id] || []; }   /* what EIGRP learned (Level 5) */
+      if (k === "eigrpshow") return self.eigrpLive(id);
       return null;
     };
   }

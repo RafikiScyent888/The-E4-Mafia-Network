@@ -70,6 +70,7 @@ export const CAMPUS_LAYOUT = {
      each end), a band of its own under the Annex on the floor plan */
   brt: { x: 120, y: 1290, lab: "right", px: 150, py: 1315, room: "bcomms" }, bsw2: { x: 380, y: 1430, px: 150, py: 1405, room: "bcomms" },
   bpc1: { x: 620, y: 1350, px: 540, py: 1335, room: "boffice" }, bpc2: { x: 840, y: 1430, px: 780, py: 1335, room: "boffice" },
+  ont2: { x: 1060, y: 300, lab: "below", px: 600, py: 200, room: "data" },   /* provider B's fibre terminal on the data room's wall (Level 5, work order 5): placed for the drawings' checks to judge */
   srt: { x: 0, y: 1650, lab: "right", px: 150, py: 1575, room: "scomms" }, ssw: { x: 380, y: 1770, px: 150, py: 1665, room: "scomms" }, spc1: { x: 660, y: 1700, px: 600, py: 1600, room: "sfloor" },   /* the repair shop next door to the branch (Level 5, work order 4) */
   /* CP-15's switch on the bench, nobody's records: on the floor plan only, at the bench's far end */
   dsw: { px: 900, py: 420, room: "bench" }
@@ -325,6 +326,20 @@ export function shopKit(net) {
   cab("c-shop-lan", { dev: "srt", port: P.lanPort, seated: true }, { dev: "ssw", port: "1", seated: true }, 1);
   cab("c-spc1", { dev: "ssw", port: "2", seated: true }, { dev: "spc1", port: "NIC", seated: true }, 10);
   cab("c-shop-link", { dev: "brt", port: P.brPort, seated: true }, { dev: "srt", port: P.shopPort, seated: true }, P.run);   /* the cabler's run through the wall */
+}
+/* the second provider (Level 5, work order 5): provider A's line upgraded to a business service (a fixed /30 handoff, BGP), provider B's
+   fibre brought in (its terminal on the data room's wall, for the edge router's free Gi0/4, a fixed /30, BGP), Rafiki's own public /29 (from
+   provider A, carried by both) and its own private AS. Both providers' ASes are from the documentation range */
+const PROV_A = ["Northline Business", "Cityband Business", "Ridgeway Business"], PROV_B = ["Lumen Fibre Co", "Harbourline Fibre", "Brightpath Fibre"];
+export function bgpKit(net) {
+  const p = net.plan, r = rng(net.seed ^ 0xb6b5), i = Math.floor(r() * 3), isp = net.isp;
+  const A = { name: PROV_A[i], as: 64500, peer: "198.51.100.245", ours: "198.51.100.246", mask: "255.255.255.252", net: "198.51.100.244", port: "Gi0/0" };
+  const B = { name: PROV_B[i], as: 64510, peer: "192.0.2.137", ours: "192.0.2.138", mask: "255.255.255.252", net: "192.0.2.136", port: "Gi0/4" };
+  p.bgp = { as: 65010, A: A, B: B, block: { net: "198.51.100.248", mask: "255.255.255.248", first: "198.51.100.249", last: "198.51.100.254" }, pool: "RIT-PUBLIC", weight: 200, aDesc: "ISP-A-" + A.name.split(" ")[0].toUpperCase(), bDesc: "ISP-B-" + B.name.split(" ")[0].toUpperCase() };
+  isp.name = A.name; isp.fixed = { ip: A.ours, mask: A.mask, gw: A.peer }; isp.bgp = { as: A.as, peer: A.peer, rid: "203.0.113.1", cust: A.ours, custAs: 65010 };
+  net.isp2 = { name: B.name, up: true, outage: false, core: "192.0.2.1", peer: B.peer, cust: B.ours, mask: B.mask, bgp: { as: B.as, peer: B.peer, rid: "192.0.2.1", cust: B.ours, custAs: 65010 } };
+  net.devices.ont2 = { id: "ont2", kind: "ont", label: "Provider B's fibre terminal", sub: B.name, on: true, fixed: ["data", "on the data room's wall, where provider B's fibre comes in"] };
+  net.rooms.ont2 = "data";
 }
 export function monKit(net) {
   const p = net.plan, r = rng(net.seed ^ 0x5a4d), x = net.devices.fsrv, used = net.cables.filter(function (c) { return c.a.dev === "acc1" || c.b.dev === "acc1"; }).map(function (c) { return c.a.dev === "acc1" ? c.a.port : c.b.port; });

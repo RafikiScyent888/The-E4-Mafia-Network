@@ -8,6 +8,7 @@ import { rng, hash, ip2n, n2ip, sameSubnet, isIp, isApipa, isPublic, isPrivate, 
 import { reload as reloadSwitch, duplexEnds, carries, ownAddrs, psRunOf, errDisabled, dotMac, l3Ifs, l3Route, l3Table, chanState, portUp, ospfPassive, PORT_NAMES as SW_PORTS } from "./swcli.js";
 import { solve as ospfSolve, wildMatch as ospfMatch, ifCost as ospfCost } from "./ospf.js";
 import { solve as eigrpSolve, GIG as EIGRP_GIG } from "./eigrp.js";
+import { solve as bgpSolve } from "./bgp.js";
 import { solve as stpSolve, costOf as stpCost } from "./stp.js";
 import * as RT from "./rtcli.js";
 import { applyNetplan, reboot as rebootServer, dhcpdHears, dhcpdPick, dhcpdLease, dhcpdRefused, dhcpdRelease, clock as lxClock } from "./linux.js";
@@ -34,7 +35,7 @@ const SIGNAL = {
 
 /* build mode: the ports each kind of device has (the sim's names), where some devices have to go,
    and how long a cable run is between two rooms of the house, in metres, as it really goes (walls, ceilings) */
-export const PORTS = { router: ["WAN", "LAN 1", "LAN 2", "LAN 3", "LAN 4"], switch: ["1", "2", "3", "4", "5"], modem: ["ETH"], pc: ["NIC"], printer: ["NET"], camera: ["LAN"], tv: ["LAN"], injector: ["DATA IN", "PoE OUT"], mesh: ["WAN", "LAN"], dcam: ["LAN"], server: ["eno1", "eno2"] };   /* a rack server's two network ports (work order 9), by the names Linux gives them
+export const PORTS = { router: ["WAN", "LAN 1", "LAN 2", "LAN 3", "LAN 4"], switch: ["1", "2", "3", "4", "5"], modem: ["ETH"], pc: ["NIC"], printer: ["NET"], camera: ["LAN"], tv: ["LAN"], injector: ["DATA IN", "PoE OUT"], mesh: ["WAN", "LAN"], dcam: ["LAN"], server: ["eno1", "eno2"], ont: ["ETH"] };   /* provider B's fibre terminal (Level 5, work order 5): one Ethernet port for the router */   /* a rack server's two network ports (work order 9), by the names Linux gives them
 /* what a PoE injector can send down the cable: at the injector, and what reaches the device after the cable's loss (IEEE 802.3af and 802.3at) */
 export const POE = { af: { pse: 15.4, pd: 12.95 }, at: { pse: 30, pd: 25.5 } };
 export const PORT_NAME = { WAN: "INTERNET (WAN)", ETH: "ETHERNET", NIC: "Ethernet", NET: "NETWORK", LAN: "LAN", "PoE OUT": "DATA + POWER OUT", eno1: "port 1 (eno1)", eno2: "port 2 (eno2)", eno3: "port 3 (eno3)" };   /* a server's ports: printed 1 and 2 on its back, eno1 and eno2 to Linux */
@@ -1187,7 +1188,7 @@ export class Sim {
         ifs.push({ name: n, ip: a.ip, mask: a.mask, area: st.area, cost: rec.ospfCost || ospfCost(mbps, O.refBw), passive: ospfPassive(O, n), mtu: rec.mtu || 1500, pri: rec.ospfPri, seg: segOf(this.rtNode(id, n)) });
       }, this);
       const rid = O.rid || up.sort(function (a, b) { return ip2n(b) - ip2n(a); })[0] || "0.0.0.0";
-      const def = !!O.originate && RT.routes(R, bare).some(function (t) { return t.code === "S*"; });
+      const def = !!O.originate && RT.routes(R, bare).some(function (t) { return t.code === "S*" || t.code === "B*"; });   /* a default learned by BGP counts too (Level 5, work order 5) */
       routers[id] = ext[id] ? { rid: rid, ifs: ifs, originate: def, extern: ext[id] } : { rid: rid, ifs: ifs, originate: def };
     }, this);
     const res = ospfSolve(routers); res.routers = routers;
@@ -1355,6 +1356,37 @@ export class Sim {
     /* addr: the business's public address as the internet sees it; gw: the provider's gateway for it, the only next hop out */
     return { iface: n, up: up, lease: up && f.dhcp ? { ip: isp.wanIp, mask: isp.mask || "255.255.255.0", gw: isp.gw } : null, ok: up && (dyn || fixed), addr: up && dyn ? isp.wanIp : up && fixed ? fx.ip : null, gw: fixed ? fx.gw : isp.gw, fixed: fixed };
   }
+  /* every provider-facing interface (Level 5, work order 5): the first provider's (the modem's, as rtWan has always had it) and, once it's
+     there, provider B's (the interface cabled to its fibre terminal, a fixed /30). On every earlier level only the first: nothing changes */
+  rtWans(id, R) {
+    R = R || this.rtView(id); const out = [], a = this.rtWan(id, R); if (a) out.push(Object.assign({ isp: "isp" }, a));
+    const b = this.net.isp2, n = b && RT.RT_PORTS.find(function (k) { return R.links[k] && R.links[k].far === "ont2"; });
+    if (n) { const f = R.ifs[n], up = R.links[n].up && !f.shutdown && this.on("ont2") && b.up && !b.outage, ok = up && f.ip === b.cust && f.mask === b.mask; out.push({ isp: "isp2", iface: n, up: up, lease: null, ok: ok, addr: ok ? f.ip : null, gw: b.peer, fixed: true }); }
+    return out;
+  }
+  /* the providers as BGP sees them, for a router running it: each set up for this customer (its AS, its end of the link, the customer's
+     address and AS), up while its line is, each sending its default route */
+  bgpProviders(id, R) {
+    const W = this.rtWans(id, R), out = [];
+    [["isp", this.net.isp], ["isp2", this.net.isp2]].forEach(function (q) {
+      const P = q[1], B = P && P.bgp; if (!B) return; const w = W.find(function (x) { return x.isp === q[0]; });
+      out.push({ id: q[0], name: P.name || q[0], as: B.as, ip: B.peer, rid: B.rid, cust: { ip: B.cust, as: B.custAs }, up: !!w && w.up, iface: w ? w.iface : null, sends: [{ net: "0.0.0.0", mask: "0.0.0.0" }] });
+    });
+    return out;
+  }
+  /* what BGP settles on at a router (bgp.js), kept for a pass of the links; its network statements match its connected and static routes
+     (the route a network statement needs here is a static one: Null0, as the job has it) */
+  bgpOf(id) { return this.scoped("bgp:" + id, function () { return this.bgpOf0(id); }); }
+  bgpOf0(id) {
+    const x = this.d[id]; if (!x || x.kind !== "brouter" || !x.sw.bgp || !this.on(id)) return null;
+    const G = x.sw.bgp, R = this.rtView(id), live = this.rtLive(id), bare = function (k, n) { return k === "learned" || k === "eigrp" || k === "bgp" ? null : live(k, n); };
+    const ifs = RT.allIfs(R).map(function (n) { const a = RT.addrOf(R, n, bare); return { name: n, ip: a ? a.ip : null, mask: a ? a.mask : null, up: RT.rtStatus(R, n)[1] === "up" }; });
+    const rid = G.rid || ifs.filter(function (f) { return f.up && f.ip; }).map(function (f) { return f.ip; }).sort(function (a, b) { return ip2n(b) - ip2n(a); })[0] || "0.0.0.0";
+    const me = { as: G.as, rid: rid, neighbors: G.nbrs.filter(function (n) { return n.remoteAs; }).map(function (n) { return { ip: n.ip, remoteAs: n.remoteAs, weight: n.weight || 0, shutdown: !!n.shutdown, desc: n.desc }; }), nets: G.nets.slice(), ifs: ifs, rib: RT.routes(R, bare).filter(function (t) { return t.code !== "L"; }).map(function (t) { return { net: t.net, mask: t.mask }; }) };
+    const res = bgpSolve(me, this.bgpProviders(id, R)); res.rid = rid; return res;
+  }
+  /* a provider carries a reply to an address in Rafiki's own block only if the block is announced to it (or the address is the interface's own) */
+  announcedTo(id, isp, ip) { const r = this.bgpOf(id), A = r && r.announced[isp]; return !!A && A.some(function (q) { const m = q.mask.split(".").map(function (p) { return (+p).toString(2); }).join("").replace(/0/g, "").length; return ip2n(ip) - ip2n(ip) % Math.pow(2, 32 - m) === ip2n(q.net); }); }
   /* the way out to the provider: the route's next hop has to be the provider's gateway for the address in use. A route that names
      only the port would have the router ask by ARP for every address on the internet, and the provider doesn't answer for them */
   wanHopOk(w, rt) { return !!w && !!rt && (!!rt.dhcp || (!!rt.nh && rt.nh === w.gw)); }
@@ -1378,6 +1410,8 @@ export class Sim {
       if (k === "ospf") return self.ospfLive(id);
       if (k === "eigrp") { if (!x.sw.eigrp || !self.on(id)) return []; return self.eigrpAll().routes[id] || []; }   /* what EIGRP learned (Level 5) */
       if (k === "eigrpshow") return self.eigrpLive(id);
+      if (k === "bgp") { const b = x.sw.bgp && self.bgpOf(id); return b ? b.routes : []; }   /* what BGP learned (Level 5, work order 5) */
+      if (k === "bgpshow") return x.sw.bgp ? self.bgpOf(id) : null;
       return null;
     };
   }
@@ -1433,18 +1467,20 @@ export class Sim {
     if (own) return pass(inIf, "out", rep) && wayBack() ? Object.assign({ local: true, owner: [rid], next: dst, hops: [dst], routed: own !== inIf }, base) : Object.assign({ fail: "no-reply", hops: [gwIp], why: far ? "no way back" : undefined }, base);
     const rt = RT.lookup(R, dst, live);
     if (!rt) return Object.assign({ fail: "net-unreachable", hops: [gwIp], why: "no-route" }, base);
-    const outIf = rt.iface, w = this.rtWan(rid, R);
+    const outIf = rt.iface, W = this.rtWans(rid, R), w = W.find(function (q) { return q.iface === outIf; }) || W[0] || null;   /* the provider this route leaves by (Level 5: there can be two) */
     if (!pass(outIf, "out", req)) return Object.assign({ fail: "blocked", hops: [gwIp], acl: { iface: outIf, dir: "out" } }, base);
     if (w && outIf === w.iface) {   /* towards the provider */
       if (!w.ok) return Object.assign({ fail: "net-unreachable", hops: [gwIp], why: "wan" }, base);
       if (!this.wanHopOk(w, rt) && dst !== w.gw) return Object.assign({ fail: "no-reply", hops: [gwIp], why: rt.nh ? "next-hop" : "no-arp" }, base);   /* sent to a next hop that isn't the provider's: nothing comes back (the provider's gateway itself answers on the connected network) */
       if (!isPublic(dst)) return Object.assign({ fail: "beyond", hops: [gwIp, w.gw] }, base);
       const fin = (inIf.indexOf(".") > 0 ? R.subs[inIf] : R.ifs[inIf]).nat, fout = R.ifs[outIf].nat;
-      const rule = R.nat.find(function (x) { return x.iface === outIf && RT.aclVerdict(R, x.list, { proto: "ip", src: a.ip, dst: dst }).permit && R.acls[x.list]; });
+      const rule = R.nat.find(function (x) { return (x.iface === outIf || (x.pool && (R.natPools || {})[x.pool])) && RT.aclVerdict(R, x.list, { proto: "ip", src: a.ip, dst: dst }).permit && R.acls[x.list]; });   /* onto the interface's address, or a pool any outside interface carries (Level 5, work order 5) */
       if (isPrivate(a.ip) && !(fin === "inside" && fout === "outside" && rule && rule.overload)) return Object.assign({ fail: "no-nat", hops: [gwIp], why: !rule ? "no rule" : fin !== "inside" ? "inside" : fout !== "outside" ? "outside" : "overload" }, base);   /* a private source the provider won't route: no reply ever comes */
-      if (!pass(outIf, "in", Object.assign({}, rep, { dst: w.addr })) || !pass(inIf, "out", rep)) return Object.assign({ fail: "no-reply", hops: [gwIp] }, base);
+      const glob = rule && rule.pool ? R.natPools[rule.pool].start : w.addr, prov = this.net[w.isp || "isp"] || this.net.isp;
+      if (isPrivate(a.ip) && rule && rule.pool && glob !== w.addr && !this.announcedTo(rid, w.isp || "isp", glob)) return Object.assign({ fail: "no-reply", hops: [gwIp, w.gw], why: "not announced" }, base);   /* the provider has no route back to an address it was never told about */
+      if (!pass(outIf, "in", Object.assign({}, rep, { dst: glob })) || !pass(inIf, "out", rep)) return Object.assign({ fail: "no-reply", hops: [gwIp] }, base);
       if (!wayBack()) return Object.assign({ fail: "no-reply", hops: [gwIp, w.gw], why: "no way back" }, base);   /* translated back, then nowhere to send it */
-      return Object.assign({ internet: true, nat: { inside: a.ip, global: w.addr }, hops: dst === w.gw ? [gwIp, w.gw] : [gwIp, w.gw, this.net.isp.core, dst] }, base);
+      return Object.assign({ internet: true, nat: { inside: a.ip, global: glob }, isp: w.isp || "isp", hops: dst === w.gw ? [gwIp, w.gw] : [gwIp, w.gw, prov.core || this.net.isp.core, dst] }, base);
     }
     /* out onto another of the business's own networks */
     const odom = this.domain(this.rtNode(rid, outIf)), next = rt.nh || dst, oa = RT.addrOf(R, outIf, live);
@@ -1475,14 +1511,15 @@ export class Sim {
     const own = RT.allIfs(R).find(function (n) { const a = RT.addrOf(R, n, live); return a && a.ip === dst && RT.rtStatus(R, n)[1] === "up"; });
     if (own || isLoopback(dst)) return { local: true, owner: [rid], hops: [], src: dst };
     const rt = RT.lookup(R, dst, live); if (!rt) return { fail: "no-route" };
-    const outIf = rt.iface, oa = RT.addrOf(R, outIf, live), src = oa ? oa.ip : null, w = this.rtWan(rid, R);
+    const outIf = rt.iface, oa = RT.addrOf(R, outIf, live), src = oa ? oa.ip : null, W = this.rtWans(rid, R), w = W.find(function (q) { return q.iface === outIf; }) || W[0] || null;
     const rep = Object.assign({}, proto || { proto: "icmp" }, { src: dst, dst: src });
     const inOk = function (n, pk) { const f = n.indexOf(".") > 0 ? R.subs[n] : R.ifs[n]; if (!f || !f.aclIn) return true; const v = RT.aclVerdict(R, f.aclIn, pk); if (!v.missing) acls.push([f.aclIn, v.line]); return v.permit; };
     if (w && outIf === w.iface) {
       if (!w.ok) return { fail: "net-unreachable", src: src };
       if (!this.wanHopOk(w, rt) && dst !== w.gw) return { fail: "no-reply", src: src, why: rt.nh ? "next-hop" : "no-arp" };   /* the provider's gateway itself answers on the connected network, whatever the routes say */
       if (!isPublic(dst)) return { fail: "beyond", src: src, hops: [w.gw] };
-      return inOk(outIf, rep) ? { internet: true, src: src, outIf: outIf, hops: dst === w.gw ? [w.gw] : [w.gw, this.net.isp.core, dst], acls: acls } : { fail: "no-reply", src: src, acls: acls };
+      const prov = this.net[w.isp || "isp"] || this.net.isp;
+      return inOk(outIf, rep) ? { internet: true, src: src, outIf: outIf, isp: w.isp || "isp", hops: dst === w.gw ? [w.gw] : [w.gw, prov.core || this.net.isp.core, dst], acls: acls } : { fail: "no-reply", src: src, acls: acls };
     }
     const odom = this.domain(this.rtNode(rid, outIf)), next = rt.nh || dst;
     let blk = null; const owners = this.owners(next, odom).filter(function (o) { if (o === rid) return false; const b = src && this.arpBlocked(this.rtNode(rid, outIf), this.macOf(rid), src, o, next, odom); if (b) blk = blk || b; return !b; }, this);

@@ -444,6 +444,9 @@ test("EN-J4: the tempting wrong ways each fail their own line for their own caus
     ["the shop router never saved", conSwap(1, "copy running-config startup-config", null), "saved", "unsaved-srt"]
   ];
   for (const [name, f, id, cause] of cases) { const J = w(f); assert.equal(line(J, id).cause, cause, name + ": " + line(J, id).ev); }
+  /* another autonomous system, or a passive end: no neighbour at all, so the shop hears nothing from the branch */
+  { const J = w(conSwap(0, "router eigrp " + P.as, "router eigrp " + (P.as + 1))); assert.equal(line(J, "shop").cause, "nonbr", "another autonomous system: no neighbour"); }
+  { const J = w(conAdd(0, net, ["passive-interface " + P.brPort])); assert.equal(line(J, "shop").cause, "nonbr", "a passive end: no neighbour"); }
   /* the old route left in: the shop's counter PC sends the file server's traffic to the VPN box that isn't there */
   { const J = w(conSwap(1, oldNo, null)); assert.equal(line(J, "fs").cause, "way"); assert.equal(line(J, "net").ok, true, "the internet works all the same: the default comes from EIGRP"); }
   /* without subnets HQ has no way back to the shop: the internet and the file server both fail at HQ's end */

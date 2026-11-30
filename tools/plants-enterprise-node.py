@@ -80,7 +80,7 @@ PLANTS = [
  ("the privacy passphrase never checked", MO, ' || u.priv.key !== snmpKey(q.xp, q.xa))) return { err: "decrypt", id: id };', ')) return { err: "decrypt", id: id };'),
  ("the group's security level never checked", MO, ' || want < LEVELS3.indexOf(G.level)) return { err: "authz", id: id };', ') return { err: "authz", id: id };'),
  ("a poll never remembered", MO, 'P[r.id] = { level: q.level, user: q.user }; }', '}'),
- ("v3 traps read without the sender's engine ID", MO, '    if (h.kind !== "informs" && tu.eid !== (sw.engineId || null)) return false;   /* a v3 trap is keyed to the sender\'s engine ID */\n', ''),
+ ("v3 traps read without the sender's engine ID", MO, 'if (h.kind !== "informs" && tu.eid !== snmpEngineId(sw)) return false;', 'if (false) return false;'),
  ("a notification sent with traps off", SW, 'if (!o || !o.traps || (o.traps[0] !== "all" && o.traps.indexOf("config") < 0)) return;', 'if (!o) return;'),
  ("a mirror copies both ways whatever it's told", MO, 'f.dir === "both" || (f.dir === "rx" ? p.dir === "out" : p.dir === "in")', 'true'),
  ("any switch port hears a computer's traffic", MO, 'if (!M) return { link: true, sw: far.dev, port: n, frames: [{ kind: "stp", sw: far.dev }, { kind: "lldp", sw: far.dev, port: n }] };', 'if (!M) return { link: true, sw: far.dev, port: n, frames: [{ kind: "host", dev: "sd1", dir: "both" }] };'),

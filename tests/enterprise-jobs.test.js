@@ -272,7 +272,8 @@ test("EN-J3: the gear's own view: OSPF across the line, each side's routes, the 
   assert.match(nb, new RegExp(esc(Bn.link.br) + "\\s+1\\s+FULL/\\S+\\s+\\S+\\s+" + esc(Bn.link.br) + "\\s+GigabitEthernet0/9"), "the edge router: the branch router a FULL neighbour across the line");
   assert.match(rt, new RegExp("^O\\s+" + esc(Bn.lan.net) + "/24 \\[110/\\d+\\] via " + esc(Bn.link.br) + ", GigabitEthernet0/9", "m"), "the edge router: the branch's network by OSPF");
   assert.match(rt, new RegExp("^C\\s+" + esc(Bn.link.net) + "/30 is directly connected, GigabitEthernet0/9", "m"), "the edge router: the line connected, a /30");
-  const [br, bif, bpr] = sshOn(J, Bn.lan.gw, ["show ip route", "show ip interface brief", "show ip protocols"]);
+  const [br, bif, bpr, brc] = sshOn(J, Bn.lan.gw, ["show ip route", "show ip interface brief", "show ip protocols", "show running-config | include helper"]);
+  assert.match(brc, new RegExp("^ ip helper-address " + esc(fs) + "$", "m"), "the branch router's running configuration: the relay to the file server");
   assert.match(br, /^O\*E2\s+0\.0\.0\.0\/0 \[110\/1\] via /m, "the branch router: the way out learned by OSPF"); assert.match(br, /Gateway of last resort is /, "the branch router: a gateway of last resort");
   assert.match(bif, new RegExp("GigabitEthernet0/9\\s+" + esc(Bn.link.br) + "\\s+YES\\s+\\w+\\s+up\\s+up"), "the branch router's end of the line, up"); assert.match(bif, new RegExp("GigabitEthernet0/0\\s+" + esc(Bn.lan.gw) + "\\s+YES\\s+\\w+\\s+up\\s+up"), "its LAN port, up");
   assert.match(bpr, /Passive Interface\(s\):\s*\n\s*GigabitEthernet0\/0/, "the branch's LAN passive");

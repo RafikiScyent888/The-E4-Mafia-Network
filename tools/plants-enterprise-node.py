@@ -6,6 +6,7 @@ os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 TESTS = ["tests/enterprise-jobs.test.js", "tests/levels.test.js"]
 if os.environ.get("TESTS"): TESTS = os.environ["TESTS"].split()
 E, SV, SW, RT, CMD, LX, MO = "js/build/enterprise.js", "js/net/svc.js", "js/net/swcli.js", "js/net/rtcli.js", "js/net/cmd.js", "js/net/linux.js", "js/net/mon.js"
+SIM = "js/net/sim.js"
 PLANTS = [
  # EN-J1's lines: every cause, each must be the one a wrong way stops at
  ("EN-J1: serve: chrony stopped passes", E, 'C("stopped", !up, "chrony isn', 'C("stopped", false, "chrony isn'),
@@ -90,6 +91,46 @@ PLANTS = [
  ("the mirror's port says connected", SW, '(spanDest(sw, n) ? "monitoring" : "connected")', '"connected"'),
  ("a SNMPv3 user shows in the running configuration", SW, '    if (o.loc) L.push("snmp-server location " + o.loc);', '    Object.keys(sw.snmpUsers || {}).forEach(function (u) { L.push("snmp-server user " + u + " " + sw.snmpUsers[u].group + " v3"); });\n    if (o.loc) L.push("snmp-server location " + o.loc);'),
  ("a pipe filter takes its words as text, not a regular expression", SW, 're = (function () { try { return new RegExp(pipe[3], "i"); } catch (e) {', 're = (function () { try { throw 0; } catch (e) {'),
+ # EN-J3's lines: every cause a wrong way stops at, and the engine it stands on (the relay from a business router, one router on into another)
+ ("EN-J3: rack: the router left unnamed passes", E, 'C("name", !bx && w.hostname !== B.host,', 'C("name", false,'),
+ ("EN-J3: rack: no enable secret passes", E, 'C("secret", !bx && (!w.enableSecret || !pwOk(w.enableSecret, p.secret)),', 'C("secret", false,'),
+ ("EN-J3: rack: Telnet left on passes", E, 'C("ssh", !bx && (!w.domain ||', 'C("ssh", false && (!w.domain ||'),
+ ("EN-J3: line: no module at the branch passes", E, 'C("nomod", !X.boxed && !f && !copper && !!noMod,', 'C("nomod", false,'),
+ ("EN-J3: line: the fibre not in passes", E, 'C("none", !X.boxed && !f && !copper && !noMod, "The leased fibre', 'C("none", false, "The leased fibre'),
+ ("EN-J3: line: copper across town passes", E, 'C("copper", !X.boxed && !f && !!copper,', 'C("copper", false,'),
+ ("EN-J3: line: the wrong slot passes", E, 'C("slots", !!f && !right, "The fibre isn', 'C("slots", false, "The fibre isn'),
+ ("EN-J3: line: an SFP+ passes", E, 'C("plus", !!f && right && plus, "A 10 Gb/s SFP+ module is in a 1 Gb/s SFP slot: the router', 'C("plus", false, "A 10 Gb/s SFP+ module is in a 1 Gb/s SFP slot: the router'),
+ ("EN-J3: line: multimode modules pass", E, 'C("mmf", !!f && right && !plus && mm, "A multimode module is on the single-mode line', 'C("mmf", false, "A multimode module is on the single-mode line'),
+ ("EN-J3: line: a shut end passes", E, 'C("shut", !!f && right && !plus && !mm && (shutE || shutB), "The line', 'C("shut", false, "The line'),
+ ("EN-J3: addr: the wrong mask passes", E, 'C("mask", !!mask, at(mask)', 'C("mask", false, at(mask)'),
+ ("EN-J3: addr: outside the block passes", E, 'C("out", !!out, at(out)', 'C("out", false, at(out)'),
+ ("EN-J3: addr: the ends swapped pass", E, 'C("swap", !!swap, "The ends', 'C("swap", false, "The ends'),
+ ("EN-J3: addr: no description passes", E, 'C("desc", !!desc, at(desc)', 'C("desc", false, at(desc)'),
+ ("EN-J3: lan: the wrong LAN address passes", E, 'C("addr", !X.boxed && (f.ip !== B.lan.gw || f.mask !== B.lan.mask),', 'C("addr", false,'),
+ ("EN-J3: lan: the wrong port passes", E, 'C("ports", !!c && !right, "The router', 'C("ports", false, "The router'),
+ ("EN-J3: ospf: no OSPF at the branch passes", E, 'C("proc", !!noProc, (noProc ? Cap(theR(noProc.id))', 'C("proc", false, (noProc ? Cap(theR(noProc.id))'),
+ ("EN-J3: ospf: the line out of OSPF passes", E, 'C("net", !!noNet, (noNet ?', 'C("net", false, (noNet ?'),
+ ("EN-J3: ospf: a passive end passes", E, 'C("passive", !!pas, (pas ?', 'C("passive", false, (pas ?'),
+ ("EN-J3: ospf: different areas pass", E, 'C("area", area, "The two ends', 'C("area", false, "The two ends'),
+ ("EN-J3: routes: the branch's network not advertised passes", E, 'C("noadv", !f, "The branch', 'C("noadv", false, "The branch'),
+ ("EN-J3: routes: hellos to the desks pass", E, 'C("hello", !!f && f.passive === false,', 'C("hello", false,'),
+ ("EN-J3: routes: no way out passes", E, 'C("noway", !br, "The branch router has no way out', 'C("noway", false, "The branch router has no way out'),
+ ("EN-J3: desks: no relay passes", E, 'C("nohelper", !h.length,', 'C("nohelper", false,'),
+ ("EN-J3: desks: the relay to the wrong address passes", E, 'C("helper", h.length > 0 && h.indexOf(fs) < 0,', 'C("helper", false,'),
+ ("EN-J3: desks: no subnet for the branch passes", E, 'C("nosub", !c.errors.length && !S,', 'C("nosub", false,'),
+ ("EN-J3: desks: not restarted passes", E, 'C("stale", stale, "The DHCP server is running from an older copy of its file: it reads it only as it starts", "It\'s running the file as it is now.", "systemctl status isc-dhcp-server: running since before the file was last written.")', 'C("stale", false, "The DHCP server is running from an older copy of its file: it reads it only as it starts", "It\'s running the file as it is now.", "systemctl status isc-dhcp-server: running since before the file was last written.")'),
+ ("EN-J3: desks: the range into the first twenty passes", E, 'C("kept", !!S && lo != null && lo < first,', 'C("kept", false,'),
+ ("EN-J3: desks: a short range passes", E, 'C("small", !!S && lo != null && lo >= first && (lo > first || hi < last),', 'C("small", false,'),
+ ("EN-J3: desks: no routers option passes", E, 'C("routers", !!o && o.routers[0] !== B.lan.gw,', 'C("routers", false,'),
+ ("EN-J3: desks: a file it can't read passes", E, 'C("syntax", c.errors.length > 0, "The DHCP server can\'t read its file: line "', 'C("syntax", false, "The DHCP server can\'t read its file: line "'),
+ ("EN-J3: reach: the line not inside for NAT passes", E, 'C("nat", !!off && nat,', 'C("nat", false,'),
+ ("EN-J3: saved: a router never saved passes", E, 'return C("unsaved-" + id, !sim.d[id].boxed && unsaved(sim.d[id].sw), Cap(theR(id))', 'return C("unsaved-" + id, false, Cap(theR(id))'),
+ ("EN-J3: no relay from a business router", SIM, 'if (this.d[sid].kind !== "brouter" || !this.on(sid)) continue;\n      const R = this.rtView(sid), live = this.rtLive(sid);\n      RT.allIfs(R).forEach(function (n) {\n        const f = n.indexOf(".") > 0 ? R.subs[n] : R.ifs[n], a = RT.addrOf(R, n, live);', 'if (true) continue;\n      const R = this.rtView(sid), live = this.rtLive(sid);\n      RT.allIfs(R).forEach(function (n) {\n        const f = n.indexOf(".") > 0 ? R.subs[n] : R.ifs[n], a = RT.addrOf(R, n, live);'),
+ ("EN-J3: a device's traffic never goes on from one business router into another", SIM, 'if (rt.nh && this.d[owners[0]].kind === "brouter") {   /* on into another business router (the enterprise', 'if (false && rt.nh && this.d[owners[0]].kind === "brouter") {   /* on into another business router (the enterprise'),
+ ("EN-J3: a router's own traffic never goes on into another business router", SIM, 'if (rt.nh && this.d[owners[0]].kind === "brouter") {   /* on into another business router: it carries on', 'if (false && rt.nh && this.d[owners[0]].kind === "brouter") {   /* on into another business router: it carries on'),
+ ("EN-J3: the translation counted on the first router", CMD, 'const nx = rt.natVia && sim.d[rt.natVia]', 'const nx = false && sim.d[rt.natVia]'),
+ ("EN-J3: ip helper-address takes nothing", RT, 'f.helpers = f.helpers || []; if (f.helpers.indexOf(a[0]) < 0) f.helpers.push(a[0]); }); return []; }', 'f.helpers = f.helpers || []; }); return []; }'),
+ ("EN-J3: the relay left out of the running configuration", RT, '(f.helpers || []).forEach(function (h) { L.push(" ip helper-address " + h); });', ''),
 ]
 only = sys.argv[1:]
 bad = 0

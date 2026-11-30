@@ -206,6 +206,13 @@ test("EN-J2: the tempting wrong ways each fail their own line for their own caus
   J = o(); run(J, srvLines(J, ["snmpget -v2c -c public " + gearAddr(p, "edge") + " sysName.0", "exit"])); run(J, solve2(J, (a) => a.filter((x) => !/^snmpget /.test(x.line || "")))); assert.equal(line(J, "polled").cause, "v2", "asked with the community only");
   const srcOf2 = (J, id) => SV.pathFrom(J.sim, id, fs).src;
   J = T(swap("edge", host, "snmp-server host " + fs + " version 3 priv " + M.user)); assert.equal(line(J, "traps").cause, "kind", "v3 traps, not informs"); assert.equal(MON.trapFrom(J.sim, "fsrv", srcOf2(J, "edge")), false, "and the server can't read them");
+  { /* a v3 trap is read once the trap user carries the sender's own engine ID (show snmp engineID), as the real snmptrapd needs */
+    const eid = /Local SNMP engineID: (\S+)/.exec(sayOut(J, [{ t: "cmd", dev: "sd1", line: "ssh " + p.user + "@" + gearAddr(p, "edge") }, { t: "cmd", dev: "sd1", line: p.userPw }, { t: "cmd", dev: "sd1", line: "enable" }, { t: "cmd", dev: "sd1", line: p.secret }, { t: "cmd", dev: "sd1", line: "show snmp engineID" }, { t: "cmd", dev: "sd1", line: "exit" }]))[1];
+    const conf = J.sim.d.fsrv.lx.files[SV.TRAPD_CONF].text.replace("createUser " + M.user + " ", "createUser -e 0x" + eid + " " + M.user + " ");
+    run(J, ["", p.srv.user, p.srv.pw].map((l) => L(l)).concat(nano(J, SV.TRAPD_CONF, conf), [L("sudo systemctl restart snmptrapd"), L("exit")]));
+    run(J, ["ssh " + p.user + "@" + gearAddr(p, "edge"), p.userPw, "enable", p.secret, "configure terminal", "snmp-server location " + p.edge.host + " rack", "end", "exit"].map((l) => ({ t: "cmd", dev: "sd1", line: l })));
+    assert.equal(MON.trapFrom(J.sim, "fsrv", srcOf2(J, "edge")), true, "with the edge router's engine ID on createUser, its v3 trap is read");
+  }
   J = T(swap("edge", host, "snmp-server host " + fs + " informs version 2c public")); assert.equal(line(J, "traps").cause, "as", "informs with a community");
   J = T(drop("core1", "snmp-server enable traps config")); assert.equal(line(J, "traps").cause, "off", "notifications never turned on"); assert.equal(MON.trapFrom(J.sim, "fsrv", srcOf2(J, "core1")), false, "so none was sent");
   J = o(); run(J, srvLines(J, ["sudo systemctl stop snmptrapd", p.srv.pw, "exit"])); run(J, solve2(J)); assert.equal(line(J, "traps").cause, "nothing", "snmptrapd stopped while the gear was set up");

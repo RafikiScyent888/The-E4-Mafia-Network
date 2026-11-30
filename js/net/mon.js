@@ -7,7 +7,7 @@
    - tcpdump on a server's port: what reaches it. A port mirrored to it (a SPAN destination) gets a copy of the source port's traffic,
      both ways or one; an ordinary switch port only the switch's own spanning-tree and LLDP frames. To the screen, or to a file. */
 import * as SV from "./svc.js";
-import { snmpKey, spanDest, portUp, LEVELS3 } from "./swcli.js";
+import { snmpKey, spanDest, portUp, LEVELS3, snmpEngineId } from "./swcli.js";
 
 const pad = function (s, n) { s = String(s); return s + (s.length < n ? " ".repeat(n - s.length) : ""); };
 const hash = function (s) { let h = 2166136261; s = String(s); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h; };
@@ -158,7 +158,7 @@ export function notify(sim, dev, h, k) {
     const u = (sw.snmpUsers || {})[h.name], tu = run.users[h.name]; if (!u || !tu) return false;
     const need = LEVELS3.indexOf(h.level); if (need >= 1 && (!u.auth || !tu.auth || u.auth.alg !== tu.auth.alg || u.auth.key !== snmpKey(tu.auth.pw, tu.auth.alg))) return false;
     if (need === 2 && (!u.priv || !tu.priv || u.priv.alg !== tu.priv.alg || u.priv.key !== snmpKey(tu.priv.pw, tu.priv.alg))) return false;
-    if (h.kind !== "informs" && tu.eid !== (sw.engineId || null)) return false;   /* a v3 trap is keyed to the sender's engine ID */
+    if (h.kind !== "informs" && tu.eid !== snmpEngineId(sw)) return false;   /* a v3 trap is keyed to the sender's engine ID (show snmp engineID), given on createUser -e */
     if (!run.noAuthz) { const lv = run.auth[h.name]; if (!lv || LEVELS3.indexOf(lv === "authnopriv" ? "auth" : lv === "noauth" ? "noauth" : lv) > need) return false; }
   } else if (!run.noAuthz && run.comms.indexOf(h.name) < 0) return false;
   const L = x.lx.syslog || (x.lx.syslog = []), port = 50000 + hash(dev + h.ip) % 15000, n = (sw.trapSeq = (sw.trapSeq || 0) + 1);

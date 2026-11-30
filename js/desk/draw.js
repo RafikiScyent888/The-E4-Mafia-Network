@@ -48,7 +48,7 @@ const SITES = {
 };
 const siteOf = function (sim) { return SITES[sim.net.site] || null; };
 /* a device's icon: by its id on the older sites, by what it is on the campus (its devices are named by floor) */
-const KIND_ICON = { pc: "pc", printer: "printer", brouter: "brouter", modem: "modem", techlaptop: "laptop", isp: "cloud", server: "server" };   /* the rack servers (work order 9) */
+const KIND_ICON = { pc: "pc", printer: "printer", brouter: "brouter", modem: "modem", techlaptop: "laptop", isp: "cloud", server: "server", switch: "switch" };   /* the shop's five-port switch (Level 5, work order 4) */   /* the rack servers (work order 9) */
 const iconOf = function (sim, id) { const x = sim.d[id]; if (sim.net.site === "campus") return x.kind === "mswitch" ? (x.sw && x.sw.os === "l3switch" ? "l3switch" : "mswitch") : KIND_ICON[x.kind] || ICON_OF[id]; return ICON_OF[id]; };
 const campus = function (sim) { return sim.net.site === "campus"; };
 /* the Training Annex (work order 8) is on the floor plan once anything of it is out of its box: before then the plan is the main building's */
@@ -61,6 +61,8 @@ const annexOn = function (sim) { return campus(sim) && ["anxc", "anxa", "cl1", "
 /* the branch office across town (Level 5, work order 3): a block of its own under the Annex on the logical diagram, a band of its own under the
    Annex on the floor plan, once anything of it is out of its box (the installer racked its switch: from the start of that work order) */
 const branchOn = function (sim) { return campus(sim) && ["brt", "bsw2", "bpc1", "bpc2"].some(function (id) { return sim.d[id] && !sim.d[id].boxed; }); };
+/* the repair shop next door to the branch (Level 5, work order 4): under the branch's block and band, once it's on the network's records */
+const shopOn = function (sim) { return branchOn(sim) && ["srt", "ssw", "spc1"].some(function (id) { return sim.d[id] && !sim.d[id].boxed; }); };
 const office = function (sim) { return !!siteOf(sim); };   /* a site of its own (the office, the business), not a house */
 const layOf = function (sim) { return office(sim) ? siteOf(sim).layout : LAYOUT; };
 const CAM_H = 716;   /* the business's diagram's height with the cameras on it */
@@ -138,9 +140,9 @@ export function linksOf(sim) {
 
 export function drawLogical(svg, sim, o) {
   svg.innerHTML = ""; defs(svg, "i-");
-  const ids = ["isp", "modem", "router", "rtr", "tv", "switch", "msw", "meet", "bsw", "mpc", "mgr", "tech", "pc", "bpc", "hire", "printer", "injector", "injector2", "ap", "camera", "mesh", "phone", "laptop", "guest", "cinj1", "cam1", "cinj2", "cam2", "dpc1", "dpc2"].concat(campus(sim) ? ["edge", "core1", "core2", "dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "sd1", "hd1", "pr1", "bn1", "bn2", "fin", "pr3", "tr1", "tr2", "anxc", "anxa", "cl1", "cl2", "fsrv", "bksrv", "brt", "bsw2", "bpc1", "bpc2"] : []).filter(function (id) { return shown(sim, id) && !sim.d[id].undocumented; });
+  const ids = ["isp", "modem", "router", "rtr", "tv", "switch", "msw", "meet", "bsw", "mpc", "mgr", "tech", "pc", "bpc", "hire", "printer", "injector", "injector2", "ap", "camera", "mesh", "phone", "laptop", "guest", "cinj1", "cam1", "cinj2", "cam2", "dpc1", "dpc2"].concat(campus(sim) ? ["edge", "core1", "core2", "dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "sd1", "hd1", "pr1", "bn1", "bn2", "fin", "pr3", "tr1", "tr2", "anxc", "anxa", "cl1", "cl2", "fsrv", "bksrv", "brt", "bsw2", "bpc1", "bpc2", "srt", "ssw", "spc1"] : []).filter(function (id) { return shown(sim, id) && !sim.d[id].undocumented; });
   /* the business with its cameras (SB-J5) is drawn taller: their injectors and cameras get rows of their own */
-  svg.setAttribute("viewBox", campus(sim) ? "-44 -26 1150 " + (branchOn(sim) ? 1540 : annexOn(sim) ? 1210 : 820) : sim.net.site === "business" && (shown(sim, "dpc1") || shown(sim, "dpc2")) ? "-180 -26 1016 " + CAM_H : "-6 -26 836 " + (sim.net.site === "business" && sim.d.cam1 ? CAM_H : 546));   /* the department's PCs (SB-J10), once out of their boxes, get a column of their own left of the back switch */
+  svg.setAttribute("viewBox", campus(sim) ? "-44 -26 1150 " + (shopOn(sim) ? 1910 : branchOn(sim) ? 1540 : annexOn(sim) ? 1210 : 820) : sim.net.site === "business" && (shown(sim, "dpc1") || shown(sim, "dpc2")) ? "-180 -26 1016 " + CAM_H : "-6 -26 836 " + (sim.net.site === "business" && sim.d.cam1 ? CAM_H : 546));   /* the department's PCs (SB-J10), once out of their boxes, get a column of their own left of the back switch */
   const P = {}; ids.forEach(function (id) { P[id] = pos(sim, id); });
   if (P.injector && P.injector2) Object.assign(P.injector2, { x: 520, y: 190 });   /* both injectors out of the van: the second one moves up out of the way */
   const below = function (id) { return !P[id].lab || P[id].lab === "below"; };
@@ -166,6 +168,10 @@ export function drawLogical(svg, sim, o) {
       const Bn = sim.net.plan.branch;
       gl.appendChild(mk("rect", { class: "zone", x: -30, y: BRANCH_Y + 10, width: 1120, height: 322, rx: 14 }));
       const zt = mk("text", { class: "ns", x: 1074, y: BRANCH_Y + 38, "text-anchor": "end" }); zt.textContent = "THE " + Bn.name.toUpperCase() + " BRANCH, ACROSS TOWN (" + Bn.km + " KM)"; gl.appendChild(zt);
+    }
+    if (shopOn(sim)) {   /* next door to the branch: its own block under the branch's, the cabler's run between the two routers drawn straight across */
+      gl.appendChild(mk("rect", { class: "zone", x: -30, y: SHOP_Y + 10, width: 1120, height: 316, rx: 14 }));
+      const zt = mk("text", { class: "ns", x: 1074, y: SHOP_Y + 38, "text-anchor": "end" }); zt.textContent = sim.net.plan.shop.name.toUpperCase() + ", NEXT DOOR TO THE BRANCH"; gl.appendChild(zt);
     }
   }
   const deg = {}; links.forEach(function (l) { many[pair(l)] = (many[pair(l)] || 0) + 1; deg[l.a] = (deg[l.a] || 0) + 1; deg[l.b] = (deg[l.b] || 0) + 1; });   /* two cables between the same two devices (your laptop's console and Ethernet to the switch) run side by side, fanning out from the busier device, where other ports' labels sit close */
@@ -280,7 +286,7 @@ export function drawLogical(svg, sim, o) {
    plate (only the diamond: the round dots sit as close on every level and measure clean) */
 const DOT_GAP = 4;
 /* the Training Annex's block on the logical diagram (CP-J8): everything drawn below this line is in the other building */
-const ANNEX_Y = 850, BRANCH_Y = 1180, BRANCH_ROOMS = ["bcomms", "boffice"];   /* and below this one, in the branch across town (Level 5, work order 3) */
+const ANNEX_Y = 850, BRANCH_Y = 1180, BRANCH_ROOMS = ["bcomms", "boffice"], SHOP_Y = 1550, TOWN_ROOMS = ["bcomms", "boffice", "scomms", "sfloor"];   /* the shop next door to the branch, across town too (work order 4) */   /* and below this one, in the branch across town (Level 5, work order 3) */
 /* up from the Annex's or the branch's end; up and right from the main building's, but down from the edge router, at the top of the diagram */
 const stubEnd = function (p, block, id) { return block > 0 ? { x: p.x, y: p.y - 72 } : id === "edge" ? { x: p.x, y: p.y + 72 } : { x: p.x + 50, y: p.y - 62 }; };
 const stubName = function (sim, id) { const L = sim.d[id].label; return /^Annex /.test(L) || / router$/.test(L) ? "the " + L.replace(/^[A-Z](?=[a-z])/, function (m) { return /^Annex /.test(L) ? m : m.toLowerCase(); }) : L.replace(/^[A-Z](?=[a-z])/, function (m) { return m.toLowerCase(); }); };
@@ -301,7 +307,7 @@ const PLAN_NAME = { ap: "Access point", rtr: "Business router", bpc: "Back PC", 
   cinj1: "PoE injector", cam1: "Ceiling camera", cinj2: "PoE injector", cam2: "Back door camera", mphone: "Manager's phone", dpc1: "Department PC", dpc2: "Department PC", printer2: "Label printer", intruder: "Unknown laptop" };
 export function drawPlan(svg, sim, o) {
   svg.innerHTML = ""; defs(svg, "p-");
-  svg.setAttribute("viewBox", "20 20 970 " + (branchOn(sim) ? 1485 : annexOn(sim) ? 1225 : campus(sim) ? 975 : sim.net.site === "business" && sim.net.roomNames.dept ? 765 : sim.net.site === "business" && sim.d.cam2 ? 600 : 510));   /* with the department's room (SB-J10) below the back room: taller again */   /* the business with its cameras (SB-J5): a strip outside, under the back door, for the back door camera */
+  svg.setAttribute("viewBox", "20 20 970 " + (shopOn(sim) ? 1745 : branchOn(sim) ? 1485 : annexOn(sim) ? 1225 : campus(sim) ? 975 : sim.net.site === "business" && sim.net.roomNames.dept ? 765 : sim.net.site === "business" && sim.d.cam2 ? 600 : 510));   /* with the department's room (SB-J10) below the back room: taller again */   /* the business with its cameras (SB-J5): a strip outside, under the back door, for the back door camera */
   const build = sim.net.extra.build, off = office(sim);   /* a build house shows upstairs as the back bedroom and the landing; the office is its own plan */
   const site = siteOf(sim);
   let h = off ? site.rooms(sim) : '<rect class="room" x="30" y="30" width="390" height="270"/><rect class="room" x="420" y="30" width="340" height="270"/><rect class="room" x="30" y="300" width="390" height="220"/><rect class="room" x="420" y="300" width="340" height="220"/>' +
@@ -326,8 +332,8 @@ export function drawPlan(svg, sim, o) {
     }
     /* the branch's leased line (Level 5, work order 3): the provider's fibre runs 8.4 km across town, so the plan shows each end of it, labelled,
        as a plan of two buildings does: up from the HQ end to its room's wall, and from the branch's end along and up to the branch's wall */
-    if (!paths && branchOn(sim) && (BRANCH_ROOMS.indexOf(sim.net.rooms[c.a.dev]) >= 0) !== (BRANCH_ROOMS.indexOf(sim.net.rooms[c.b.dev]) >= 0)) {
-      const inB = BRANCH_ROOMS.indexOf(sim.net.rooms[c.a.dev]) >= 0, X = P[inB ? c.a.dev : c.b.dev], H = P[inB ? c.b.dev : c.a.dev], Hb = campusBox(sim)[sim.net.rooms[inB ? c.b.dev : c.a.dev]];
+    if (!paths && branchOn(sim) && (TOWN_ROOMS.indexOf(sim.net.rooms[c.a.dev]) >= 0) !== (TOWN_ROOMS.indexOf(sim.net.rooms[c.b.dev]) >= 0)) {   /* the shop next door is across town too: its run to the branch is an ordinary one */
+      const inB = TOWN_ROOMS.indexOf(sim.net.rooms[c.a.dev]) >= 0, X = P[inB ? c.a.dev : c.b.dev], H = P[inB ? c.b.dev : c.a.dev], Hb = campusBox(sim)[sim.net.rooms[inB ? c.b.dev : c.a.dev]];
       if (X && H && Hb) { runs.push({ c: c, d: ["M" + H.px + " " + (H.py - 24) + " L " + H.px + " " + Hb[1], "M" + (X.px + 24) + " " + X.py + " L 360 " + X.py + " L 360 1245"], mid: [360, Math.round((X.py + 1245) / 2)], tags: [[H.px + 8, Hb[1] + 26, "LEASED LINE TO THE " + sim.net.plan.branch.name.toUpperCase() + " BRANCH"], [368, 1237, "TO HQ, " + sim.net.plan.branch.km + " KM"]] }); continue; }
     }
     if (!paths) {   /* a run the student laid (or any run in build mode): drawn between where its two devices really are, bowed a little so two never sit on one line */
@@ -394,7 +400,7 @@ export function drawPlan(svg, sim, o) {
     words.push([x - 12.5, y - 12.5, x + 12.5, y + 12.5]);
     svg.appendChild(mk("rect", { x: x - 8, y: y - 8, width: 16, height: 16, transform: "rotate(45 " + x + " " + y + ")", class: "pd-down" }));
   }
-  if (anyDown) { const t = mk("text", { class: "ns", x: 46, y: branchOn(sim) ? 1487 : annexOn(sim) ? 1227 : campus(sim) ? 977 : 505 }); t.textContent = "red dashed run: no link"; svg.appendChild(t); }   /* the campus's: under its third floor */   /* on the garage floor (the office's entrance): nothing else is there */
+  if (anyDown) { const t = mk("text", { class: "ns", x: 46, y: shopOn(sim) ? 1747 : branchOn(sim) ? 1487 : annexOn(sim) ? 1227 : campus(sim) ? 977 : 505 }); t.textContent = "red dashed run: no link"; svg.appendChild(t); }   /* the campus's: under its third floor */   /* on the garage floor (the office's entrance): nothing else is there */
   plates(svg, ".rl, .ns, .cabl", "#f4f6fb");
 }
 /* the small office: the network closet (the provider's line comes in on its wall), the front desk, the manager's office,
@@ -497,12 +503,13 @@ function businessNames(sim) {
    closet and management. The provider's line comes in on the data room's wall, beside the modem */
 function campusRooms(sim) {
   const B = campusBox(sim), r = function (k) { const b = B[k]; return '<rect class="room" x="' + b[0] + '" y="' + b[1] + '" width="' + (b[2] - b[0]) + '" height="' + (b[3] - b[1]) + '"/>'; };
-  return r("data") + r("svc") + r("c2") + r("bench") + r("c3") + r("office") + r("c4") + r("train") + (sim && annexOn(sim) ? r("acomms") + r("class") : "") + (sim && branchOn(sim) ? r("bcomms") + r("boffice") : "") + '<path class="door" d="M' + B.data[2] + ' 160v40M' + B.c2[2] + ' 470v40M260 670v40M330 870v40' + (sim && annexOn(sim) ? "M400 1090v40" : "") + (sim && branchOn(sim) ? "M400 1350v40" : "") + '"/><rect class="plate" x="26" y="98" width="14" height="24"/>';
+  return r("data") + r("svc") + r("c2") + r("bench") + r("c3") + r("office") + r("c4") + r("train") + (sim && annexOn(sim) ? r("acomms") + r("class") : "") + (sim && branchOn(sim) ? r("bcomms") + r("boffice") : "") + (sim && shopOn(sim) ? r("scomms") + r("sfloor") : "") + '<path class="door" d="M' + B.data[2] + ' 160v40M' + B.c2[2] + ' 470v40M260 670v40M330 870v40' + (sim && annexOn(sim) ? "M400 1090v40" : "") + (sim && branchOn(sim) ? "M400 1350v40" : "") + (sim && shopOn(sim) ? "M400 1610v40" : "") + '"/><rect class="plate" x="26" y="98" width="14" height="24"/>';
 }
 function campusNames(sim) {
   const N = sim.net.roomNames, B = campusBox(sim), up = function (k) { return String(N[k] || "").toUpperCase().replace(/&/g, "&amp;").replace(/'/g, "&#39;"); };
-  return ["data", "svc", "c2", "bench", "c3", "office", "c4", "train"].concat(annexOn(sim) ? ["acomms", "class"] : [], branchOn(sim) ? ["bcomms", "boffice"] : []).map(function (k) { return '<text class="rl" x="' + (B[k][0] + 16) + '" y="' + (B[k][1] + 30) + '">' + up(k) + "</text>"; }).join("") + (annexOn(sim) ? '<text class="rl" x="560" y="972">THE TRAINING ANNEX, ACROSS THE CAR PARK</text>' : "") +
-    (branchOn(sim) ? '<text class="rl" x="560" y="1232">THE ' + sim.net.plan.branch.name.toUpperCase() + ' BRANCH, ACROSS TOWN</text>' : "");
+  return ["data", "svc", "c2", "bench", "c3", "office", "c4", "train"].concat(annexOn(sim) ? ["acomms", "class"] : [], branchOn(sim) ? ["bcomms", "boffice"] : [], shopOn(sim) ? ["scomms", "sfloor"] : []).map(function (k) { return '<text class="rl" x="' + (B[k][0] + 16) + '" y="' + (B[k][1] + 30) + '">' + up(k) + "</text>"; }).join("") + (annexOn(sim) ? '<text class="rl" x="560" y="972">THE TRAINING ANNEX, ACROSS THE CAR PARK</text>' : "") +
+    (branchOn(sim) ? '<text class="rl" x="560" y="1232">THE ' + sim.net.plan.branch.name.toUpperCase() + ' BRANCH, ACROSS TOWN</text>' : "") +
+    (shopOn(sim) ? '<text class="rl" x="560" y="1492">' + sim.net.plan.shop.name.toUpperCase().replace(/&/g, "&amp;") + ', NEXT DOOR</text>' : "");
 }
 function officeNames() {
   return '<text class="rl" x="46" y="60">NETWORK CLOSET</text><text class="rl" x="316" y="60">FRONT DESK</text><text class="rl" x="656" y="60">MANAGER\'S OFFICE</text>' +

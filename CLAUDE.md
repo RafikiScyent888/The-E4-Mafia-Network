@@ -4407,6 +4407,30 @@ PAT, FHRP, VIP, and subinterfaces".
 - **Checks:** `tests/enterprise-jobs.test.js` EN-J4 (5 tests); the drive (`ONLY=enterprise JOB=EN-J4`); 5 contrast states ("enterprise:
   EN-J4"); 32 Node plants and 6 page plants. Results below as they come.
 
+### EN-J5, a second provider and BGP at the edge: the design (30 November 2026, on `save/level5-en5`)
+
+Objectives read 30 November 2026 (Network+ V9 unchanged): "static and dynamic routing (BGP, EIGRP, OSPF), route selection, NAT, PAT".
+- **The story:** Rafiki's internet has been one cable line with a changing address (DHCP from provider A). The owner wants it never to go
+  down again: provider A upgrades the line to a business service (a fixed /30 handoff and BGP), and provider B brings in fibre (its terminal
+  in the data room, for the edge router's free Gi0/4, a fixed /30 and BGP). Rafiki has its own public /29 from provider A (a letter of
+  authority lets B carry it too) and its own private AS (65010; both providers give theirs from the documentation range: A 64500, B 64510).
+  B is metered, so A carries the traffic while it's up.
+- **The work:** B's terminal racked and cabled to Gi0/4; Gi0/0 moved off DHCP to A's /30 and Gi0/4 on B's, both NAT outside; `router bgp
+  65010` with both neighbours (each `remote-as` the provider's AS, each the provider's end of its /30); the /29 announced to both (`network
+  <block> mask 255.255.255.248` needs that exact route in the table: `ip route <block> 255.255.255.248 Null0`); A preferred for the way out
+  (`neighbor <A> weight 200`: without it, the two defaults tie and the tie-break picks B, which has the lower router ID); NAT moved from the
+  interface's address to a pool of the /29 (`ip nat pool`, `ip nat inside source list 1 pool ... overload`), so either provider carries it
+  back; the old DHCP default gone (BGP's default, distance 20, beats it anyway: the test is that nothing still leans on it); OSPF still hands
+  the way out to the campus (`default-information originate` takes a BGP default); the internet with A's line pulled (through B); saved.
+- **Engine to build:** `js/net/bgp.js` (sessions: Idle when the AS is wrong either way, Active when the neighbour's address is wrong or the
+  link down, Established; what each side sends: each provider its default, Rafiki what its network statements match exactly in its table;
+  best path: weight, local preference 100, AS path length, origin, eBGP, then the lowest router ID); `rtcli.js` (`router bgp`, `neighbor
+  remote-as | weight | description | shutdown`, `network ... mask`, `bgp router-id`, the `no` forms; `ip nat pool`; `ip route ... Null0`;
+  `show ip bgp`, `show ip bgp summary`, `show ip bgp neighbors <ip> advertised-routes`; routes B and B* at distance 20; the log
+  `%BGP-5-ADJCHANGE`); `sim.js` (provider B as `net.isp2` and its terminal `ont2`; every provider-facing interface found by its cable
+  (`rtWans`), the existing single-provider path unchanged for every earlier level; a reply to a pool address comes back only through a
+  provider the block is announced to; OSPF's default from a BGP default).
+
 ## Objectives
 
 Read from the owner's "All updated Objectives" Google Doc

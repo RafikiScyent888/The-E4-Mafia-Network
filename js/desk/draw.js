@@ -48,7 +48,7 @@ const SITES = {
 };
 const siteOf = function (sim) { return SITES[sim.net.site] || null; };
 /* a device's icon: by its id on the older sites, by what it is on the campus (its devices are named by floor) */
-const KIND_ICON = { pc: "pc", printer: "printer", brouter: "brouter", modem: "modem", techlaptop: "laptop", isp: "cloud", server: "server", switch: "switch" };   /* the shop's five-port switch (Level 5, work order 4) */   /* the rack servers (work order 9) */
+const KIND_ICON = { pc: "pc", printer: "printer", brouter: "brouter", modem: "modem", techlaptop: "laptop", isp: "cloud", server: "server", switch: "switch", ont: "modem" };   /* provider B's fibre terminal (Level 5, work order 5): a provider's box, as the modem is */   /* the shop's five-port switch (Level 5, work order 4) */   /* the rack servers (work order 9) */
 const iconOf = function (sim, id) { const x = sim.d[id]; if (sim.net.site === "campus") return x.kind === "mswitch" ? (x.sw && x.sw.os === "l3switch" ? "l3switch" : "mswitch") : KIND_ICON[x.kind] || ICON_OF[id]; return ICON_OF[id]; };
 const campus = function (sim) { return sim.net.site === "campus"; };
 /* the Training Annex (work order 8) is on the floor plan once anything of it is out of its box: before then the plan is the main building's */
@@ -140,9 +140,10 @@ export function linksOf(sim) {
 
 export function drawLogical(svg, sim, o) {
   svg.innerHTML = ""; defs(svg, "i-");
-  const ids = ["isp", "modem", "router", "rtr", "tv", "switch", "msw", "meet", "bsw", "mpc", "mgr", "tech", "pc", "bpc", "hire", "printer", "injector", "injector2", "ap", "camera", "mesh", "phone", "laptop", "guest", "cinj1", "cam1", "cinj2", "cam2", "dpc1", "dpc2"].concat(campus(sim) ? ["edge", "core1", "core2", "dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "sd1", "hd1", "pr1", "bn1", "bn2", "fin", "pr3", "tr1", "tr2", "anxc", "anxa", "cl1", "cl2", "fsrv", "bksrv", "brt", "bsw2", "bpc1", "bpc2", "srt", "ssw", "spc1"] : []).filter(function (id) { return shown(sim, id) && !sim.d[id].undocumented; });
+  const ids = ["isp", "modem", "router", "rtr", "tv", "switch", "msw", "meet", "bsw", "mpc", "mgr", "tech", "pc", "bpc", "hire", "printer", "injector", "injector2", "ap", "camera", "mesh", "phone", "laptop", "guest", "cinj1", "cam1", "cinj2", "cam2", "dpc1", "dpc2"].concat(campus(sim) ? ["edge", "core1", "core2", "dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "sd1", "hd1", "pr1", "bn1", "bn2", "fin", "pr3", "tr1", "tr2", "anxc", "anxa", "cl1", "cl2", "fsrv", "bksrv", "brt", "bsw2", "bpc1", "bpc2", "srt", "ssw", "spc1", "ont2"] : []).filter(function (id) { return shown(sim, id) && !sim.d[id].undocumented; });
   /* the business with its cameras (SB-J5) is drawn taller: their injectors and cameras get rows of their own */
-  svg.setAttribute("viewBox", campus(sim) ? "-44 -26 1150 " + (shopOn(sim) ? 1910 : branchOn(sim) ? 1540 : annexOn(sim) ? 1210 : 820) : sim.net.site === "business" && (shown(sim, "dpc1") || shown(sim, "dpc2")) ? "-180 -26 1016 " + CAM_H : "-6 -26 836 " + (sim.net.site === "business" && sim.d.cam1 ? CAM_H : 546));   /* the department's PCs (SB-J10), once out of their boxes, get a column of their own left of the back switch */
+  const up5 = campus(sim) && shown(sim, "ont2") ? 74 : 0;   /* provider B's fibre terminal (Level 5, work order 5) sits above the edge router: the diagram grows upward for it, every earlier one exactly as it was */
+  svg.setAttribute("viewBox", campus(sim) ? "-44 " + (-26 - up5) + " 1150 " + ((shopOn(sim) ? 1910 : branchOn(sim) ? 1540 : annexOn(sim) ? 1210 : 820) + up5) : sim.net.site === "business" && (shown(sim, "dpc1") || shown(sim, "dpc2")) ? "-180 -26 1016 " + CAM_H : "-6 -26 836 " + (sim.net.site === "business" && sim.d.cam1 ? CAM_H : 546));   /* the department's PCs (SB-J10), once out of their boxes, get a column of their own left of the back switch */
   const P = {}; ids.forEach(function (id) { P[id] = pos(sim, id); });
   if (P.injector && P.injector2) Object.assign(P.injector2, { x: 520, y: 190 });   /* both injectors out of the van: the second one moves up out of the way */
   const below = function (id) { return !P[id].lab || P[id].lab === "below"; };

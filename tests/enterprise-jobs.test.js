@@ -296,7 +296,8 @@ test("EN-J3: the tempting wrong ways each fail their own line for their own caus
     ["an SFP+ module in the edge router's slot", (a) => a.map((x) => (x.t === "sfp" && x.dev === "edge" ? Object.assign({}, x, { type: "10GBASE-SR" }) : x)), "line", "plus"],
     ["the edge router's end of the line left shut", conSwap(1, "no shutdown", null, "interface " + Bn.hqPort), "line", "shut"],
     ["the ends the wrong way round", (a) => conSwap(1, "ip address " + L3.hq + " " + L3.mask, "ip address " + L3.br + " " + L3.mask)(conSwap(0, "ip address " + L3.br + " " + L3.mask, "ip address " + L3.hq + " " + L3.mask)(a)), "addr", "swap"],
-    ["a /24 on the line", (a) => conSwap(1, "ip address " + L3.hq + " " + L3.mask, "ip address " + L3.hq + " 255.255.255.0")(conSwap(0, "ip address " + L3.br + " " + L3.mask, "ip address " + L3.br + " 255.255.255.0")(a)), "addr", "mask"],
+    /* a /29 (a /24 overlaps the edge router's other links, and the router refuses it, as a real one does) */
+    ["a /29 on the line", (a) => conSwap(1, "ip address " + L3.hq + " " + L3.mask, "ip address " + L3.hq + " 255.255.255.248")(conSwap(0, "ip address " + L3.br + " " + L3.mask, "ip address " + L3.br + " 255.255.255.248")(a)), "addr", "mask"],
     ["the next /30's addresses", (a) => conSwap(1, "ip address " + L3.hq + " " + L3.mask, "ip address " + L3.hq.replace(/\d+$/, (n) => +n + 4) + " " + L3.mask)(conSwap(0, "ip address " + L3.br + " " + L3.mask, "ip address " + L3.br.replace(/\d+$/, (n) => +n + 4) + " " + L3.mask)(a)), "addr", "out"],
     ["the edge router's end not described", conSwap(1, "description " + Bn.hqDesc, null), "addr", "desc"],
     ["the branch router's LAN on another address", conSwap(0, "ip address " + Bn.lan.gw + " " + Bn.lan.mask, "ip address " + Bn.lan.net.replace(/0$/, "254") + " " + Bn.lan.mask), "lan", "addr"],
@@ -314,7 +315,6 @@ test("EN-J3: the tempting wrong ways each fail their own line for their own caus
     ["the range into the first twenty", fsText((t) => t.replace("range " + Bn.lan.first, "range " + Bn.lan.net.replace(/0$/, "2"))), "desks", "kept"],
     ["a range that stops at .100", fsText((t) => t.replace(Bn.lan.first + " " + Bn.lan.net.replace(/0$/, "254"), Bn.lan.first + " " + Bn.lan.net.replace(/0$/, "100"))), "desks", "small"],
     ["no routers option for the branch", fsText((t) => t.replace("  option routers " + Bn.lan.gw + ";\n", "")), "desks", "routers"],
-    ["the desks never asked again", drop((x) => x.line === "ipconfig /renew"), "desks", "notyet"],
     ["a semicolon missing in the branch's subnet", fsText((t) => t.replace("option routers " + Bn.lan.gw + ";", "option routers " + Bn.lan.gw)), "desks", "syntax"],
     ["the line not an inside interface for NAT", conSwap(1, "ip nat inside", null), "reach", "nat"],
     ["the edge router never saved", conSwap(1, "copy running-config startup-config", null), "saved", "unsaved-edge"],
@@ -324,6 +324,8 @@ test("EN-J3: the tempting wrong ways each fail their own line for their own caus
     ["Telnet left on at the branch", conSwap(0, "transport input ssh", null), "rack", "ssh"]
   ];
   for (const [name, f, id, cause] of cases) { const J = w(f); assert.equal(line(J, id).cause, cause, name + ": " + line(J, id).ev); }
+  /* no renew typed: a PC on 169.254 asks again by itself every few minutes, as Windows does, so the desks get their addresses anyway */
+  { const J = w(drop((x) => x.line === "ipconfig /renew")); assert.equal(line(J, "desks").ok, true, "the desks ask again by themselves: " + line(J, "desks").ev); }
   /* the line's own causes before anything's plugged in: no module at the branch, the fibre not in, copper across town */
   let J = o(); run(J, [{ t: "place", dev: "brt", room: "bcomms" }, { t: "sfp", dev: "edge", slot: Bn.hqPort, type: "1000BASE-LX" }]);
   assert.equal(line(J, "line").cause, "nomod", "no module at the branch");

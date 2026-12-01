@@ -4430,6 +4430,23 @@ Objectives read 30 November 2026 (Network+ V9 unchanged): "static and dynamic ro
   `%BGP-5-ADJCHANGE`); `sim.js` (provider B as `net.isp2` and its terminal `ont2`; every provider-facing interface found by its cable
   (`rtWans`), the existing single-provider path unchanged for every earlier level; a reply to a pool address comes back only through a
   provider the block is announced to; OSPF's default from a BGP default).
+- **Built (1 December 2026), all of the above, plus:**
+  - `EJ5` in `js/build/enterprise.js`: 9 lines (`ont5` the terminal racked and cabled, `links5` both /30s and NAT outside, `sess5` both
+    sessions Established, `ann5` the block announced to both, `prim5` provider A preferred, `nat5` the pool, `fail5` the internet with A's
+    line pulled, tried on a copy of the network, `works5` every desk still out, `saved5`), each an ordered list of causes; the walk-through
+    passes every line in Node.
+  - **Provider B's fibre ONT** (`ont2`, kind `ont`, "Fibre ONT" on both drawings): the owner, 1 December 2026, "Reuse the home ONT": the
+    photographed home ONT's housing, printed BUSINESS TERMINAL (`fiberOnt({ sub })`; the print is named `print:sub` on the model). Its
+    Lights page and Physical tab follow the simulation: POWER, PON (blinking with no light), ALARM red while provider B's line is down,
+    LINK/ACT, ETHERNET with the router's cable in. `tools/models.mjs` has an enterprise case (`ONLY=enterprise`): lights, plug, print,
+    ALARM red with provider B down, the plug hanging out once unplugged on the page. Five model plants in
+    `tools/plants-enterprise-models.py`.
+  - **A campus desk's translations, counted at the edge** (found by EN-J5's unit test, for every campus work order too): the desk's
+    traffic reaches the edge router through a layer 3 switch, and `routerCount` (`js/net/cmd.js`) only looked at the first router on the
+    way, so `show ip nat translations` stayed empty for every campus desk. `routeL3` now passes on `edgeVia` and `natVia`; access list hits
+    there count at the edge too. A Node plant for it.
+  - Checks: 5 unit tests (`tests/enterprise-jobs.test.js`), the drive section (`BGn`), 5 contrast states ("enterprise: EN-J5"), 32 Node
+    plants and 6 page plants. Results go here as they come in; every one runs on a copy of the tree.
 
 ## Objectives
 

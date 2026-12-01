@@ -514,6 +514,10 @@ function ping(sim, id, args) {
    translation is made for each conversation to the provider (show ip nat translations) */
 function routerCount(sim, rt, n, ip) {
   const br = function (k) { return k && sim.d[k] && sim.d[k].kind === "brouter" ? sim.d[k] : null; };
+  if (rt && rt.tun && !rt.fail) {   /* a tunnel crossed (Level 5, work order 7): this end sends n and gets n back, the far end the other way round */
+    const T = sim.tunnels(), t = T[rt.tun[0]] && T[rt.tun[0]][rt.tun[1]];
+    if (t && t.edge) [[rt.tun[0], rt.tun[1]], [t.peer, t.pif]].forEach(function (q) { const x = sim.d[q[0]]; x.vpnPk = x.vpnPk || {}; const c = x.vpnPk[q[1]] = x.vpnPk[q[1]] || { enc: 0, dec: 0 }; c.enc += n; c.dec += n; });
+  }
   const fw = rt && br(rt.fwVia);   /* a firewall on the way (Level 5, work order 6): its own list's hits, and the conversation it tracks */
   if (fw) {
     if (fw !== br(rt.via) && fw !== br(rt.edgeVia)) (rt.fwAcls || []).forEach(function (h) { if (h[1] < 0) return; fw.hits = fw.hits || {}; const L = fw.hits[h[0]] = fw.hits[h[0]] || {}; L[h[1]] = (L[h[1]] || 0) + n; });

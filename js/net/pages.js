@@ -212,7 +212,7 @@ export function page(sim, id, key, opts) {
     }
   }
   if (x.kind === "ont" && key === "lights") {   /* provider B's fibre terminal: power, the provider's light on the fibre, the alarm, the Ethernet to the router */
-    const b = sim.net.isp2 || {}, pon = sim.on(id) && b.up && !b.outage, c = sim.net.cables.find(function (k) { return k.a.dev === id || k.b.dev === id; }), eth = !!c && sim.cableUp(c);
+    const b = sim.net[(sim.d[id] && sim.d[id].isp) || "isp2"] || {}, pon = sim.on(id) && b.up && !b.outage, c = sim.net.cables.find(function (k) { return k.a.dev === id || k.b.dev === id; }), eth = !!c && sim.cableUp(c);
     const L = { POWER: sim.on(id) ? "on" : "off", PON: pon ? "on" : sim.on(id) ? "blinking" : "off", ALARM: sim.on(id) && !pon ? "on" : "off", "LINK/ACT": eth ? "blinking" : "off", ETHERNET: eth ? "on" : "off" };
     const say = { on: "on (steady)", off: "off", blinking: "blinking" }, mean = { POWER: "power", PON: "the provider's light on the fibre: steady once the terminal is registered", ALARM: "red: no light from the provider", "LINK/ACT": "traffic on the Ethernet port", ETHERNET: "Ethernet to the router: a link" };
     return { kind: "lights", title: "Lights", lights: Object.keys(L).map(function (k) { return { name: k, state: L[k], text: say[L[k]], mean: mean[k] }; }), facts: { page: id + "-lights", lights: L } };

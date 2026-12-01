@@ -140,7 +140,8 @@ export function drawLogical(svg, sim, o) {
   svg.innerHTML = ""; defs(svg, "i-");
   const ids = ["isp", "modem", "router", "rtr", "tv", "switch", "msw", "meet", "bsw", "mpc", "mgr", "tech", "pc", "bpc", "hire", "printer", "injector", "injector2", "ap", "camera", "mesh", "phone", "laptop", "guest", "cinj1", "cam1", "cinj2", "cam2", "dpc1", "dpc2"].concat(campus(sim) ? ["edge", "core1", "core2", "dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "sd1", "hd1", "pr1", "bn1", "bn2", "fin", "pr3", "tr1", "tr2", "anxc", "anxa", "cl1", "cl2", "fsrv", "bksrv", "brt", "bsw2", "bpc1", "bpc2"] : []).filter(function (id) { return shown(sim, id) && !sim.d[id].undocumented; });
   /* the business with its cameras (SB-J5) is drawn taller: their injectors and cameras get rows of their own */
-  svg.setAttribute("viewBox", campus(sim) ? "-44 -26 1150 " + (branchOn(sim) ? 1540 : annexOn(sim) ? 1210 : 820) : sim.net.site === "business" && (shown(sim, "dpc1") || shown(sim, "dpc2")) ? "-180 -26 1016 " + CAM_H : "-6 -26 836 " + (sim.net.site === "business" && sim.d.cam1 ? CAM_H : 546));   /* the department's PCs (SB-J10), once out of their boxes, get a column of their own left of the back switch */
+  const up3 = campus(sim) && branchOn(sim) ? 74 : 0;   /* the branch's leased line (Level 5, work order 3) leaves the edge router upward: the diagram grows upward for its stub, every earlier one exactly as it was */
+  svg.setAttribute("viewBox", campus(sim) ? "-44 " + (-26 - up3) + " 1150 " + ((branchOn(sim) ? 1540 : annexOn(sim) ? 1210 : 820) + up3) : sim.net.site === "business" && (shown(sim, "dpc1") || shown(sim, "dpc2")) ? "-180 -26 1016 " + CAM_H : "-6 -26 836 " + (sim.net.site === "business" && sim.d.cam1 ? CAM_H : 546));   /* the department's PCs (SB-J10), once out of their boxes, get a column of their own left of the back switch */
   const P = {}; ids.forEach(function (id) { P[id] = pos(sim, id); });
   if (P.injector && P.injector2) Object.assign(P.injector2, { x: 520, y: 190 });   /* both injectors out of the van: the second one moves up out of the way */
   const below = function (id) { return !P[id].lab || P[id].lab === "below"; };
@@ -204,10 +205,10 @@ export function drawLogical(svg, sim, o) {
     const dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
     const Rb = l.to ? 0 : R;   /* a stub's far end is the end of the line, not a device */
     const run = { l: l, k: k, A: A, B: B, L: L, ux: ux, uy: uy, x1: A.x + ux * R, y1: A.y + uy * R, x2: B.x - ux * Rb, y2: B.y - uy * Rb };
-    gl.appendChild(mk("line", { x1: run.x1, y1: run.y1, x2: run.x2, y2: run.y2, class: "lk lk-" + l.kind + (l.up ? "" : " lk-down"), "data-cable": l.cable || "wifi-" + l.b }));
-    if (l.to) {   /* the stub's tag: where the line goes */
+    run.lineEl = gl.appendChild(mk("line", { x1: run.x1, y1: run.y1, x2: run.x2, y2: run.y2, class: "lk lk-" + l.kind + (l.up ? "" : " lk-down"), "data-cable": l.cable || "wifi-" + l.b }));
+    if (l.to) {   /* the stub's tag: where the line goes (placed again below, once every line is drawn) */
       const up = Math.abs(ux) < 0.2, t = mk("text", { class: "pl", "data-cable": l.cable, x: B.x + (up ? 10 : 6), y: B.y + (up ? 4 : -6), "text-anchor": "start" });
-      t.textContent = "To " + stubName(sim, l.to); gp.appendChild(t);
+      t.textContent = "To " + stubName(sim, l.to); gp.appendChild(t); run.tagEl = t;
     }
     runs.push(run);
   }
@@ -217,6 +218,40 @@ export function drawLogical(svg, sim, o) {
     for (let i = 0; i < 4; i++) { if (P4[i] === 0) { if (Q4[i] < 0) return false; continue; } const r = Q4[i] / P4[i]; if (P4[i] < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; } }
     return true;
   };
+  /* a stub's tag, placed once every line is drawn (EN-J3's drive, 1 December 2026: down from the edge router, "To the branch router" sat on
+     core switch 2's link, and with easier reading on on "Gi0/9"): the first of a few lengths and sides where the tag touches no other line,
+     no device's name and no tile, and stays on the diagram. The stub's line follows it; its port name and dot are placed on it after */
+  const vb = (svg.getAttribute("viewBox") || "0 0 0 0").split(" ").map(Number);
+  const segX = function (p1, p2, q1, q2) { const d = function (a, b, c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }; return d(p1, p2, q1) * d(p1, p2, q2) < 0 && d(q1, q2, p1) * d(q1, q2, p2) < 0; };   /* two lines cross */
+  runs.filter(function (r) { return r.l.to && r.tagEl; }).forEach(function (run) {
+    const A = run.A, t = run.tagEl, L0 = run.L, was = ["x", "y", "text-anchor"].map(function (k) { return t.getAttribute(k); });
+    const tiles = ids.map(function (id) { return { x: P[id].x - R, y: P[id].y - R, w: 2 * R, h: 2 * R }; }), own = { x: A.x - R, y: A.y - R, w: 2 * R, h: 2 * R };
+    const ovl = function (b, q) { return b.x < q.x + q.w && b.x + b.width > q.x && b.y < q.y + q.h && b.y + b.height > q.y; };
+    const others = runs.filter(function (s) { return s !== run && s.l.kind !== "wifi"; });
+    const lineOk = function (ux, uy, len) {   /* the stub's own line, from its device's edge to its end: across no other line, no name, no other tile */
+      const p1 = { x: A.x + ux * (R + 2), y: A.y + uy * (R + 2) }, p2 = { x: A.x + ux * len, y: A.y + uy * len }, sg = { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
+      return !others.some(function (s) { return segX(p1, p2, { x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 }); }) && !boxes.some(function (q) { return crosses({ x: q.x, y: q.y, width: q.w, height: q.h }, sg); }) && !tiles.some(function (q) { return q.x !== own.x || q.y !== own.y ? crosses({ x: q.x, y: q.y, width: q.w, height: q.h }, sg) : false; });
+    };
+    const tagOk = function () {
+      let b; try { b = t.getBBox(); } catch (e) { return true; } if (!b.width) return true;
+      const pb = { x: b.x - 4, y: b.y - 2, width: b.width + 8, height: b.height + 4 };
+      return pb.x >= vb[0] && pb.x + pb.width <= vb[0] + vb[2] && pb.y >= vb[1] && !boxes.some(function (q) { return ovl(pb, q); }) && !tiles.some(function (q) { return ovl(pb, q); }) && !others.some(function (s) { return crosses(pb, s); });
+    };
+    const turn = function (deg) { const r = deg * Math.PI / 180, c = Math.cos(r), n = Math.sin(r); return [run.ux * c - run.uy * n, run.ux * n + run.uy * c]; };
+    for (const deg of [0, 70, -70, 50, -50, 85, -85]) {   /* its own way first; then round to either side, where there's room */
+      const u = turn(deg), ux = u[0], uy = u[1], vert = Math.abs(ux) < 0.35;
+      for (const len of [L0, L0 + 28, L0 + 56]) {
+        if (!lineOk(ux, uy, len)) continue;
+        const ex = A.x + ux * len, ey = A.y + uy * len;
+        const spots = vert ? [[ex + 10, ey + 4, "start"], [ex - 10, ey + 4, "end"], [ex, ey + (uy > 0 ? 18 : -10), "middle"]] : [[ex + (ux > 0 ? 6 : -6), ey + (uy > 0 ? 16 : -8), ux > 0 ? "start" : "end"], [ex + (ux > 0 ? 6 : -6), ey + (uy > 0 ? -8 : 16), ux > 0 ? "start" : "end"]];
+        for (const q of spots) {
+          t.setAttribute("x", q[0]); t.setAttribute("y", q[1]); t.setAttribute("text-anchor", q[2]);
+          if (tagOk()) { Object.assign(run, { B: { x: ex, y: ey }, L: len, ux: ux, uy: uy, x1: A.x + ux * R, y1: A.y + uy * R, x2: ex, y2: ey }); ["x1", "y1", "x2", "y2"].forEach(function (k) { run.lineEl.setAttribute(k, run[k]); }); return; }
+        }
+      }
+    }
+    ["x", "y", "text-anchor"].forEach(function (k, i) { t.setAttribute(k, was[i]); });   /* nowhere clear: where it was first put */
+  });
   for (const run of runs) {
     const l = run.l, k = run.k, A = run.A, B = run.B, L = run.L, ux = run.ux, uy = run.uy;
     if (l.kind === "wifi") continue;
@@ -282,7 +317,7 @@ const DOT_GAP = 4;
 /* the Training Annex's block on the logical diagram (CP-J8): everything drawn below this line is in the other building */
 const ANNEX_Y = 850, BRANCH_Y = 1180, BRANCH_ROOMS = ["bcomms", "boffice"];   /* and below this one, in the branch across town (Level 5, work order 3) */
 /* up from the Annex's or the branch's end; up and right from the main building's, but down from the edge router, at the top of the diagram */
-const stubEnd = function (p, block, id) { return block > 0 ? { x: p.x, y: p.y - 72 } : id === "edge" ? { x: p.x, y: p.y + 72 } : { x: p.x + 50, y: p.y - 62 }; };
+const stubEnd = function (p, block, id) { return block > 0 ? { x: p.x, y: p.y - 72 } : id === "edge" ? { x: p.x, y: p.y - 72 } : { x: p.x + 50, y: p.y - 62 }; };   /* the edge router's: straight up, into room the diagram grows for it (EN-J3's drive, 1 December 2026: down, it landed among the core's links) */
 const stubName = function (sim, id) { const L = sim.d[id].label; return /^Annex /.test(L) || / router$/.test(L) ? "the " + L.replace(/^[A-Z](?=[a-z])/, function (m) { return /^Annex /.test(L) ? m : m.toLowerCase(); }) : L.replace(/^[A-Z](?=[a-z])/, function (m) { return m.toLowerCase(); }); };
 /* the house: rooms, devices, and the cable runs as they really are */
 const RUNS = {
@@ -328,7 +363,7 @@ export function drawPlan(svg, sim, o) {
        as a plan of two buildings does: up from the HQ end to its room's wall, and from the branch's end along and up to the branch's wall */
     if (!paths && branchOn(sim) && (BRANCH_ROOMS.indexOf(sim.net.rooms[c.a.dev]) >= 0) !== (BRANCH_ROOMS.indexOf(sim.net.rooms[c.b.dev]) >= 0)) {
       const inB = BRANCH_ROOMS.indexOf(sim.net.rooms[c.a.dev]) >= 0, X = P[inB ? c.a.dev : c.b.dev], H = P[inB ? c.b.dev : c.a.dev], Hb = campusBox(sim)[sim.net.rooms[inB ? c.b.dev : c.a.dev]];
-      if (X && H && Hb) { runs.push({ c: c, d: ["M" + H.px + " " + (H.py - 24) + " L " + H.px + " " + Hb[1], "M" + (X.px + 24) + " " + X.py + " L 360 " + X.py + " L 360 1245"], mid: [360, Math.round((X.py + 1245) / 2)], tags: [[H.px + 8, Hb[1] + 26, "LEASED LINE TO THE " + sim.net.plan.branch.name.toUpperCase() + " BRANCH"], [368, 1237, "TO HQ, " + sim.net.plan.branch.km + " KM"]] }); continue; }
+      if (X && H && Hb) { runs.push({ c: c, d: ["M" + H.px + " " + (H.py - 24) + " L " + H.px + " " + Hb[1], "M" + (X.px + 24) + " " + X.py + " L 360 " + X.py + " L 360 1245"], mid: [360, Math.round((X.py + 1245) / 2)], tags: [[H.px + 8, Hb[1] + 22, "LEASED LINE"], [H.px + 8, Hb[1] + 40, "TO THE " + sim.net.plan.branch.name.toUpperCase() + " BRANCH"], [368, 1237, "TO HQ, " + sim.net.plan.branch.km + " KM"]] }); continue; }   /* two lines: on one, the longest branch's name reached the data room's wall with easier reading on (EN-J3's drive, 1 December 2026) */
     }
     if (!paths) {   /* a run the student laid (or any run in build mode): drawn between where its two devices really are, bowed a little so two never sit on one line */
       const A = P[c.a.dev], Bp = P[c.b.dev]; if (!A || !Bp) continue;

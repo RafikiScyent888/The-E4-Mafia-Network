@@ -543,6 +543,10 @@ function routerCount(sim, rt, n, ip) {
 function trace(sim, id, ip, rt, ok) {
   const steps = [], a = rt.addr, me = sim.d[id];
   if (!a) { steps.push({ at: me.label, what: "No link on " + me.ifaces[0].name + ": the packet never leaves", ok: false }); return steps; }
+  if (me.remote) {   /* off-site (Level 5, work order 8): through its tunnel to the firewall, or out through the customer's router */
+    if (rt.vpn) { steps.push({ at: me.label, what: "Into the secure client's tunnel, to the firewall", l3: a.ip + " → " + ip, ok: true }, { at: "Firewall", what: ok ? "Out of the tunnel and on to " + ip + "; the reply comes back the same way" : "Out of the tunnel; no reply comes back", ok: ok }); return steps; }
+    steps.push({ at: me.label, what: "Sent to the customer's router, " + me.remote.gw, l3: a.ip + " → " + ip, ok: true }, { at: "Customer's router", what: ok ? "Out to the internet and back" : rt.why === "private" ? "A private address: the internet has no way to it, so nothing comes back" : "No reply comes back", ok: ok }); return steps;
+  }
   if (rt.fail === "no-route") { steps.push({ at: me.label, what: "No route to " + ip + " (no default gateway)", ok: false }); return steps; }
   if (rt.fail === "no-reply" && !rt.local && rt.via && sim.d[rt.via] && !(rt.owner && rt.owner.length)) {   /* through a business router, and nothing answers on the far side (its VLAN gone, its trunk not carrying it) */
     const r = sim.d[rt.via];

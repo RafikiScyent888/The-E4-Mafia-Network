@@ -11,8 +11,8 @@ import { solve as eigrpSolve, GIG as EIGRP_GIG } from "./eigrp.js";
 import { solve as bgpSolve } from "./bgp.js";
 import { solve as stpSolve, costOf as stpCost } from "./stp.js";
 import * as RT from "./rtcli.js";
-import { fwVerdict, FW_PORTS } from "./fwcli.js";
-import { isTun, ikeMatch, keyFor, profileTs, tsMatch } from "./vpn.js";   /* the site-to-site VPN (Level 5, work order 7) */   /* the firewall (Level 5, work order 6): a router's shape, judged as a firewall */
+import { fwVerdict, FW_PORTS } from "./fwcli.js";   /* the firewall (Level 5, work order 6): a router's shape, judged as a firewall */
+import { isTun, ikeMatch, keyFor, profileTs, tsMatch } from "./vpn.js";   /* the site-to-site VPN (Level 5, work order 7) */
 import { applyNetplan, reboot as rebootServer, dhcpdHears, dhcpdPick, dhcpdLease, dhcpdRefused, dhcpdRelease, clock as lxClock } from "./linux.js";
 import * as SVC from "./svc.js";
 

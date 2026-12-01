@@ -7,6 +7,7 @@ import * as LX from "./linux.js";
 import { clock as lxClock } from "./linux.js";
 import * as SVC from "./svc.js";
 import * as MON from "./mon.js";
+import * as WEB from "./web.js";
 import { isIp, isApipa, isLoopback, sameSubnet, hash, pad, lpad } from "./util.js";
 import * as SW from "./swcli.js";
 import * as RT from "./rtcli.js";
@@ -21,6 +22,7 @@ export const HELP = [
   ["ipconfig /flushdns", "empty the computer's cache of looked-up names"],
   ["ping <address or name>", "test whether something answers (-n 10 for ten tries, -t to keep going)"],
   ["tracert <address or name>", "list the routers a packet passes through"],
+  ["curl -kI https://<address>", "ask a web server for a page: -I its headers only, -k accept a certificate made for another name"],
   ["nslookup <name> [server]", "ask a DNS server for a name's address"],
   ["arp -a", "show the hardware addresses this computer has heard"],
   ["netsh wlan show interfaces", "Wi-Fi: the network, signal, band and channel (Wi-Fi only)"],
@@ -693,6 +695,7 @@ export function run(sim, id, line, k) {
     case "ipconfig": return ipconfig(sim, id, args);
     case "ping": return ping(sim, id, args);
     case "tracert": return tracert(sim, id, args);
+    case "curl": { const r = WEB.curl(sim, id, args); return { out: r.out.join("\n") + "\n", facts: r.facts }; }   /* Windows' own curl.exe (Level 5, work order 6) */
     case "nslookup": return nslookup(sim, id, args);
     case "arp": return arp(sim, id, args);
     case "netsh": return netsh(sim, id, args);

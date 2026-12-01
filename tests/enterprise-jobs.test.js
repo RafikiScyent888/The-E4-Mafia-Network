@@ -614,6 +614,10 @@ test("EN-J6: the firewall's own view (names and levels, its routes by OSPF, the 
   const far = (B.act(J, { t: "cmd", dev: "sd1", line: "ping -n 2 " + W.out.ip }) || {}).out || ""; assert.match(far, /Request timed out/, "the firewall's far interface never answers");
   const near = (B.act(J, { t: "cmd", dev: "sd1", line: "ping -n 2 " + W.ins.ip }) || {}).out || ""; assert.match(near, /Reply from/, "its near interface does");
   const sb = (B.act(J, { t: "cmd", dev: "bpc1", line: "ssh " + p.user + "@" + W.out.ip }) || {}).out || ""; assert.match(sb, /Connection refused/, "SSH from the branch, arriving on the outside, is refused");
+  /* curl from a desk: the site's headers through the firewall; refused without -k (the certificate is for the site's name); plain HTTP sent on */
+  const cu = (l) => (B.act(J, { t: "cmd", dev: "sd1", line: l }) || {}).out || "";
+  assert.match(cu("curl -kI https://" + W.web.ip), /^HTTP\/1\.1 200 OK$/m); assert.match(cu("curl https://" + W.web.ip), /^curl: \(60\) SSL: no alternative certificate subject name matches target host name/m);
+  assert.match(cu("curl -I http://" + W.web.ip), /^Location: https:\/\/www\.rafiki-it\.example\/$/m); assert.match(cu("curl -kI https://" + p.srv.fsrv.ip), /^curl: \(7\) Failed to connect/m, "nothing listens on 443 on the file server");
 });
 
 test("EN-J6: the tempting wrong ways each fail their own line for their own cause", () => {

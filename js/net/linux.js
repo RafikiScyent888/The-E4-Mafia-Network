@@ -7,6 +7,7 @@ import { isIp, sameSubnet, maskBits, broadcast, network, lpad, pad, hash } from 
 import * as D from "./dhcpd.js";
 import * as SV from "./svc.js";
 import * as MON from "./mon.js";
+import * as WEB from "./web.js";
 
 export const LX_HELP = [
   ["ip a  (ip addr, ip -br a)", "this server's ports, their state, MTU and addresses"],
@@ -14,6 +15,7 @@ export const LX_HELP = [
   ["sudo ip link set dev eno2 mtu 9000", "set a port's MTU now (gone at the next reboot)"],
   ["ip route  (ip r)", "its routing table"],
   ["ping -c 4 <address>", "send echo requests (ping runs until stopped if -c isn't given)"],
+  ["curl -kI https://<address>", "ask a web server for a page: -I its headers only, -k accept a certificate made for another name"],
   ["ping -M do -s <bytes> <address>", "a big ping that must not be cut up: does a frame that size get through?"],
   ["ethtool eno2", "a port's speed, duplex and whether it has a link"],
   ["sudo cat /etc/netplan/50-cloud-init.yaml", "the server's network settings file, as it starts up with"],
@@ -127,6 +129,7 @@ function run(sim, id, st, line, root) {
     case "uname": return done([args[0] === "-a" ? "Linux " + x.host + " 6.8.0-49-generic #49-Ubuntu SMP PREEMPT_DYNAMIC Mon Nov  4 02:06:24 UTC 2024 x86_64 x86_64 x86_64 GNU/Linux" : "Linux"]);
     case "ip": return done(ipCmd(sim, id, args, root));
     case "ping": return ping(sim, id, args, facts);
+    case "curl": { const r = WEB.curl(sim, id, args); return done(r.out, { facts: r.facts }); }   /* Level 5, work order 6 */
     case "ethtool": return done(ethtool(sim, id, args));
     case "cat": return done(cat(sim, id, args, root));
     case "ls": return done(ls(sim, id, args, root));

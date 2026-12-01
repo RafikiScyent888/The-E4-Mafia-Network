@@ -369,7 +369,7 @@ export function drawPlan(svg, sim, o) {
        as a plan of two buildings does: up from the HQ end to its room's wall, and from the branch's end along and up to the branch's wall */
     if (!paths && branchOn(sim) && (TOWN_ROOMS.indexOf(sim.net.rooms[c.a.dev]) >= 0) !== (TOWN_ROOMS.indexOf(sim.net.rooms[c.b.dev]) >= 0)) {   /* the shop next door is across town too: its run to the branch is an ordinary one */
       const inB = TOWN_ROOMS.indexOf(sim.net.rooms[c.a.dev]) >= 0, X = P[inB ? c.a.dev : c.b.dev], H = P[inB ? c.b.dev : c.a.dev], Hb = campusBox(sim)[sim.net.rooms[inB ? c.b.dev : c.a.dev]];
-      if (X && H && Hb) { runs.push({ c: c, d: ["M" + H.px + " " + (H.py - 24) + " L " + H.px + " " + Hb[1], "M" + (X.px + 24) + " " + X.py + " L 360 " + X.py + " L 360 1245"], mid: [360, Math.round((X.py + 1245) / 2)], tags: [[H.px + 8, Hb[1] + 22, "LEASED LINE"], [H.px + 8, Hb[1] + 40, "TO THE " + sim.net.plan.branch.name.toUpperCase() + " BRANCH"], [368, 1237, "TO HQ, " + sim.net.plan.branch.km + " KM"]] }); continue; }
+      if (X && H && Hb) { runs.push({ c: c, d: ["M" + H.px + " " + (H.py - 24) + " L " + H.px + " " + Hb[1], "M" + (X.px + 24) + " " + X.py + " L 360 " + X.py + " L 360 1245"], mid: [360, Math.round((X.py + 1245) / 2)], tags: [[H.px + 8, Hb[1] + 20, "LEASED LINE"], [H.px + 8, Hb[1] + 44, "TO THE " + sim.net.plan.branch.name.toUpperCase() + " BRANCH"], [368, 1237, "TO HQ, " + sim.net.plan.branch.km + " KM"]] }); continue; }
     }
     /* the cabler's run from the branch router to the shop router next door (Level 5, work order 4): out of the router's lower right, down a lane
        of its own and in from the right, clear of the branch switch's name and the shop's room name (EN-J4's drive, 1 December 2026: drawn as an

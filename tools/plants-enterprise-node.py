@@ -156,7 +156,7 @@ PLANTS = [
  ("EN-J4: an unsaved router passes", E, 'C("unsaved-" + id, unsaved(sim.d[id].sw), Cap(theR4(id))', 'C("unsaved-" + id, false, Cap(theR4(id))'),
  ("EN-J4: the routing table keeps the first route, whatever its distance", RT, 'else if (AD_OF(c) < AD_OF(T[i])) T[i] = c;', 'else if (false) T[i] = c;'),
  ("EN-J4: a static route's own distance ignored", RT, 'const ad = dv != null ? +dv : null;', 'const ad = null;'),
- ("EN-J4: EIGRP externals at distance 90", RT, '/^D/.test(t.code) ? (t.ext ? 170 : 90) : 0; };', '/^D/.test(t.code) ? 90 : 0; };'),
+ ("EN-J4: EIGRP externals at distance 90", RT, 'ad: o.ext ? 170 : 90, metric', 'ad: 90, metric'),   # re-aimed 1 December 2026: every EIGRP route carries its distance from here, so AD_OF's own D branch never decides
  ("EN-J4: redistribute eigrp stores subnets always", RT, 'let sub = false, metric = null; for (let i = 1;', 'let sub = true, metric = null; for (let i = 1;'),
  ("EN-J4: D EX printed run together", RT, "(t.ext ? (/\\*$/.test(t.code) ? \"\" : \" \") + t.ext : \"\")", "(t.ext ? t.ext : \"\")"),
  ("EN-J4: OSPF takes every EIGRP route without subnets", SIM, 'const add = function (net, mask) { if (!X.subnets && !this.classful(net, mask)) return;', 'const add = function (net, mask) { if (false) return;'),

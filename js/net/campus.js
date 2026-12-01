@@ -56,7 +56,7 @@ export const CAMPUS_LAYOUT = {
   /* the access row in four (the fourth floor, work order 7), in the same width (a wider diagram would shrink every name on it):
      staggered, 1F and 3F up, 2F and 4F down, so no two names share a line; the desks on two rows under them */
   acc1: { x: 100, y: 410, lab: "right", px: 460, py: 280, room: "data" }, acc2: { x: 370, y: 470, lab: "right", px: 115, py: 455, room: "c2" }, acc3: { x: 630, y: 410, lab: "right", px: 115, py: 655, room: "c3" }, acc4: { x: 860, y: 470, lab: "right", px: 115, py: 855, room: "c4" },
-  sd1: { x: 60, y: 590, px: 650, py: 120, room: "svc", srv: { x: 165, px: 750, py: 120 } }, hd1: { x: 150, y: 700, px: 880, py: 120, room: "svc", srv: { x: 95, px: 905, py: 120 } }, pr1: { x: 250, y: 590, px: 765, py: 250, room: "svc", srv: { x: 302, px: 840, py: 250 } },   /* srv: once the file server is in, the data room is drawn wider (work order 9) */
+  sd1: { x: 60, y: 590, px: 650, py: 120, room: "svc", srv: { x: 165, px: 750, py: 120 }, fwv: { px: 875, py: 90 } }, hd1: { x: 150, y: 700, px: 880, py: 120, room: "svc", srv: { x: 95, px: 905, py: 120 }, fwv: { px: 875, py: 270 } }, pr1: { x: 250, y: 590, px: 765, py: 250, room: "svc", srv: { x: 302, px: 840, py: 250 }, fwv: { px: 875, py: 180 } },   /* srv: once the file server is in, the data room is drawn wider (work order 9) */
   bn1: { x: 345, y: 700, px: 480, py: 455, room: "bench", srv: { x: 432, px: 565 } },   /* srv: on the logical diagram the 1F and 2F desks step aside for the servers' lanes down to their row (work order 9) */ bn2: { x: 440, y: 590, px: 740, py: 455, room: "bench", srv: { x: 495 } },
   mgr: { x: 545, y: 700, px: 440, py: 655, room: "office", srv: { x: 565 } }, fin: { x: 640, y: 600, px: 650, py: 655, room: "office" }, pr3: { x: 745, y: 700, px: 860, py: 655, room: "office" },
   tr1: { x: 815, y: 590, px: 540, py: 855, room: "train" }, tr2: { x: 960, y: 700, px: 780, py: 855, room: "train" },
@@ -74,7 +74,7 @@ export const CAMPUS_LAYOUT = {
   ont2: { x: 900, y: -60, lab: "right", px: 600, py: 175, room: "data" },
   /* the firewall and the web server in its screened subnet (Level 5, work order 6): on the logical diagram on the top row with provider B's
      terminal, the firewall left of the edge router and the web server left of it; on the floor plan in the data room's two free places */
-  fw: { x: 420, y: -60, lab: "right", px: 290, py: 280, room: "data" }, web: { x: 120, y: -60, lab: "right", px: 600, py: 100, room: "data" },   /* provider B's fibre terminal on the data room's wall (Level 5, work order 5): above the edge router on the logical diagram (it grows upward for it), on the data room's top strip on the plan */
+  fw: { x: 420, y: -60, lab: "right", px: 700, py: 110, room: "data" }, web: { x: 120, y: -60, lab: "right", px: 700, py: 205, room: "data" },   /* on the floor plan a column of their own: the data room is drawn wider once the firewall is out of its box */   /* provider B's fibre terminal on the data room's wall (Level 5, work order 5): above the edge router on the logical diagram (it grows upward for it), on the data room's top strip on the plan */
   srt: { x: 0, y: 1650, lab: "right", px: 150, py: 1575, room: "scomms" }, ssw: { x: 380, y: 1770, px: 150, py: 1665, room: "scomms" }, spc1: { x: 660, y: 1700, px: 600, py: 1600, room: "sfloor" },   /* the repair shop next door to the branch (Level 5, work order 4) */
   /* CP-15's switch on the bench, nobody's records: on the floor plan only, at the bench's far end */
   dsw: { px: 900, py: 420, room: "bench" }

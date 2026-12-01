@@ -44,6 +44,7 @@ const SAY_PORT = { brouter: function (p) { return p === "CONSOLE" ? "CON (consol
 
 export function physicalState(sim, id) {
   const x = sim.d[id]; if (!x) return null;
+  if (x.fw) return null;   /* the firewall (Level 5, work order 6): its model waits for photographs of a real one; its Physical tab says so */
   const model = x.kind === "patchpanel" ? "rack" : x.kind === "jack" ? "wallplate" : x.kind === "injector" ? (x.dual ? "injectorDual" : "injector") : x.kind === "mswitch" ? "msw" : x.kind === "brouter" ? "brouter" : x.kind === "bap" ? "ceilingAP" : x.kind === "dcam" ? (x.mount === "ceiling" ? "domeCeiling" : "domeWall") : x.kind === "techlaptop" ? "techlaptop" : x.kind === "cabinet" ? (x.open ? "cabinetOpen" : "cabinet") : x.kind === "switch" && x.ports === 8 ? "switch8" : x.kind === "ont" ? "ont" : MODEL_OF[id]; if (!model) return null;   /* build mode's PoE+ injector is the dual-port one; the office has the managed switch and an old 8-port */
   const ports = [], leds = [], says = [], opts = {};
   /* the device an injector output powers right now (its PoE light lit), or null */

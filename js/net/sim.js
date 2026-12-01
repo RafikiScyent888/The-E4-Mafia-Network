@@ -1210,7 +1210,7 @@ export class Sim {
       seen.push(cur); routers++;
       const V = this.l3View(cur), mine = l3Ifs(V).find(function (f) { return f.up && f.ip === dst; }) || (this.hsrpVips(cur).some(function (o) { return o.vip === dst; }) ? { vip: true } : null);
       if (mine) {   /* one of this switch's own addresses, or a virtual address it's active for (the active router answers there too) */
-        if (routers > 1 && !oneWay) { const r = this.routeFromL3(cur, a.ip, proto, true); if (r.fail || !(r.local || r.routed)) return Object.assign({ fail: "no-reply", hops: hops.slice(), why: "no way back", routers: routers }, base); }
+        if (routers > 1 && !oneWay) { const r = this.routeFromL3(cur, a.ip, Object.assign({}, proto || { proto: "icmp" }, { reply: true, src: dst }), true); if (r.fail || !(r.local || r.routed)) return Object.assign({ fail: "no-reply", hops: hops.slice(), why: "no way back", routers: routers }, base); }
         return Object.assign(routers === 1 ? { local: true } : { routed: true }, { owner: [cur], next: dst, hops: hops.concat(routers === 1 ? [] : [dst]), routers: routers - 1 }, base);
       }
       const rt = l3Route(V, dst, this.learned(cur));
@@ -1229,7 +1229,7 @@ export class Sim {
       }
       const back = owners.filter(function (o) { return this.canReply(o, a.ip, odom); }, this);
       if (!back.length) return Object.assign({ fail: "no-reply", hops: hops.slice(), why: "their gateway", owner: owners, routers: routers }, base);
-      if (!oneWay) { const r = this.route(back[0], a.ip, proto, true); if (r.fail || !(r.local || r.routed)) return Object.assign({ fail: "no-reply", hops: hops.slice(), why: "no way back", owner: owners, routers: routers }, base); }
+      if (!oneWay) { const r = this.route(back[0], a.ip, Object.assign({}, proto || { proto: "icmp" }, { reply: true }), true); if (r.fail || !(r.local || r.routed)) return Object.assign({ fail: "no-reply", hops: hops.slice(), why: "no way back", owner: owners, routers: routers }, base); }
       return Object.assign({ local: false, routed: true, owner: back, outIf: rt.iface, next: dst, hops: hops.concat([dst]), routers: routers }, base);
     }
     return Object.assign({ fail: "no-reply", hops: hops, why: "loop", routers: routers }, base);
@@ -1460,7 +1460,7 @@ export class Sim {
     if ((depth || 0) > 8) return { fail: "no-reply", addr: a, hops: [a.gw], why: "loop", routers: 16 };
     /* a source routed in from another router (a layer 3 switch in front of it): the reply needs a route back there too */
     const ia = RT.addrOf(R, inIf, live), far = !!(ia && !sameSubnet(a.ip, ia.ip, ia.mask)), self = this;
-    const wayBack = function () { if (!far || oneWay) return true; const r = self.routeFromRouter(rid, a.ip, Object.assign({}, P, { src: dst, dst: a.ip, port: P.sport, sport: P.port }), (depth || 0) + 1); return !r.fail && !!(r.local || r.routed); };
+    const wayBack = function () { if (!far || oneWay) return true; const r = self.routeFromRouter(rid, a.ip, Object.assign({}, P, { src: dst, dst: a.ip, port: P.sport, sport: P.port, reply: true }), (depth || 0) + 1); return !r.fail && !!(r.local || r.routed); };   /* reply: a firewall on the way back judges it by the conversation it's tracking (Level 5, work order 6) */
     const pass = FW ? function () { return true; } : function (n, dir, pk) { const f = RT.allIfs(R).indexOf(n) >= 0 ? (n.indexOf(".") > 0 ? R.subs[n] : R.ifs[n]) : null, L = f && (dir === "in" ? f.aclIn : f.aclOut); if (!L) return true; const v = RT.aclVerdict(R, L, pk); if (!v.missing) acls.push([L, v.line]); return v.permit; };
     const fwRep = function (outIf) { return !FW || fwVerdict(R, inIf, outIf, rep, true).ok; };   /* the answer coming back across the firewall: tracked, or judged afresh */
     const req = Object.assign({}, P, { src: a.ip, dst: dst }), rep = Object.assign({}, P, { src: dst, dst: a.ip, port: P.sport, sport: P.port });
@@ -1474,7 +1474,7 @@ export class Sim {
     if (!rt) return Object.assign({ fail: "net-unreachable", hops: [gwIp], why: "no-route" }, base);
     const outIf = rt.iface, W = this.rtWans(rid, R), w = W.find(function (q) { return q.iface === outIf; }) || W[0] || null;   /* the provider this route leaves by (Level 5: there can be two) */
     if (!pass(outIf, "out", req)) return Object.assign({ fail: "blocked", hops: [gwIp], acl: { iface: outIf, dir: "out" } }, base);
-    if (FW) { const v = outIf === inIf ? { ok: false, why: "hairpin" } : fwVerdict(R, inIf, outIf, req, false); if (v.acl) acls.push(v.acl); if (!v.ok) return Object.assign({ fail: "blocked", hops: [gwIp], fw: v.why }, base); }   /* the firewall's own judgement: levels, or the list applied where it came in */
+    if (FW) { const v = outIf === inIf ? { ok: false, why: "hairpin" } : P.reply ? fwVerdict(R, outIf, inIf, Object.assign({}, req, { src: P.src || a.ip }), true) : fwVerdict(R, inIf, outIf, req, false); if (v.acl && !P.reply) acls.push(v.acl); if (!v.ok) return Object.assign({ fail: "blocked", hops: [gwIp], fw: v.why }, base); }   /* the firewall's own judgement: levels, or the list applied where it came in; a reply, by the conversation it belongs to */   /* the firewall's own judgement: levels, or the list applied where it came in */
     if (w && outIf === w.iface) {   /* towards the provider */
       if (!w.ok) return Object.assign({ fail: "net-unreachable", hops: [gwIp], why: "wan" }, base);
       if (!this.wanHopOk(w, rt) && dst !== w.gw) return Object.assign({ fail: "no-reply", hops: [gwIp], why: rt.nh ? "next-hop" : "no-arp" }, base);   /* sent to a next hop that isn't the provider's: nothing comes back (the provider's gateway itself answers on the connected network) */

@@ -575,3 +575,104 @@ test("EN-J5: rungs and the ladder; a saved job replays exactly; the help never n
   const R = B.restore(EJ5, JSON.parse(JSON.stringify(B.save(U))));
   assert.equal(JSON.stringify(R.sim.net), JSON.stringify(U.sim.net));
 });
+
+/* ---------------------------------------------------------------- EN-J6, a firewall: inside, outside and a screened subnet */
+const EJ6 = ENTERPRISE_JOBS.find((d) => d.id === "EN-J6");
+const solve6 = (J, swap) => { const acts = EJ6.solve(J.v); return swap ? swap(acts) : acts; };
+const GI6 = (p) => "GigabitEthernet" + p.slice(2);
+
+test("EN-J6 starts with its work still to do, for the real reason; the walk-through passes every line", () => {
+  for (const s of seeds.slice(0, Math.max(1, N - 1))) {
+    let J = B.open(EJ6, s), c = B.check(J);
+    for (const r of c.res) { if (EJ6.already.indexOf(r.id) >= 0) assert.ok(r.ok, s + " " + r.id + " met before any work: " + r.ev); else if (r.id !== "saved") { assert.equal(r.ok, false, s + " " + r.id); assert.ok(r.ev && r.ev.length > 10); } }
+    assert.equal(line(J, "cable").cause, "box"); assert.equal(line(J, "zones").cause, "name"); assert.equal(line(J, "edge").cause, "addr"); assert.equal(line(J, "ospf").cause, "proc");
+    assert.equal(line(J, "bypass").cause, "g3"); assert.equal(line(J, "pub").cause, "none"); assert.equal(line(J, "outside").cause, "names"); assert.equal(line(J, "dmz").cause, "reach"); assert.equal(line(J, "mgmt").cause, "enable");
+    J = B.open(EJ6, s); run(J, EJ6.solve(J.v)); c = B.check(J);
+    for (const r of c.res) assert.ok(r.ok, s + " " + r.id + " not met after the walk-through: " + r.ev);
+    assert.equal(J.done, true);
+  }
+});
+
+test("EN-J6: the firewall's own view (names and levels, its routes by OSPF, the list, packet-tracer, what it tracks) and how it judges: the screened subnet can't call the inside, the far interface never answers, SSH only from inside", () => {
+  const s = seeds[0], J = B.open(EJ6, s); run(J, EJ6.solve(J.v)); const p = J.v.plan, W = p.fw, esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pg = (B.act(J, { t: "cmd", dev: "sd1", line: "ping 8.8.8.8" }) || {}).out || ""; assert.match(pg, /Reply from 8\.8\.8\.8: bytes=32/, "pings answered through the firewall");
+  const [nm, rt, acl, pt1, pt2, rc, conn] = sshOn(J, W.ins.ip, ["show nameif", "show route", "show access-list", "packet-tracer input outside tcp 203.0.113.50 51000 " + W.web.ip + " 443", "packet-tracer input outside tcp 203.0.113.50 51000 " + p.srv.fsrv.ip + " 22", "show running-config", "show conn"]);
+  assert.match(nm, new RegExp("^" + esc(GI6(W.out.port)) + "\\s+outside\\s+0$", "m")); assert.match(nm, new RegExp("^" + esc(GI6(W.ins.port)) + "\\s+inside\\s+100$", "m")); assert.match(nm, new RegExp("^" + esc(GI6(W.dmz.port)) + "\\s+dmz\\s+50$", "m"));
+  assert.match(rt, new RegExp("^O\\*E2\\s+0\\.0\\.0\\.0 0\\.0\\.0\\.0 \\[110\\/1\\] via " + esc(W.out.edgeIp) + ", .*, outside$", "m"), "the way out learned from the edge router, on the outside");
+  assert.match(rt, new RegExp("^C\\s+" + esc(W.dmz.net) + " " + esc(W.dmz.mask) + " is directly connected, dmz$", "m"));
+  assert.match(rt, new RegExp("^O\\s+" + esc(p.vlans.svc.net) + " 255\\.255\\.255\\.0 \\[110\\/\\d+\\] via " + esc(W.ins.coreIp) + ", .*, inside$", "m"), "the desks' networks learned from core switch 1");
+  assert.match(acl, new RegExp("access-list " + W.acl + " line 1 extended permit tcp any host " + esc(W.web.ip) + " eq https \\(hitcnt=\\d+\\)"));
+  assert.match(pt1, /Action: allow/); assert.match(pt1, new RegExp("access-list " + W.acl + " extended permit tcp any host " + esc(W.web.ip) + " eq https"));
+  assert.match(pt2, /Action: drop/); assert.match(pt2, /Drop-reason: \(acl-drop\)/);
+  assert.match(rc, /^  inspect icmp$/m); assert.match(rc, new RegExp("^ssh " + esc(W.campus) + " 255\\.255\\.0\\.0 inside$", "m")); assert.match(rc, /^aaa authentication ssh console LOCAL$/m);
+  for (const secret of [p.secret, p.userPw]) assert.ok(rc.indexOf(secret) < 0, "no password in the running configuration");
+  assert.match(conn, /^ICMP outside 8\.8\.8\.8 inside /m, "the ping it tracked");
+  /* how it judges */
+  const r1 = J.sim.route("web", p.srv.fsrv.ip, { proto: "tcp", port: 22, sport: 50022 }); assert.equal(r1.fail, "blocked"); assert.equal(r1.fw, "lower", "the screened subnet can't start a conversation with the inside");
+  assert.ok(J.sim.fromInternet(W.web.pub, 443).ok, "HTTPS from the internet reaches the web server");
+  assert.equal(J.sim.fromInternet(W.web.pub, 22).ok, undefined, "SSH from the internet doesn't");
+  const far = (B.act(J, { t: "cmd", dev: "sd1", line: "ping -n 2 " + W.out.ip }) || {}).out || ""; assert.match(far, /Request timed out/, "the firewall's far interface never answers");
+  const near = (B.act(J, { t: "cmd", dev: "sd1", line: "ping -n 2 " + W.ins.ip }) || {}).out || ""; assert.match(near, /Reply from/, "its near interface does");
+  const sb = (B.act(J, { t: "cmd", dev: "bpc1", line: "ssh " + p.user + "@" + W.out.ip }) || {}).out || ""; assert.match(sb, /Connection refused/, "SSH from the branch, arriving on the outside, is refused");
+});
+
+test("EN-J6: the tempting wrong ways each fail their own line for their own cause", () => {
+  const s = seeds[0], o = () => B.open(EJ6, s), p = o().v.plan, W = p.fw, G = p.bgp, K = G.block, S = p.shop, w = (f) => { const J = o(); return run(J, solve6(J, f)); };
+  const st = "ip nat inside source static tcp " + W.web.ip + " 443 " + W.web.pub + " 443", pl = "ip nat pool " + G.pool + " " + K.first + " " + W.poolEnd + " netmask " + K.mask;
+  const A1 = "access-list " + W.acl + " extended permit tcp any host " + W.web.ip + " eq https", A2 = "access-list " + W.acl + " extended permit ip " + W.campus + " 255.255.0.0 any", A3 = "access-list " + W.acl + " extended permit ip " + S.lan.net + " " + S.lan.mask + " any";
+  const cases = [
+    ["the old run left in", drop((x) => x.t === "pull" && x.cable === "c-core-1"), "cable", "old"],
+    ["the outside never named", conSwap(0, "nameif outside", null), "zones", "name"],
+    ["the screened subnet left at level 0", conSwap(0, "security-level 50", null), "zones", "level"],
+    ["the inside at level 0", conSwap(0, "security-level 100", "security-level 0"), "zones", "level"],
+    ["the screened subnet's interface never opened", conSwap(0, "no shutdown", null, "nameif dmz"), "zones", "shut"],
+    ["the inside on the wrong address", conSwap(0, "ip address " + W.ins.ip + " " + W.ins.mask, "ip address " + W.ins.coreIp + " " + W.ins.mask), "zones", "addr"],
+    ["the edge router's end left on its old address", conSwap(1, "ip address " + W.out.edgeIp + " " + W.out.mask, null), "edge", "addr"],
+    ["no OSPF on the new link at the edge router", conSwap(1, "network " + W.out.net + " 0.0.0.3 area 0", null), "edge", "ospf"],
+    ["the screened subnet left out of OSPF", conSwap(0, "network " + W.dmz.net + " " + W.dmz.mask + " area 0", null), "ospf", "dmz"],
+    ["no OSPF on the inside", conSwap(0, "network " + W.ins.net + " " + W.ins.mask + " area 0", null), "ospf", "in"],
+    ["core switch 2's link left up", conSwap(1, "shutdown", null, "interface " + GI6(W.oldCore2)), "bypass", "g3"],
+    ["the website never mapped", conSwap(1, st, null), "pub", "none"],
+    ["the website mapped on port 80", conSwap(1, st, st.replace(/ 443 /, " 80 ").replace(/ 443$/, " 80")), "pub", "wrong"],
+    ["the pool left as it was", conSwap(1, pl, null), "pub", "clash"],
+    ["the list never applied", conSwap(0, "access-group " + W.acl + " in interface outside", null), "outside", "web"],
+    ["a list letting everything in", conSwap(0, A1, "access-list " + W.acl + " extended permit ip any any"), "outside", "wide"],
+    ["the branch left out of the list", conSwap(0, A2, null), "outside", "branch"],
+    ["the shop left out of the list", conSwap(0, A3, null), "outside", "shop"],
+    ["ICMP not inspected", conSwap(0, "inspect icmp", null), "works", "icmp"],
+    ["SSH let in from the outside", conSwap(0, "ssh " + W.campus + " 255.255.0.0 inside", "ssh 0.0.0.0 0.0.0.0 outside"), "mgmt", "wide"],
+    ["no ssh line at all", conSwap(0, "ssh " + W.campus + " 255.255.0.0 inside", null), "mgmt", "allow"],
+    ["SSH logins not on the local users", conSwap(0, "aaa authentication ssh console LOCAL", null), "mgmt", "aaa"],
+    ["the screened subnet at 100, same-level traffic permitted", (a) => conAdd(0, "inspect icmp", ["exit", "exit", "same-security-traffic permit inter-interface"])(conSwap(0, "security-level 50", "security-level 100")(a)), "dmz", "open"],
+    ["the firewall never saved", conSwap(0, "write memory", null), "saved", "fw"]
+  ];
+  for (const [name, f, id, cause] of cases) { const J = w(f); assert.equal(line(J, id).cause, cause, name + ": " + line(J, id).ev); }
+  /* the list never applied: the website can't be reached from the internet either */
+  { const J = w(conSwap(0, "access-group " + W.acl + " in interface outside", null)); assert.equal(line(J, "pub").cause, "blocked"); }
+});
+
+test("EN-J6: other right ways pass: each site's own networks in the list, port numbers for names, the website mapped one to one, a static default as well as OSPF, more inspected", () => {
+  const s = seeds[0], o = () => B.open(EJ6, s), p = o().v.plan, W = p.fw, S = p.shop, Br = p.branch;
+  const A1 = "access-list " + W.acl + " extended permit tcp any host " + W.web.ip + " eq https", A2 = "access-list " + W.acl + " extended permit ip " + W.campus + " 255.255.0.0 any";
+  const st = "ip nat inside source static tcp " + W.web.ip + " 443 " + W.web.pub + " 443";
+  const f = (a) => {
+    a = conSwap(0, A1, "access-list " + W.acl + " extended permit tcp any host " + W.web.ip + " eq 443")(a);
+    a = conSwap(0, A2, "access-list " + W.acl + " extended permit ip " + Br.lan.net + " " + Br.lan.mask + " any")(a);
+    a = conAdd(0, "inspect icmp", ["inspect http"])(a);
+    a = conAdd(0, "write memory", ["configure terminal", "route outside 0.0.0.0 0.0.0.0 " + W.out.edgeIp, "end", "write memory"])(a);
+    a = conSwap(1, st, "ip nat inside source static " + W.web.ip + " " + W.web.pub)(a);
+    return a;
+  };
+  const J = o(); run(J, solve6(J, f));
+  for (const r of B.check(J).res) assert.ok(r.ok, r.id + ": " + r.ev);
+});
+
+test("EN-J6: rungs and the ladder; a saved job replays exactly; the help never names a password, an address, a level or the fix", () => {
+  const J = B.open(EJ6, seeds[0]), p = J.v.plan, W = p.fw;
+  const texts = [].concat(...EJ6.reqs.map((q) => [q.text, q.rung1(J.v, J.sim), q.rung2(J.v, J.sim), q.ok(J.v, J.sim)]), [EJ6.mason]).map((x) => String(x).toLowerCase());
+  for (const t of texts) for (const bad of [p.secret, p.userPw, W.out.ip, W.ins.ip, W.dmz.ip, W.web.ip, W.web.pub, W.poolEnd, W.out.edgeIp, W.acl, "inspect icmp", "security-level 50", "same-security", "nameif dmz"].map((x) => String(x).toLowerCase())) assert.ok(t.indexOf(bad) < 0, "names " + bad + ": " + t);
+  for (const q of EJ6.reqs) assert.ok(q.causes(J.sim, J.v).length >= 2, q.id + " has two causes or more, so the third rung can narrow");
+  const U = B.open(EJ6, seeds[0]); run(U, EJ6.solve(U.v).slice(0, 30));
+  const R = B.restore(EJ6, JSON.parse(JSON.stringify(B.save(U))));
+  assert.equal(JSON.stringify(R.sim.net), JSON.stringify(U.sim.net));
+});

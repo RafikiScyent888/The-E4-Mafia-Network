@@ -4528,7 +4528,7 @@ encryption (data in transit/rest) ... key management"; "Routing technologies: ..
   it up over the leased line, and then lose it with the line); the host route is the fix either way.
 - Re-aimed for EN-J5: "provider B's interface never found" (the terminals are now found by the provider they carry).
 
-### EN-J8, remote access for the field technicians: the design (1 December 2026, on `save/level5-en8`)
+### EN-J8, remote access for the field technicians (built 1 December 2026, on `save/level5-en8`)
 
 Objectives read 1 December 2026 (Network+ V9 unchanged): "Access and management: VPNs, SSH, GUI, API, and console"; "Logical security: ...
 IAM, MFA ... authorization, least privilege"; "Security features and defense: ... trusted vs. untrusted zones".
@@ -4544,7 +4544,7 @@ IAM, MFA ... authorization, least privilege"; "Security features and defense: ..
   value RIT-SPLIT`, `dns-server value ...`), `tunnel-group RIT-FIELD type remote-access` with `general-attributes` (`address-pool`,
   `default-group-policy`) and `webvpn-attributes` (`group-alias FIELD enable`), each technician's own user with `service-type remote-access`
   (a VPN login that can't manage the firewall); both saved; then the field laptop connects and reaches the file server.
-- **Lines (planned):** published (the static mapping, the pool stopping short of it); the pool (the records' range, outside every campus
+- **Lines (as planned; built as below):** published (the static mapping, the pool stopping short of it); the pool (the records' range, outside every campus
   network); the split list (the campus's /16 only); the group policy; the tunnel group (pool, policy, alias) and webvpn on the outside;
   each technician's own login, remote-access only; the laptop connects and gets a pool address, its internet not through the tunnel; the
   laptop reaches the file server; nothing else published (SSH to the firewall from the internet still refused); everyone still works; saved.
@@ -4555,7 +4555,35 @@ IAM, MFA ... authorization, least privilege"; "Security features and defense: ..
   with the client's own errors: no answer, refused, login denied, no address); routing a VPN client's traffic into the firewall (allowed by
   default, as `sysopt connection permit-vpn` does) and the replies back to it by its host route; `ipconfig` showing the client's virtual
   adapter. Our own words for the client (no product names).
-- Built so far: nothing yet beyond this design.
+- **Built (1 December 2026):** the work order EJ8 in `js/build/enterprise.js`, 10 lines, each an ordered list of causes: pub (the
+  edge router's static mapping for 443 to the firewall's outside, the desks' pool ending one short), pool, split, gp, tg (with webvpn on the
+  outside and the client enabled), users (each technician's own login with `service-type remote-access`), connect (the field laptop gets a
+  pool address), reach (the file server answers from the laptop and its internet stays on the customer's line), works, saved. Solved by SSH
+  from the service desk: the edge router at its end of the firewall's link, the firewall at its inside address.
+  - `js/net/fwcli.js`: standard access lists; `ip local pool` (its range and mask, refused if the mask doesn't fit); `webvpn` and its mode;
+    `group-policy NAME internal` and `group-policy NAME attributes`; `tunnel-group NAME type remote-access` with `general-attributes` and
+    `webvpn-attributes`; `username U attributes` (`service-type remote-access`); each with its `no` form and its prompt; all in the running
+    configuration as this kind of firewall prints it; `show vpn-sessiondb ssl-client` (each session: user, assigned address, public
+    address, protocol, duration) and `show vpn-sessiondb summary`, `show ip local pool`; a VPN client's host route
+    in `show route` as "V ... connected by VPN (advertised), outside".
+  - `js/net/sim.js`: the field laptop `rlap` (`remote`: on a customer's guest Wi-Fi, 192.168.20.57/24, its gateway .1, the customer's
+    public address 203.0.113.77; `vpn` when connected); `vpnconnect` and `vpndisconnect` (the client's own words: the gateway not
+    answering, the certificate refused, the group not offered, the login refused, no address left); `routeRemote` (the laptop's traffic:
+    through the tunnel into the firewall when the split list covers it, which skips the firewall's verdict as `sysopt connection
+    permit-vpn` does; otherwise straight out to the internet, reaching Rafiki's published addresses through `fromInternet`); `live("vpn")`
+    (the connected clients); the firewall routes to each client by its host route (`rtcli.js` `routes()` adds a V candidate); replies go
+    back through the tunnel (`routeBR`, `routeFromRouter`).
+  - `js/net/cmd.js`: `ipconfig` shows the secure client's virtual adapter while connected; `tracert` from the off-site laptop.
+  - `js/net/pages.js`, `js/desk/window.js`: the laptop's **Secure client** tab (gateway, group, user, password, Connect or Disconnect,
+    with the client's messages); `js/build/engine.js` takes both actions as state.
+  - The drawings: the field laptop on the logical diagram above the campus (off-site), not on the floor plan; its device button
+    (`js/build/app.js` ORDER). The laptop reuses the existing laptop model: no new 3D model is needed.
+- **Checks:** 5 unit tests (`tests/enterprise-jobs.test.js`: the starting state for the real reason and the walk-through; the firewall's
+  and the laptop's views and the client's words; the tempting wrong ways; other right ways (the pool's mask left to its default, the
+  policy on each user too, the gateway typed as a web address); rungs, ladder, replay and no answers in the help); the drive section
+  (`RAn`, with a `vpnconnect` step that fills the Secure client form); 6 contrast states ("enterprise: EN-J8"); 36 Node plants and 8 page
+  plants. Four EN-J6 plants re-aimed where EN-J8 moved their lines (the build page's and the diagram's device lists, the published-website
+  cause, the firewall's verdict). Queued in the scratchpad's `q8.sh` after EN-J7's; results go here as they come in.
 
 ## Objectives
 

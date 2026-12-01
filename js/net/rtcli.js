@@ -215,6 +215,7 @@ const bad = ["% Invalid input detected at '^' marker."], inc = ["% Incomplete co
 
 /* LLDP is a physical port's: a subinterface has none of its own */
 function lldpIf(S, k, v) { if (S.ifs.some(isSub)) return ["% Invalid input detected at '^' marker.", "  (LLDP runs on the physical port, not on a subinterface)"]; S.ifs.forEach(function (n) { const f = ifOf(S.sw, n); if (v) delete f[k]; else f[k] = false; }); return []; }
+const ifAny = function (a, i) { return tunName(a, i) || rtName(a, i); };   /* a port or a tunnel, for the routing processes' interface commands */
 const onTun = function (S) { return !!S.ifs && S.ifs.every(isTun); };   /* tunnel commands exist only on a tunnel interface */
 function setIfs(S, k, v) { S.ifs.forEach(function (n) { const f = ifOf(S.sw, n); if (f) f[k] = v; }); return []; }
 function rtAddress(S, a) {
@@ -451,7 +452,7 @@ const RT_ROUTER = [
   ["passive-interface", "Suppress routing updates on an interface", function (S, a) {
     if (!a.length) return inc; const O = rtOspfOf(S.sw);
     if (/^d/i.test(a[0])) { O.passiveDefault = true; O.active = []; return []; }
-    const f = rtName(a, 0); if (!f || f.err) return bad;
+    const f = ifAny(a, 0); if (!f || f.err) return bad;
     if (O.passiveDefault) O.active = (O.active || []).filter(function (x) { return x !== f.name; }); else if (O.passive.indexOf(f.name) < 0) O.passive.push(f.name); return [];
   }],
   ["default-information", "Control distribution of default information", [["originate", "Distribute a default route", function (S) { rtOspfOf(S.sw).originate = true; return []; }]]],
@@ -472,7 +473,7 @@ const RT_ROUTER = [
     ["router-id", "router-id for this OSPF process", function (S) { delete rtOspfOf(S.sw).rid; return []; }],
     ["passive-interface", "Suppress routing updates on an interface", function (S, a) {
       const O = rtOspfOf(S.sw); if (/^d/i.test(a[0] || "")) { O.passiveDefault = false; O.active = []; return []; }
-      const f = rtName(a, 0); if (!f || f.err) return bad;
+      const f = ifAny(a, 0); if (!f || f.err) return bad;
       if (O.passiveDefault) { O.active = O.active || []; if (O.active.indexOf(f.name) < 0) O.active.push(f.name); } else O.passive = O.passive.filter(function (x) { return x !== f.name; }); return [];
     }],
     ["default-information", "Control distribution of default information", [["originate", "Distribute a default route", function (S) { delete rtOspfOf(S.sw).originate; return []; }]]],
@@ -494,7 +495,7 @@ const RT_EIGRP = [
   ["passive-interface", "Suppress routing updates on an interface", function (S, a) {
     if (!a.length) return inc; const E = eigOf(S.sw);
     if (/^d/i.test(a[0])) { E.passiveDefault = true; E.active = []; return []; }
-    const f = rtName(a, 0); if (!f || f.err) return bad;
+    const f = ifAny(a, 0); if (!f || f.err) return bad;
     if (E.passiveDefault) E.active = (E.active || []).filter(function (x) { return x !== f.name; }); else if (E.passive.indexOf(f.name) < 0) E.passive.push(f.name); return [];
   }],
   ["redistribute", "Redistribute IPv4 routes from another routing protocol", [["ospf", "Open Shortest Path First (OSPF)", function (S, a) {
@@ -509,7 +510,7 @@ const RT_EIGRP = [
     ["network", "Enable routing on an IP network", function (S, a) { const E = eigOf(S.sw), w = a[1] || (a[0] && ip4(a[0]) ? classfulWild(a[0]) : null); E.nets = E.nets.filter(function (x) { return !(x.net === a[0] && x.wild === w); }); return []; }],
     ["passive-interface", "Suppress routing updates on an interface", function (S, a) {
       const E = eigOf(S.sw); if (/^d/i.test(a[0] || "")) { E.passiveDefault = false; E.active = []; return []; }
-      const f = rtName(a, 0); if (!f || f.err) return bad;
+      const f = ifAny(a, 0); if (!f || f.err) return bad;
       if (E.passiveDefault) { E.active = E.active || []; if (E.active.indexOf(f.name) < 0) E.active.push(f.name); } else E.passive = E.passive.filter(function (x) { return x !== f.name; }); return [];
     }],
     ["redistribute", "Redistribute IPv4 routes from another routing protocol", [["ospf", "Open Shortest Path First (OSPF)", function (S) { const E = eigOf(S.sw); if (E.redist) delete E.redist.ospf; return []; }]]],

@@ -4528,6 +4528,35 @@ encryption (data in transit/rest) ... key management"; "Routing technologies: ..
   it up over the leased line, and then lose it with the line); the host route is the fix either way.
 - Re-aimed for EN-J5: "provider B's interface never found" (the terminals are now found by the provider they carry).
 
+### EN-J8, remote access for the field technicians: the design (1 December 2026, on `save/level5-en8`)
+
+Objectives read 1 December 2026 (Network+ V9 unchanged): "Access and management: VPNs, SSH, GUI, API, and console"; "Logical security: ...
+IAM, MFA ... authorization, least privilege"; "Security features and defense: ... trusted vs. untrusted zones".
+- **The story:** Rafiki's field technicians work from customers' sites; they need the file server and the ticket system from wherever they are,
+  and the owner won't put either on the internet. A remote-access VPN on the firewall: the secure client on each technician's laptop connects
+  to Rafiki's public address for it (the block's last-but-one, published by the edge router for HTTPS to the firewall's outside), signs in as
+  that technician, gets an address from a pool of its own (10.b.250.10 to .250), and only the campus's networks go through the tunnel
+  (split tunnel): the technician's internet stays on whatever network they're on.
+- **The work:** on the edge router, `ip nat inside source static tcp <firewall outside> 443 <block .253> 443` and the desks' pool shortened to end
+  at .252; on the firewall (by SSH from the service desk): `ip local pool RIT-VPN 10.b.250.10-10.b.250.250 mask 255.255.255.0`, `access-list
+  RIT-SPLIT standard permit 10.b.0.0 255.255.0.0`, `webvpn` (`enable outside`, `client enable`, `tunnel-group-list enable`), `group-policy
+  RIT-FIELD internal` and its attributes (`vpn-tunnel-protocol ssl-client`, `split-tunnel-policy tunnelspecified`, `split-tunnel-network-list
+  value RIT-SPLIT`, `dns-server value ...`), `tunnel-group RIT-FIELD type remote-access` with `general-attributes` (`address-pool`,
+  `default-group-policy`) and `webvpn-attributes` (`group-alias FIELD enable`), each technician's own user with `service-type remote-access`
+  (a VPN login that can't manage the firewall); both saved; then the field laptop connects and reaches the file server.
+- **Lines (planned):** published (the static mapping, the pool stopping short of it); the pool (the records' range, outside every campus
+  network); the split list (the campus's /16 only); the group policy; the tunnel group (pool, policy, alias) and webvpn on the outside;
+  each technician's own login, remote-access only; the laptop connects and gets a pool address, its internet not through the tunnel; the
+  laptop reaches the file server; nothing else published (SSH to the firewall from the internet still refused); everyone still works; saved.
+- **Engine to build:** the firewall's remote-access commands and modes (`fwcli.js`: `ip local pool`, standard lists, `webvpn`, `group-policy`
+  and attributes, `tunnel-group` and its attributes, `username ... attributes`, the running configuration, `show vpn-sessiondb`, `show ip
+  local pool`, VPN clients' host routes in `show route` as V); a field laptop off-site (`rlap`, a Windows PC on a customer's guest Wi-Fi: its
+  own address and gateway, the internet direct); the secure client (a tab on the laptop: the gateway's address, the group, the user, Connect,
+  with the client's own errors: no answer, refused, login denied, no address); routing a VPN client's traffic into the firewall (allowed by
+  default, as `sysopt connection permit-vpn` does) and the replies back to it by its host route; `ipconfig` showing the client's virtual
+  adapter. Our own words for the client (no product names).
+- Built so far: nothing yet beyond this design.
+
 ## Objectives
 
 Read from the owner's "All updated Objectives" Google Doc

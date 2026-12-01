@@ -376,7 +376,7 @@ function fwRoutes(r, live) {
   const d = T.find(function (t) { return t.net === "0.0.0.0" && t.mask === "0.0.0.0"; });
   L.push(d ? "Gateway of last resort is " + d.nh + " to network 0.0.0.0" : "Gateway of last resort is not set", "");
   T.slice().sort(function (a, b) { return n4(a.net) - n4(b.net) || (a.code === "L") - (b.code === "L"); }).forEach(function (t) {
-    const code = (t.code + (t.ext ? " " + t.ext : "")).replace(/^O\* E2$/, "O*E2"), via = t.code === "C" || t.code === "L" ? " is directly connected, " + nameOf(r, t.iface) : " [" + (t.ad != null ? t.ad : 110) + "/" + (t.metric || 0) + "] via " + t.nh + ", 0:12:31, " + nameOf(r, t.iface);
+    const code = (t.code + (t.ext ? " " + t.ext : "")).replace(/^O\* E2$/, "O*E2"), via = t.code === "C" || t.code === "L" ? " is directly connected, " + nameOf(r, t.iface) : t.code === "V" ? " connected by VPN (advertised), " + nameOf(r, t.iface) : " [" + (t.ad != null ? t.ad : 110) + "/" + (t.metric || 0) + "] via " + t.nh + ", 0:12:31, " + nameOf(r, t.iface);
     L.push(pad(code, 9) + t.net + " " + t.mask + via);
   });
   return L;
@@ -430,6 +430,23 @@ function fwRunning(r, startup) {
   r.inspect.forEach(function (p) { L.push("  inspect " + p); });
   L.push("!", "service-policy global_policy global", ": end");
   return L;
+}
+/* remote access, as the firewall shows it (Level 5, work order 8) */
+function vpnSessions(S) {
+  const C = (S.live && S.live("vpn")) || [], L = [""];
+  if (!C.length) return ["INFO: There are presently no active sessions"];
+  L.push("Session Type: SSL Client", "");
+  C.forEach(function (c, i) { L.push(pad("Username     : " + c.user, 39) + "Index        : " + (i + 1), pad("Assigned IP  : " + c.ip, 39) + "Public IP    : " + c.pub, "Protocol     : SSL-Tunnel DTLS-Tunnel", "Encryption   : SSL-Tunnel: (1)AES-GCM-256  DTLS-Tunnel: (1)AES-GCM-256", "Hashing      : SSL-Tunnel: (1)SHA384  DTLS-Tunnel: (1)SHA384", pad("Group Policy : " + (c.gp || "DfltGrpPolicy"), 39) + "Tunnel Group : " + c.tg, "Login Time   : 10:42:07 UTC Tue Dec 1 2026", "Duration     : 0h:04m:12s", ""); });
+  return L;
+}
+function vpnSummary(S) {
+  const n = ((S.live && S.live("vpn")) || []).length;
+  return ["---------------------------------------------------------------------------", "VPN Session Summary", "---------------------------------------------------------------------------", "                               Active : Cumulative : Peak Concur", "                             --------------------------------------", "Secure Client (SSL/DTLS)    :      " + n + " :          " + n + " :           " + n, "---------------------------------------------------------------------------", "Total Active and Inactive   :      " + n, "Device Total VPN Capacity   :    250"];
+}
+function poolShow(S, a) {
+  const X = S.sw.ra, P = X && a[0] && X.pools[a[0]]; if (!a[0]) return inc; if (!P) return ["ERROR: Pool <" + a[0] + "> does not exist"];
+  const used = ((S.live && S.live("vpn")) || []).map(function (c) { return c.ip; }).filter(function (ip) { return n4(ip) >= n4(P.start) && n4(ip) <= n4(P.end); }), size = n4(P.end) - n4(P.start) + 1;
+  return [pad("Begin", 16) + pad("End", 16) + pad("Mask", 16) + pad("Free", 9) + pad("Held", 9) + "In use", pad(P.start, 16) + pad(P.end, 16) + pad(P.mask, 16) + pad(String(size - used.length), 9) + pad("0", 9) + used.length, "", "In use addresses:"].concat(used.length ? used : ["(none)"]);
 }
 /* show running-config [KEYWORD]: just the lines for that feature */
 function runSection(r, kw) {
@@ -487,6 +504,8 @@ const FW_SHOW = [
   ["route", "Show the routing table", function (S) { return fwRoutes(S.sw, S.live); }],
   ["access-list", "Show the access lists and their hit counts", function (S, a) { return fwAcls(S.sw, a[0], S.live); }],
   ["conn", "Show the connections it's tracking", function (S) { return fwConn(S.sw, S.live); }],
+  ["vpn-sessiondb", "Show the VPN sessions (Level 5, work order 8)", [["summary", "Counts of sessions by type", function (S) { return vpnSummary(S); }], ["ssl-client", "Secure client sessions", function (S) { return vpnSessions(S); }]]],
+  ["ip", "IP information", [["local", "Local address pools", [["pool", "An address pool's addresses", function (S, a) { return poolShow(S, a); }]]]]],
   ["ospf", "OSPF information", [["neighbor", "Neighbor list", function (S) { return ospfShow(S, "neighbor").map(function (l) { return l.replace(/GigabitEthernet0\/\d/g, function (n) { return nameOf(S.sw, n); }); }); }]]],
   ["ssh", "Show SSH sessions", function (S) { return S.sw.rsa ? ["SSH sessions: none open"] : ["% SSH needs RSA keys: none have been generated"]; }],
   ["service-policy", "Show the inspection policy", function (S) { return ["Global policy: ", "  Service-policy: global_policy", "    Class-map: inspection_default"].concat(S.sw.inspect.map(function (p) { return "      Inspect: " + p + ", packet 0, lock fail 0, drop 0, reset-drop 0"; })); }],

@@ -435,6 +435,14 @@ function ipconfig(sim, id, args) {
     lines.push(row("DNS Servers", dns[0])); for (let i = 1; i < dns.length; i++) lines.push(" ".repeat(39) + dns[i]);
     lines.push(row("NetBIOS over Tcpip", "Enabled"));
   }
+  const V = x.remote && x.vpn && x.vpn.up ? x.vpn : null;   /* the secure client's virtual adapter while it's connected (Level 5, work order 8) */
+  if (V) {
+    lines.push("", "Ethernet adapter Secure Client:", "", row("Connection-specific DNS Suffix", ""));
+    if (all) lines.push(row("Description", "Secure Client Virtual Adapter"), row("Physical Address", "00-05-9A-3C-7A-00"), row("DHCP Enabled", "No"), row("Autoconfiguration Enabled", "Yes"));
+    lines.push(row("IPv4 Address", V.ip + (all ? "(Preferred) " : "")), row("Subnet Mask", V.mask), row("Default Gateway", V.full ? "0.0.0.0" : ""));
+    if (all && V.dns.length) { lines.push(row("DNS Servers", V.dns[0])); for (let i = 1; i < V.dns.length; i++) lines.push(" ".repeat(39) + V.dns[i]); }
+    facts.vpn = V.ip;
+  }
   return { out: lines.join("\n") + "\n", facts: facts };
 }
 

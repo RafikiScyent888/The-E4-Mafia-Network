@@ -3,7 +3,7 @@
    to the enterprise, smallest first. Every line is an ordered list of causes, as on the other levels: the first one really there is
    what the check saw, everything before it is ruled out by the network. */
 import { CAMPUS_JOBS, reachCauses, said } from "./campus.js";
-import { coreLinks, svcKit, monKit, branchKit, shopKit, bgpKit, fwKit, vpnKit } from "../net/campus.js";
+import { coreLinks, svcKit, monKit, branchKit, shopKit, bgpKit, fwKit, vpnKit, raKit } from "../net/campus.js";
 import { fwVerdict, byName as fwByName } from "../net/fwcli.js";
 import { exec } from "../net/cmd.js";
 import { unsaved, saveConfig, spanDest, LEVELS3, snmpKey, pwOk } from "../net/swcli.js";
@@ -1289,4 +1289,146 @@ const EJ7 = {
   },
   summary(v) { return ["The branch has a second way home that needs no second cable: an IPsec tunnel over its own fibre line to the edge router's provider A line.", "The tunnel's own route to HQ's public address is a host route out of the branch's fibre line: without it, the only way there was the default route OSPF learns over the leased line, and the backup would have ridden the very line it backs up.", "Phase 1 (the ISAKMP policy and the key) and phase 2 (the transform set) both had to agree before anything was protected; show crypto isakmp sa and show crypto ipsec sa say which one stopped.", "OSPF runs across the tunnel at cost 1000 against the line's 1, so the line carries everything while it's up; pull it, and the branch's routes move to the tunnel.", "The tunnel is an inside interface for NAT at the edge, like the leased line: the branch's internet traffic still gets translated when it comes home the other way."]; }
 };
-export const ENTERPRISE_JOBS = [EJ1, EJ2, EJ3, EJ4, EJ5, EJ6, EJ7];
+/* ------------------------------------------------------------ EN-J8, remote access for the field technicians */
+/* the plan approved 24 November 2026 ("a remote-access VPN"): the firewall's web VPN for the secure client, reached at an address of Rafiki's
+   own the edge router publishes for HTTPS alone; an address pool of its own, a split tunnel carrying only the campus's networks, a group
+   policy and a tunnel group, each technician's own login for the VPN only; the field laptop connected from a customer's site, reaching the
+   file server while its internet stays on the customer's line */
+const RA8 = function (v) { return v.plan.ra; };
+const raOf = function (sim) { return sim.d.fw.sw.ra || null; };
+const T1 = function (v) { return RA8(v).techs[0]; };
+/* the address published: HTTPS on the block's last-but-one address to the firewall's outside, the desks' pool stopping short of it */
+function pub8Causes(sim, v) {
+  const R = RA8(v), W = FWR(v), E = sim.d.edge.sw, st = (E.statics || []).find(function (x) { return x.global === R.pub; }) || null;
+  const ok = !!st && st.local === W.out.ip && st.proto === "tcp" && +st.lport === 443 && +st.gport === 443;
+  const rule = E.nat.find(function (x) { return x.pool; }), pool = rule ? (E.natPools || {})[rule.pool] : null, clash = !!pool && ip2n(pool.start) <= ip2n(R.pub) && ip2n(pool.end) >= ip2n(R.pub);
+  return [C("none", !st, "Nothing on the edge router sends the VPN's public address on to the firewall", "The address is mapped.", "show ip nat translations on the edge router: no static entry for " + R.pub + "."),
+    C("wrong", !!st && !ok, "The edge router's mapping for the VPN's address isn't the records' (HTTPS alone, to the firewall's outside)", "The mapping is right.", "show running-config | include static on the edge router."),
+    C("clash", ok && clash, "The desks' pool still includes the VPN's address: two jobs for one address", "The pool stops short of it.", "show running-config | include nat pool on the edge router.")];
+}
+/* the VPN's own pool, as the records give it */
+function pool8Causes(sim, v) {
+  const R = RA8(v), X = raOf(sim), P = X && X.pools[R.pool];
+  return [C("none", !P, "The firewall has no address pool named as the records name it", "The pool is there.", "show running-config ip local pool on the firewall: nothing."),
+    C("range", !!P && (P.start !== R.start || P.end !== R.end || P.mask !== R.mask), "The firewall's pool isn't the records' range and mask", "The pool is the records'.", "show ip local pool " + R.pool + " on the firewall.")];
+}
+/* the split tunnel's list: the campus's own addresses, as a standard list */
+function split8Causes(sim, v) {
+  const R = RA8(v), W = FWR(v), A = sim.d.fw.sw.acls[R.split], L = A ? A.lines.filter(function (e) { return !e.remark; }) : [];
+  const right = L.length === 1 && L[0].std && L[0].action === "permit" && L[0].src.ip === W.campus && L[0].src.wild === "0.0.255.255";
+  return [C("none", !A, "The firewall has no split-tunnel list named as the records name it", "The list is there.", "show access-list on the firewall: no " + R.split + "."),
+    C("wrong", !!A && !right, "The split-tunnel list isn't the campus's own addresses alone, as a standard list", "The list is right.", "show access-list " + R.split + " on the firewall.")];
+}
+/* the group policy: the secure client, the split tunnel by the list, the campus's DNS servers */
+function gp8Causes(sim, v) {
+  const R = RA8(v), X = raOf(sim), G = X && X.gps[R.gp], dns = v.plan.dns;
+  return [C("none", !G, "The firewall has no group policy named as the records name it", "The policy is there.", "show running-config group-policy on the firewall: nothing."),
+    C("proto", !!G && G.proto !== "ssl-client", "The group policy doesn't allow the secure client", "It allows the secure client.", "show running-config group-policy on the firewall: vpn-tunnel-protocol."),
+    C("split", !!G && G.proto === "ssl-client" && G.split !== "tunnelspecified", "The group policy sends " + (G && G.split === "excludespecified" ? "everything but the campus" : "everything") + " through the tunnel: a technician's own internet would come through Rafiki's line", "Only the campus goes through it.", "show running-config group-policy on the firewall: split-tunnel-policy."),
+    C("list", !!G && G.proto === "ssl-client" && G.split === "tunnelspecified" && G.list !== R.split, "The group policy's split tunnel doesn't use the records' list", "It uses the records' list.", "show running-config group-policy on the firewall: split-tunnel-network-list."),
+    C("dns", !!G && G.proto === "ssl-client" && G.split === "tunnelspecified" && G.list === R.split && G.dns.join() !== dns.join(), "The group policy doesn't give the campus's DNS servers", "It gives them.", "show running-config group-policy on the firewall: dns-server.")];
+}
+/* the tunnel group, and the web VPN on the outside with the client and the list of groups */
+function tg8Causes(sim, v) {
+  const R = RA8(v), W = FWR(v), X = raOf(sim), T = X && X.tgs[R.tg], web = X ? X.web : null;
+  return [C("none", !T, "The firewall has no tunnel group named as the records name it", "The tunnel group is there.", "show running-config tunnel-group on the firewall: nothing."),
+    C("pool", !!T && T.pool !== R.pool, "The tunnel group doesn't hand out addresses from the records' pool", "It uses the pool.", "show running-config tunnel-group on the firewall: address-pool."),
+    C("gp", !!T && T.pool === R.pool && T.gp !== R.gp, "The tunnel group doesn't give the records' group policy", "It gives the policy.", "show running-config tunnel-group on the firewall: default-group-policy."),
+    C("alias", !!T && T.pool === R.pool && T.gp === R.gp && (T.alias !== R.alias || !T.aliasOn), "The tunnel group isn't on the client's list under the records' name", "It's on the list.", "show running-config tunnel-group on the firewall: group-alias."),
+    C("web", !!T && T.pool === R.pool && T.gp === R.gp && T.alias === R.alias && T.aliasOn && (!web || web.on.indexOf(W.out.name) < 0 || !web.client || !web.list), "The web VPN isn't running on the outside with the secure client and the list of groups", "It is.", "show running-config webvpn on the firewall.")];
+}
+/* each technician's own login, for the VPN only */
+function users8Causes(sim, v) {
+  const R = RA8(v), F = sim.d.fw.sw, X = raOf(sim), none = R.techs.find(function (t) { return !F.users[t.user]; }) || null, pw = !none && R.techs.find(function (t) { return !pwOk(F.users[t.user], t.pw); }) || null;
+  const svc = !none && !pw && R.techs.find(function (t) { const U = X && X.users[t.user]; return !U || U.service !== "remote-access"; }) || null;
+  return [C("none", !!none, none ? "There's no login on the firewall for " + none.user : "", "Both technicians have one.", "show running-config | include username on the firewall."),
+    C("pw", !!pw, pw ? pw.user + "'s password on the firewall isn't the records'" : "", "Both passwords are the records'.", "The field laptop's secure client: Login failed."),
+    C("service", !!svc, svc ? svc.user + "'s login isn't limited to remote access: it could manage the firewall too" : "", "Both are for the VPN only.", "show running-config username on the firewall: service-type.")];
+}
+/* the field laptop connected, on a pool address, only the campus through the tunnel */
+function conn8Causes(sim, v) {
+  const R = RA8(v), x = sim.d.rlap, V = x.vpn || {}, t = T1(v);
+  const s2 = V.up ? null : copy5(sim), r = s2 ? s2.vpnConnect("rlap", { server: R.pub, group: R.alias, user: t.user, pass: t.pw }) : { ok: true };
+  const why = V.up ? null : !r.ok ? r.why : "notyet", say = "The field laptop's secure client, with the records' gateway, group and login: \"" + (r.msg || "") + "\"";
+  return [C("unreachable", why === "unreachable" || why === "name", "The secure client gets no answer from the VPN's address", "It answers.", say),
+    C("refused", why === "refused", "The secure client reaches the firewall and is refused: nothing listens for it there", "It's let in.", say),
+    C("login", why === "login", "The secure client's login is refused", "The login works.", say),
+    C("nopool", why === "nopool", "The secure client logs in and gets no address", "It gets an address.", say),
+    C("proto", why === "proto", "The secure client logs in and is turned away: the policy doesn't allow it", "It's allowed.", say),
+    C("notyet", why === "notyet", "The field laptop hasn't connected yet", "It's connected.", "The field laptop's Secure client tab: Disconnected."),
+    C("pool", !!V.up && !(ip2n(V.ip) >= ip2n(R.start) && ip2n(V.ip) <= ip2n(R.end)), "The field laptop's tunnel address isn't from the records' pool", "It's from the pool.", "ipconfig on the field laptop: the Secure Client adapter.")];
+}
+/* from the field laptop: the file server answers through the tunnel, and the internet stays on the customer's line */
+function reach8Causes(sim, v) {
+  const x = sim.d.rlap, V = x.vpn || {}, fs = v.plan.srv.fsrv.ip, r1 = sim.route("rlap", fs, { proto: "tcp", port: 22, sport: 50022 }), r2 = sim.route("rlap", "8.8.8.8");
+  return [C("notconn", !V.up, "The field laptop isn't connected", "It's connected.", "The field laptop's Secure client tab: Disconnected."),
+    C("fs", !!V.up && !(r1.routed || r1.local), "From the field laptop, the file server doesn't answer through the tunnel", "It answers.", "tracert " + fs + " from the field laptop."),
+    C("full", !!V.up && !!(r1.routed || r1.local) && (!r2.internet || !!r2.vpn), "From the field laptop, the internet goes through the tunnel", "The internet stays on the customer's line.", "tracert 8.8.8.8 from the field laptop.")];
+}
+function saved8Causes(sim) {
+  return [C("fw", unsaved(sim.d.fw.sw), "The firewall hasn't been saved", "It's saved.", "show startup-config on the firewall: it's not what's running."),
+    C("edge", unsaved(sim.d.edge.sw), "The edge router hasn't been saved", "It's saved.", "show startup-config on the edge router: it's not what's running.")];
+}
+const EJ8 = {
+  id: "EN-J8", level: "enterprise", title: "Remote access for the field technicians: a VPN on the firewall, split tunnel",
+  already: ["works", "saved"],
+  start(seed) {
+    const b = EJ7.start(seed), sim = b.sim;
+    for (const a of EJ7.solve(b.v)) { if (a.t === "cmd") exec(sim, a.dev, a.line, a.win, a.text); else sim.apply(a); }
+    raKit(sim.net); sim.cli = {};
+    return { sim: sim, v: Object.assign({}, b.v, { runs: sim.net.extra.runs || 0 }) };
+  },
+  brief(v) { return { quote: "My technicians are out at customers all day and keep ringing the office to read them things off the file server. Give them a way in from wherever they are, their own logins, and don't put the file server on the internet. And I'm not paying for their videos to come through our line.", from: "Rafiki, owner" }; },
+  mason: "Work outside in. The internet has to reach something first: an address of ours, sent on to the firewall for the one port the VPN uses. Then the firewall needs everything a client asks for when it connects: a way in, a group to join, a login, a policy, an address. Split tunnel means the client only sends what's ours through the tunnel. Prove it from the laptop, both ways.",
+  limits: function (v) {
+    const p = v.plan, R = RA8(v), W = FWR(v), G = BG(v), K = G.block, t = R.techs;
+    return ["The VPN's public address is " + R.pub + " (the block's last-but-one): the edge router sends HTTPS there, and only HTTPS, to the firewall's outside (" + W.out.ip + ", port 443); the desks' pool now stops at " + R.poolEnd + ".",
+      "On the firewall: the address pool " + R.pool + ", " + R.start + " to " + R.end + ", mask " + R.mask + "; the split tunnel's list " + R.split + " (a standard list: the campus's " + W.campus + "/16); the group policy " + R.gp + " (the secure client, split tunnel by that list, the campus's DNS servers " + p.dns.join(" and ") + "); the tunnel group " + R.tg + " (remote access, that pool and policy, on the client's list as " + R.alias + "); the web VPN on the outside, with the secure client and the list of groups.",
+      "The technicians' logins, each their own and for the VPN only: " + t[0].user + " (password " + t[0].pw + ") and " + t[1].user + " (password " + t[1].pw + ").",
+      "The field laptop is " + t[0].user.split(".")[0] + "'s, at " + p.ra.customer + " on its guest Wi-Fi. Connect it with its Secure client tab, then prove it from its Command Prompt.",
+      "The firewall by SSH from the service desk PC at its inside address (" + W.ins.ip + "; user " + p.user + ", password " + p.userPw + ", enable " + p.secret + "); the edge router at " + W.out.edgeIp + ". Both saved."];
+  },
+  reqs: [
+    { id: "pub", text: "The VPN's public address is published: HTTPS alone, on to the firewall's outside, the desks' pool stopping short of it", causes: pub8Causes,
+      ok: function () { return "The address is published."; }, rung1: function () { return "show ip nat translations and show running-config | include nat on the edge router."; }, rung2: function () { return "From the internet, the firewall sits behind the edge router's translation: a public address has to be sent on to it, for the one port the service needs and no other."; } },
+    { id: "pool", text: "The VPN has its own address pool on the firewall, as the records give it", causes: pool8Causes,
+      ok: function () { return "The pool is there."; }, rung1: function () { return "show ip local pool on the firewall."; }, rung2: function () { return "Every client that connects needs an address on the inside's side of the tunnel, from a range no other network uses."; } },
+    { id: "split", text: "The split tunnel's list holds the campus's own addresses", causes: split8Causes,
+      ok: function () { return "The list is right."; }, rung1: function () { return "show access-list on the firewall."; }, rung2: function () { return "A split tunnel's list says which destinations go through the tunnel: everything else stays on the client's own connection."; } },
+    { id: "gp", text: "The group policy: the secure client, the split tunnel by that list, the campus's DNS servers", causes: gp8Causes,
+      ok: function () { return "The group policy is right."; }, rung1: function () { return "show running-config group-policy on the firewall."; }, rung2: function () { return "The group policy is what a client is given once it's in: how it may connect, what goes through the tunnel, which servers resolve names."; } },
+    { id: "tg", text: "The tunnel group ties it together, and the web VPN runs on the outside with the client", causes: tg8Causes,
+      ok: function () { return "The tunnel group and the web VPN are right."; }, rung1: function () { return "show running-config tunnel-group and show running-config webvpn on the firewall."; }, rung2: function () { return "The tunnel group is what a client joins: it names the pool and the policy, and its alias is what the client picks from the list."; } },
+    { id: "users", text: "Each technician has their own login, for the VPN only", causes: users8Causes,
+      ok: function () { return "Both logins are there, VPN only."; }, rung1: function () { return "show running-config username on the firewall."; }, rung2: function () { return "Least privilege: a login made for remote access shouldn't be able to manage the firewall it signs in to."; } },
+    { id: "connect", text: "The field laptop connects: an address from the pool", causes: conn8Causes,
+      ok: function () { return "The field laptop is connected."; }, rung1: function () { return "The field laptop's Secure client tab: what it says when it fails."; }, rung2: function () { return "A connection fails at the first thing it needs and doesn't get: an answer, a way in, a login, a policy, an address. The client's words say which."; } },
+    { id: "reach", text: "From the field laptop: the file server answers, and the internet stays on the customer's line", causes: reach8Causes,
+      ok: function () { return "The file server answers through the tunnel; the internet goes straight out."; }, rung1: function () { return "tracert from the field laptop, to the file server and to the internet."; }, rung2: function () { return "Through the tunnel, the first hop is on Rafiki's side; straight out, it's the customer's router."; } },
+    { id: "works", text: "Everyone at HQ, the branch and the shop still works, pings answered", causes: works6Causes,
+      ok: function () { return "Every PC is online, pings answered; both printers and every switch answer."; }, rung1: function () { return "ping 8.8.8.8 from each PC."; }, rung2: function () { return "Nothing in this job should change how anyone in the building gets out."; } },
+    { id: "saved", text: "The firewall and the edge router are saved", causes: saved8Causes,
+      ok: function () { return "Both saved."; }, rung1: function () { return "show startup-config on each."; }, rung2: function () { return "What isn't saved is gone at the next power cut."; } }
+  ],
+  solve(v) {
+    const p = v.plan, R = RA8(v), W = FWR(v), G = BG(v), K = G.block, out = [], s = function (l) { out.push({ t: "cmd", dev: "sd1", line: l }); };
+    ["ssh " + p.user + "@" + W.out.edgeIp, p.userPw, "enable", p.secret, "configure terminal", "ip nat pool " + G.pool + " " + K.first + " " + R.poolEnd + " netmask " + K.mask, "ip nat inside source static tcp " + W.out.ip + " 443 " + R.pub + " 443", "end", "copy running-config startup-config", "", "exit"].forEach(s);
+    ["ssh " + p.user + "@" + W.ins.ip, p.userPw, "enable", p.secret, "configure terminal", "ip local pool " + R.pool + " " + R.start + "-" + R.end + " mask " + R.mask, "access-list " + R.split + " standard permit " + W.campus + " 255.255.0.0",
+      "webvpn", "enable " + W.out.name, "client enable", "tunnel-group-list enable", "exit",
+      "group-policy " + R.gp + " internal", "group-policy " + R.gp + " attributes", "vpn-tunnel-protocol ssl-client", "split-tunnel-policy tunnelspecified", "split-tunnel-network-list value " + R.split, "dns-server value " + p.dns.join(" "), "exit"]
+      .concat([].concat(...R.techs.map(function (t) { return ["username " + t.user + " password " + t.pw, "username " + t.user + " attributes", "service-type remote-access", "exit"]; })),
+        ["tunnel-group " + R.tg + " type remote-access", "tunnel-group " + R.tg + " general-attributes", "address-pool " + R.pool, "default-group-policy " + R.gp, "exit", "tunnel-group " + R.tg + " webvpn-attributes", "group-alias " + R.alias + " enable", "exit", "end", "write memory", "exit"]).forEach(s);
+    const t = T1(v); out.push({ t: "vpnconnect", dev: "rlap", server: R.pub, group: R.alias, user: t.user, pass: t.pw });
+    return out;
+  },
+  answer(v) {
+    const p = v.plan, R = RA8(v), W = FWR(v), G = BG(v), K = G.block, t = T1(v);
+    return ["The edge router: ip nat pool " + G.pool + " " + K.first + " " + R.poolEnd + " netmask " + K.mask + "; ip nat inside source static tcp " + W.out.ip + " 443 " + R.pub + " 443; save.",
+      "The firewall: ip local pool " + R.pool + " " + R.start + "-" + R.end + " mask " + R.mask + "; access-list " + R.split + " standard permit " + W.campus + " 255.255.0.0; webvpn: enable " + W.out.name + ", client enable, tunnel-group-list enable.",
+      "group-policy " + R.gp + " internal; its attributes: vpn-tunnel-protocol ssl-client, split-tunnel-policy tunnelspecified, split-tunnel-network-list value " + R.split + ", dns-server value " + p.dns.join(" ") + ".",
+      "Each technician: username ... password ...; username ... attributes, service-type remote-access. tunnel-group " + R.tg + " type remote-access; general-attributes: address-pool " + R.pool + ", default-group-policy " + R.gp + "; webvpn-attributes: group-alias " + R.alias + " enable. write memory.",
+      "On the field laptop's Secure client tab: gateway " + R.pub + ", group " + R.alias + ", " + t.user + " and the records' password. Then tracert the file server and 8.8.8.8 from it."];
+  },
+  summary(v) { return ["The technicians reach the file server from anywhere through the firewall, and nothing of Rafiki's is on the internet but the one port the VPN listens on.", "Each client gets an address from the VPN's own pool, and the firewall answers for it with a host route (V in show route): the campus reaches it through its default route to the firewall.", "Split tunnel: only the campus's addresses go through the tunnel; a technician's internet stays on whatever network they're on.", "Each technician has their own login, made for remote access only: it can't be used to manage the firewall."]; }
+};
+export const ENTERPRISE_JOBS = [EJ1, EJ2, EJ3, EJ4, EJ5, EJ6, EJ7, EJ8];

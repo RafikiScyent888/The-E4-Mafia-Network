@@ -72,7 +72,8 @@ export const CAMPUS_LAYOUT = {
   brt: { x: 120, y: 1290, lab: "right", px: 150, py: 1315, room: "bcomms" }, bsw2: { x: 380, y: 1430, px: 150, py: 1405, room: "bcomms" },
   bpc1: { x: 620, y: 1350, px: 540, py: 1335, room: "boffice" }, bpc2: { x: 840, y: 1430, px: 780, py: 1335, room: "boffice" },
   ont2: { x: 900, y: -60, lab: "right", px: 600, py: 175, room: "data" },
-  bont: { x: 430, y: 1240, lab: "right", px: 900, py: 1290, room: "boffice" },   /* the branch's own fibre line (Level 5, work order 7) */
+  bont: { x: 430, y: 1240, lab: "right", px: 900, py: 1290, room: "boffice" },
+  rlap: { x: 10, y: -170, lab: "right", room: "away" },   /* the field laptop, out on the internet (Level 5, work order 8): on the logical diagram only */   /* the branch's own fibre line (Level 5, work order 7) */
   /* the firewall and the web server in its screened subnet (Level 5, work order 6): on the logical diagram on the top row with provider B's
      terminal, the firewall left of the edge router and the web server left of it; on the floor plan in the data room's two free places */
   fw: { x: 420, y: -60, lab: "right", px: 700, py: 110, room: "data" }, web: { x: 120, y: -60, lab: "right", px: 700, py: 205, room: "data" },   /* on the floor plan a column of their own: the data room is drawn wider once the firewall is out of its box */   /* provider B's fibre terminal on the data room's wall (Level 5, work order 5): above the edge router on the logical diagram (it grows upward for it), on the data room's top strip on the plan */
@@ -362,6 +363,24 @@ export function vpnKit(net) {
     desc: { hq: p.branch.name.toUpperCase() + "-VPN", br: "HQ-VPN", wan: "ISP-C-" + C.name.split(" ")[0].toUpperCase() } };
   net.devices.bont = { id: "bont", kind: "ont", isp: "isp3", label: "Fibre ONT", sub: C.name, on: true, fixed: ["boffice", "on the branch office's front wall, where the local provider's fibre comes in"] };
   net.rooms.bont = "boffice";
+}
+/* remote access for the field technicians (Level 5, work order 8): the technicians work from customers' sites and need the file server and the
+   ticket system from wherever they are; neither goes on the internet. A remote-access VPN on the firewall, reached at the block's last-but-one
+   address (the edge router publishes HTTPS there to the firewall's outside; the desks' pool shortened to stop below it). The records: the
+   VPN's own pool (10.b.250.10 to .250, a /24 no campus network uses), the split tunnel's list, the group policy's and tunnel group's names,
+   the alias on the client's list, each technician's own login. The field laptop is the first technician's, at a customer's site on its guest
+   Wi-Fi: its own address there, the internet straight out through the customer's line */
+const TECHS = [["amara.okafor", "F1eld#Amara7"], ["jonas.berg", "R0ad!Jonas22"], ["priya.nair", "Van#Pr1ya09"]], TECHS2 = [["leo.mensah", "Kerb!Le0x31"], ["sofia.ruiz", "Site#S0fia44"], ["tomas.kral", "Call!T0mas18"]];
+const CUSTOMERS = ["Harbourside Dental", "Millbrook Vets", "Larch Street Bakery"];
+export function raKit(net) {
+  const p = net.plan, r = rng(net.seed ^ 0x4a11), b = p.vlans.svc.net.split(".")[1], K = p.bgp.block, q = K.last.split("."), at = function (d) { return q.slice(0, 3).concat([+q[3] - d]).join("."); };
+  const i = Math.floor(r() * 3), t1 = TECHS[i], t2 = TECHS2[Math.floor(r() * 3)], cust = CUSTOMERS[Math.floor(r() * 3)];
+  p.ra = { pool: "RIT-VPN", start: "10." + b + ".250.10", end: "10." + b + ".250.250", mask: "255.255.255.0", net: "10." + b + ".250.0", split: "RIT-SPLIT", gp: "RIT-FIELD", tg: "RIT-FIELD", alias: "FIELD",
+    pub: at(1), poolEnd: at(2), techs: [{ user: t1[0], pw: t1[1] }, { user: t2[0], pw: t2[1] }], customer: cust };
+  net.devices.rlap = { id: "rlap", kind: "pc", label: "Field laptop", sub: "away", on: true, os: "windows", user: t1[0].split(".")[0], host: "RIT-FIELD-01",
+    remote: { ip: "192.168.20.57", mask: "255.255.255.0", gw: "192.168.20.1", dns: ["192.168.20.1"], server: "192.168.20.1", ssid: cust.split(" ")[0] + "-Guest", pub: "203.0.113.77", where: cust },
+    vpn: { up: false }, ifaces: [{ name: "Wi-Fi", type: "wifi", port: "WLAN", mac: mac(r), desc: "Dual Band Wireless-AC Adapter", cfg: { mode: "dhcp", dnsMode: "auto" }, lease: { hours: 24 }, apipa: null }] };
+  net.rooms.rlap = "away"; net.roomNames.away = "At a customer's site";
 }
 /* the firewall (Level 5, work order 6): Rafiki's insurer wants one between the internet and the campus, and the new public website on a
    network of its own that the internet can reach and the campus is kept apart from (a screened subnet). The firewall is in its box in the

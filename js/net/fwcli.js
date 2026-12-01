@@ -44,7 +44,7 @@ export function newFirewall(o = {}) {
     sshAllow: [], inspect: FW_INSPECT_DEFAULT.slice(), sameSec: false,
     links: o.links || {}, mac: o.mac || "00a0.c9██.████", serial: "FW21██████", startup: null, uptime: o.uptime || "2 mins 4 secs" };
 }
-const FW_KEYS = ["hostname", "enableSecret", "enablePassword", "con", "vty", "users", "domain", "rsa", "keyGen", "banner", "ifs", "subs", "routes", "acls", "ospf", "sshAllow", "inspect", "sameSec"];
+const FW_KEYS = ["hostname", "enableSecret", "enablePassword", "con", "vty", "users", "domain", "rsa", "keyGen", "banner", "ifs", "subs", "routes", "acls", "ospf", "sshAllow", "inspect", "sameSec", "ra"];   /* ra: remote access (Level 5, work order 8), made only when used */
 
 /* ------------------------------------------------------------ the verdict */
 /* the interface carrying a name (outside, inside, dmz) */
@@ -111,6 +111,7 @@ const NAMED = { 21: "ftp", 22: "ssh", 23: "telnet", 25: "smtp", 53: "domain", 80
 const portText = function (q) { const w = function (n) { return NAMED[n] || String(n); }; return q.op === "range" ? "range " + w(q.n) + " " + w(q.m) : q.op + " " + w(q.n); };
 export function fwAceText(e) {
   if (e.remark) return "remark " + e.remark;
+  if (e.std) return e.action + " " + specText(e.src);
   return [e.action, e.proto, specText(e.src)].concat(e.sport ? [portText(e.sport)] : [], [specText(e.dst)], e.port ? [portText(e.port)] : [], e.icmp ? [e.icmp] : []).join(" ");
 }
 function aclCmd(S, a, off) {
@@ -132,6 +133,13 @@ function aclCmd(S, a, off) {
   if (/^remark$/i.test(rest[0])) { const t = rest.slice(1).join(" "); if (!t) return inc; A.lines.push({ remark: t.slice(0, 100) }); return []; }
   let at = null, words = rest;
   if (/^line$/i.test(words[0])) { if (!/^\d+$/.test(words[1] || "")) return words[1] ? bad : inc; at = +words[1]; words = words.slice(2); }
+  if (/^standard$/i.test(words[0] || "")) {   /* a standard list: addresses only, for a split tunnel's networks (Level 5, work order 8) */
+    const act = (words[1] || "").toLowerCase(); if (act !== "permit" && act !== "deny") return words[1] ? bad : inc;
+    const sp = addrSpec(words, 2); if (!sp) return words.length < 3 ? inc : bad; if (2 + sp.used !== words.length) return bad;
+    const e = { action: act, proto: "ip", src: sp.spec, dst: { ip: "0.0.0.0", wild: "255.255.255.255" }, std: true };
+    if (A.lines.some(function (x) { return !x.remark && fwAceText(x) === fwAceText(e); })) return ["WARNING: <" + name + "> found duplicate element"];
+    A.lines.push(e); return [];
+  }
   if (!/^extended$/i.test(words[0] || "")) return words.length ? ["% Invalid input detected at '^' marker.", "  (this firewall's lists are extended: access-list " + name + " extended permit|deny ...)"] : inc;
   if (words.length < 2) return inc;
   const e = parseFwAce(words.slice(1)); if (!e) return words.length < 5 ? inc : bad;
@@ -254,9 +262,39 @@ const sshCmd = function (S, a, off) {
   S.sw.sshAllow = S.sw.sshAllow.filter(function (q) { return !same(q); }); if (!off) S.sw.sshAllow.push(x);
   S.sw.vty.transport = S.sw.sshAllow.length ? "ssh" : "none"; return [];
 };
+/* ------------------------------------------------------------ remote access (Level 5, work order 8) */
+const RA = function (S) { return S.sw.ra || (S.sw.ra = { pools: {}, web: { on: [], client: false, list: false }, gps: {}, tgs: {}, users: {} }); };
+const back = function (S) { S.mode = "config"; return []; }, endm = function (S) { S.mode = "priv"; return []; };
+const FW_WEBVPN = [
+  ["enable", "Enable WebVPN on an interface", function (S, a) { if (!a.length) return inc; if (!byName(S.sw, a[0])) return ["ERROR: '" + a[0] + "' is not a valid interface name"]; const W = RA(S).web; if (W.on.indexOf(a[0]) < 0) W.on.push(a[0]); return ["INFO: WebVPN and DTLS are enabled on '" + a[0] + "'."]; }, { sub: [["WORD", "The interface's name"]] }],
+  ["client", "Configure the secure client", [["enable", "Enable the secure client on the interfaces WebVPN runs on", function (S) { RA(S).web.client = true; return []; }]]],
+  ["tunnel-group-list", "Show the list of connection groups on the login page", [["enable", "Enable the list", function (S) { RA(S).web.list = true; return []; }]]],
+  ["no", "Negate a command or set its defaults", [["enable", "Enable WebVPN on an interface", function (S, a) { const W = RA(S).web; W.on = W.on.filter(function (n) { return n !== a[0]; }); return []; }], ["client", "Configure the secure client", [["enable", "Enable the secure client", function (S) { RA(S).web.client = false; return []; }]]], ["tunnel-group-list", "Show the list of connection groups", [["enable", "Enable the list", function (S) { RA(S).web.list = false; return []; }]]]]],
+  ["exit", "Exit from the WebVPN configuration mode", back], ["end", "Exit from configure mode", endm]];
+const gpOf = function (S) { return RA(S).gps[S.gp]; };
+const FW_GPATTR = [
+  ["vpn-tunnel-protocol", "Set the VPN tunnelling protocols this group may use", [["ssl-client", "The secure client (SSL/DTLS)", function (S) { gpOf(S).proto = "ssl-client"; return []; }], ["ikev2", "IKE version 2", function (S) { gpOf(S).proto = "ikev2"; return []; }]]],
+  ["split-tunnel-policy", "Select which traffic goes through the tunnel", [["tunnelall", "Tunnel everything", function (S) { gpOf(S).split = "tunnelall"; return []; }], ["tunnelspecified", "Tunnel only the networks in the split-tunnel list", function (S) { gpOf(S).split = "tunnelspecified"; return []; }], ["excludespecified", "Tunnel everything but the networks in the list", function (S) { gpOf(S).split = "excludespecified"; return []; }]]],
+  ["split-tunnel-network-list", "The access list naming the split tunnel's networks", [["value", "A standard access list's name", function (S, a) { if (!a.length) return inc; const A = S.sw.acls[a[0]]; if (!A) return ["ERROR: access-list <" + a[0] + "> does not exist"]; if (!A.lines.every(function (e) { return e.remark || e.std; })) return ["ERROR: the split tunnel's list must be a standard access-list"]; gpOf(S).list = a[0]; return []; }], ["none", "No list", function (S) { gpOf(S).list = null; return []; }]]],
+  ["dns-server", "The DNS servers given to the group's clients", [["value", "Up to four addresses", function (S, a) { if (!a.length) return inc; if (!a.every(ip4)) return bad; gpOf(S).dns = a.slice(0, 4); return []; }], ["none", "No DNS servers", function (S) { gpOf(S).dns = []; return []; }]]],
+  ["exit", "Exit from the group policy attributes", back], ["end", "Exit from configure mode", endm]];
+const tgOf = function (S) { return RA(S).tgs[S.tg]; };
+const FW_TGGEN = [
+  ["address-pool", "The address pool the group's clients take addresses from", function (S, a) { if (!a.length) return inc; if (!RA(S).pools[a[0]]) return ["ERROR: IP address pool " + a[0] + " doesn't exist"]; tgOf(S).pool = a[0]; return []; }, { sub: [["WORD", "Pool name"]] }],
+  ["default-group-policy", "The group policy the group's clients get", function (S, a) { if (!a.length) return inc; if (!RA(S).gps[a[0]]) return ["ERROR: group-policy " + a[0] + " doesn't exist"]; tgOf(S).gp = a[0]; return []; }, { sub: [["WORD", "Group policy name"]] }],
+  ["exit", "Exit from the tunnel group's general attributes", back], ["end", "Exit from configure mode", endm]];
+const FW_TGWEB = [
+  ["group-alias", "The name the group goes by on the client's list", function (S, a) { if (!a.length) return inc; const T = tgOf(S); T.alias = a[0]; T.aliasOn = /^enable$/i.test(a[1] || ""); return []; }, { sub: [["WORD", "Alias, then enable"]] }],
+  ["exit", "Exit from the tunnel group's WebVPN attributes", back], ["end", "Exit from configure mode", endm]];
+const uOf = function (S) { const U = RA(S).users; return U[S.u] || (U[S.u] = { gp: null, service: null }); };
+const FW_UATTR = [
+  ["vpn-group-policy", "The group policy this user gets", function (S, a) { if (!a.length) return inc; if (!RA(S).gps[a[0]]) return ["ERROR: group-policy " + a[0] + " doesn't exist"]; uOf(S).gp = a[0]; return []; }],
+  ["service-type", "What this user may do", [["remote-access", "Only remote access (the VPN): no management of this firewall", function (S) { uOf(S).service = "remote-access"; return []; }], ["admin", "Manage the firewall and use remote access", function (S) { uOf(S).service = "admin"; return []; }]]],
+  ["exit", "Exit from the user's attributes", back], ["end", "Exit from configure mode", endm]];
 const FW_CONFIG = pick(CONFIG, ["hostname", "banner", "do", "end", "exit"]).concat([
   ["enable", "Configure password for the enable command", [["password", "Assign the privileged level password", function (S, a) { if (!a.length) return inc; if (a[0].length < 3) return ["ERROR: Password must be at least 3 characters"]; S.sw.enablePassword = "$1$Rk3T$" + hashish(a[0]); return []; }]]],
   ["username", "Configure user authentication local database", function (S, a) {
+    if (/^attributes$/i.test(a[1] || "")) { if (!S.sw.users[a[0]]) return ["ERROR: User " + a[0] + " doesn't exist"]; S.mode = "uattr"; S.u = a[0]; return []; }   /* a user's own settings (Level 5, work order 8) */
     if (a.length < 3 || !/^password$/i.test(a[1])) return a.length < 3 ? inc : bad;
     S.sw.users[a[0]] = "$1$Rk3T$" + hashish(a[2]); return [];
   }, { sub: [["WORD", "Username, then password <password> [privilege <0-15>]"]] }],
@@ -282,6 +320,27 @@ const FW_CONFIG = pick(CONFIG, ["hostname", "banner", "do", "end", "exit"]).conc
   ["access-group", "Bind an access-list to an interface to filter traffic", function (S, a) { return accessGroup(S, a, false); }, { sub: [["WORD", "Access list name, then in interface <name>"]] }],
   ["policy-map", "Configure MPF Policy Map", function (S, a) { if (!a.length) return inc; if (a[0] !== "global_policy") return ["ERROR: only the global policy (global_policy) is set up on this firewall"]; S.mode = "pmap"; return []; }, { sub: [["global_policy", "The policy applied to every interface"]] }],
   ["same-security-traffic", "Configure same security traffic", [["permit", "Permit communication between interfaces with equal security levels", [["inter-interface", "Permit communication between different interfaces with the same security level", function (S) { S.sw.sameSec = true; return []; }]]]]],
+  /* remote access (Level 5, work order 8): an address pool, the web VPN service, group policies, tunnel groups */
+  ["ip", "Configure IP address pools", [["local", "Configure a local address pool", [["pool", "Configure IP pool", function (S, a) {
+    if (a.length < 2) return inc; const m = /^(\d+\.\d+\.\d+\.\d+)-(\d+\.\d+\.\d+\.\d+)$/.exec(a[1]); if (!m || !ip4(m[1]) || !ip4(m[2])) return ["ERROR: Invalid IP address range " + a[1]];
+    if (n4(m[2]) < n4(m[1])) return ["ERROR: Invalid IP address range " + a[1]]; let mask = "255.255.255.0"; if (a[2]) { if (!/^mask$/i.test(a[2]) || !a[3]) return a[3] ? bad : inc; if (!isMask(a[3])) return bad; mask = a[3]; }
+    RA(S).pools[a[0]] = { start: m[1], end: m[2], mask: mask }; return [];
+  }, { sub: [["WORD", "Pool name, then first-last, then mask <mask>"]] }]]]]],
+  ["webvpn", "Configure the WebVPN service", function (S) { RA(S); S.mode = "webvpn"; return []; }],
+  ["group-policy", "Configure or remove a group policy", function (S, a) {
+    if (a.length < 2) return inc; const G = RA(S).gps;
+    if (/^internal$/i.test(a[1])) { if (!G[a[0]]) G[a[0]] = { proto: null, split: "tunnelall", list: null, dns: [] }; return []; }
+    if (/^attributes$/i.test(a[1])) { if (!G[a[0]]) return ["ERROR: group-policy " + a[0] + " doesn't exist"]; S.mode = "gpattr"; S.gp = a[0]; return []; }
+    return bad;
+  }, { sub: [["WORD", "Group policy name, then internal or attributes"]] }],
+  ["tunnel-group", "Create and manage the database of connection specific records", function (S, a) {
+    if (a.length < 2) return inc; const T = RA(S).tgs;
+    if (/^type$/i.test(a[1])) { if (!a[2]) return inc; if (!/^remote-access$/i.test(a[2])) return ["ERROR: only remote-access tunnel groups are set up on this firewall"]; if (!T[a[0]]) T[a[0]] = { pool: null, gp: null, alias: null, aliasOn: false }; return []; }
+    if (!T[a[0]]) return ["ERROR: tunnel-group " + a[0] + " doesn't exist"];
+    if (/^general-attributes$/i.test(a[1])) { S.mode = "tggen"; S.tg = a[0]; return []; }
+    if (/^webvpn-attributes$/i.test(a[1])) { S.mode = "tgweb"; S.tg = a[0]; return []; }
+    return bad;
+  }, { sub: [["WORD", "Tunnel group name, then type remote-access, general-attributes or webvpn-attributes"]] }],
   ["no", "Negate a command or set its defaults", pick(has(CONFIG, "no")[2], ["hostname", "banner"]).concat([
     ["enable", "Configure password for the enable command", [["password", "Assign the privileged level password", function (S) { S.sw.enablePassword = null; return []; }]]],
     ["username", "Configure user authentication local database", function (S, a) { if (!a.length) return inc; delete S.sw.users[a[0]]; return []; }],
@@ -291,12 +350,16 @@ const FW_CONFIG = pick(CONFIG, ["hostname", "banner", "do", "end", "exit"]).conc
     ["router", "Enable a routing process", [["ospf", "Start OSPF routing process", function (S) { delete S.sw.ospf; return []; }]]],
     ["access-list", "Configure an access control element", function (S, a) { return aclCmd(S, a, true); }],
     ["access-group", "Bind an access-list to an interface to filter traffic", function (S, a) { return accessGroup(S, a, true); }],
-    ["same-security-traffic", "Configure same security traffic", [["permit", "Permit communication between interfaces with equal security levels", [["inter-interface", "Permit communication between different interfaces with the same security level", function (S) { S.sw.sameSec = false; return []; }]]]]]
+    ["same-security-traffic", "Configure same security traffic", [["permit", "Permit communication between interfaces with equal security levels", [["inter-interface", "Permit communication between different interfaces with the same security level", function (S) { S.sw.sameSec = false; return []; }]]]]],
+    ["ip", "Configure IP address pools", [["local", "Configure a local address pool", [["pool", "Configure IP pool", function (S, a) { if (!a.length) return inc; if (S.sw.ra) delete S.sw.ra.pools[a[0]]; return []; }]]]]],
+    ["group-policy", "Configure or remove a group policy", function (S, a) { if (!a.length) return inc; if (S.sw.ra) delete S.sw.ra.gps[a[0]]; return []; }],
+    ["tunnel-group", "Create and manage the database of connection specific records", function (S, a) { if (!a.length) return inc; if (S.sw.ra) delete S.sw.ra.tgs[a[0]]; return []; }]
   ])]
 ]);
 /* sub-modes take the global commands that move you elsewhere, as the real thing does */
 FW_IFACE[FW_IFACE.findIndex(function (c) { return c[0] === "interface"; })] = has(FW_CONFIG, "interface");
 [FW_IFACE, FW_ROUTER, FW_PMAP, FW_PMAPC].forEach(function (t) { t[t.findIndex(function (c) { return c[0] === "do"; })] = has(FW_CONFIG, "do"); });
+[FW_WEBVPN, FW_GPATTR, FW_TGGEN, FW_TGWEB, FW_UATTR].forEach(function (t) { t.push(has(FW_CONFIG, "do")); });
 
 /* ------------------------------------------------------------ the show outputs */
 const nameOf = function (r, n) { return (r.ifs[n] && r.ifs[n].nameif) || n; };
@@ -347,14 +410,23 @@ function fwRunning(r, startup) {
   });
   if (r.banner != null) L.push("banner motd " + String(r.banner).split("\n").join("\nbanner motd "));
   if (r.sameSec) L.push("same-security-traffic permit inter-interface");
-  Object.keys(r.acls).forEach(function (k) { r.acls[k].lines.forEach(function (e) { L.push("access-list " + k + (e.remark ? " remark " + e.remark : " extended " + fwAceText(e))); }); });
+  Object.keys(r.acls).forEach(function (k) { r.acls[k].lines.forEach(function (e) { L.push("access-list " + k + (e.remark ? " remark " + e.remark : (e.std ? " standard " : " extended ") + fwAceText(e))); }); });
   FW_PORTS.forEach(function (n) { const f = r.ifs[n]; if (f.aclIn && f.nameif) L.push("access-group " + f.aclIn + " in interface " + f.nameif); });
+  const X = r.ra;   /* remote access (Level 5, work order 8) */
+  if (X) Object.keys(X.pools).forEach(function (k) { const P = X.pools[k]; L.push("ip local pool " + k + " " + P.start + "-" + P.end + " mask " + P.mask); });
   if (r.ospf) { L.push("router ospf " + r.ospf.pid); if (r.ospf.rid) L.push(" router-id " + r.ospf.rid); r.ospf.nets.forEach(function (x) { L.push(" network " + x.net + " " + maskOf(x.wild) + " area " + x.area); }); L.push(" log-adj-changes"); if (r.ospf.originate) L.push(" default-information originate"); L.push("!"); }
   r.routes.forEach(function (x) { L.push("route " + x.ifname + " " + x.net + " " + x.mask + " " + x.nh + " " + (x.ad || 1)); });
   Object.keys(r.users).forEach(function (u) { L.push("username " + u + " password ***** pbkdf2 privilege 15"); });
   if (r.vty.login === "local") L.push("aaa authentication ssh console LOCAL");
   r.sshAllow.forEach(function (x) { L.push("ssh " + x.net + " " + x.mask + " " + x.ifname); });
-  L.push("ssh timeout 5", "ssh version 2", "!", "policy-map global_policy", " class inspection_default");
+  L.push("ssh timeout 5", "ssh version 2");
+  if (X) {
+    if (X.web.on.length || X.web.client || X.web.list) { L.push("webvpn"); X.web.on.forEach(function (n) { L.push(" enable " + n); }); if (X.web.client) L.push(" client enable"); if (X.web.list) L.push(" tunnel-group-list enable"); }
+    Object.keys(X.gps).forEach(function (k) { const G = X.gps[k]; L.push("group-policy " + k + " internal", "group-policy " + k + " attributes"); if (G.dns.length) L.push(" dns-server value " + G.dns.join(" ")); if (G.proto) L.push(" vpn-tunnel-protocol " + G.proto); if (G.split !== "tunnelall") L.push(" split-tunnel-policy " + G.split); if (G.list) L.push(" split-tunnel-network-list value " + G.list); });
+    Object.keys(X.users).forEach(function (u) { const U = X.users[u]; if (!r.users[u] || (!U.gp && !U.service)) return; L.push("username " + u + " attributes"); if (U.gp) L.push(" vpn-group-policy " + U.gp); if (U.service) L.push(" service-type " + U.service); });
+    Object.keys(X.tgs).forEach(function (k) { const T = X.tgs[k]; L.push("tunnel-group " + k + " type remote-access"); if (T.pool || T.gp) { L.push("tunnel-group " + k + " general-attributes"); if (T.pool) L.push(" address-pool " + T.pool); if (T.gp) L.push(" default-group-policy " + T.gp); } if (T.alias) L.push("tunnel-group " + k + " webvpn-attributes", " group-alias " + T.alias + (T.aliasOn ? " enable" : "")); });
+  }
+  L.push("!", "policy-map global_policy", " class inspection_default");
   r.inspect.forEach(function (p) { L.push("  inspect " + p); });
   L.push("!", "service-policy global_policy global", ": end");
   return L;
@@ -435,8 +507,8 @@ const FW_PRIV = EXEC_PRIV.filter(function (c) { return ["configure", "copy", "di
 ]);
 
 registerOS("fw", {
-  tree: { user: FW_USER, priv: FW_PRIV, config: FW_CONFIG, if: FW_IFACE, router: FW_ROUTER, pmap: FW_PMAP, pmapc: FW_PMAPC },
-  prompts: { if: "(config-if)#", router: "(config-router)#", pmap: "(config-pmap)#", pmapc: "(config-pmap-c)#" },
+  tree: { user: FW_USER, priv: FW_PRIV, config: FW_CONFIG, if: FW_IFACE, router: FW_ROUTER, pmap: FW_PMAP, pmapc: FW_PMAPC, webvpn: FW_WEBVPN, gpattr: FW_GPATTR, tggen: FW_TGGEN, tgweb: FW_TGWEB, uattr: FW_UATTR },
+  prompts: { if: "(config-if)#", router: "(config-router)#", pmap: "(config-pmap)#", pmapc: "(config-pmap-c)#", webvpn: "(config-webvpn)#", gpattr: "(config-group-policy)#", tggen: "(config-tunnel-general)#", tgweb: "(config-tunnel-webvpn)#", uattr: "(config-username)#" },
   keys: FW_KEYS, fresh: function () { return newFirewall(); }, config: fwRunning, image: IMAGE,
   bootUp: function (r, n) { if (r.ifs[n]) r.ifs[n].shutdown = false; }
 });

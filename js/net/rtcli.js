@@ -108,6 +108,7 @@ export function routes(r, live) {
   });
   ((live && live("learned")) || []).forEach(function (o) { cand.push({ code: dflt(o) ? "O*" : "O", ext: o.ext || "", net: o.net, mask: o.mask, nh: o.nh, iface: o.iface, ad: 110, metric: o.metric || 0, paths: o.paths }); });   /* what OSPF learned (Level 4) */
   ((live && live("eigrp")) || []).forEach(function (o) { cand.push({ code: dflt(o) ? "D*" : "D", ext: o.ext || "", net: o.net, mask: o.mask, nh: o.nh, iface: o.iface, ad: o.ext ? 170 : 90, metric: o.metric || 0, paths: o.paths }); });   /* what EIGRP learned (Level 5) */
+  ((live && live("vpn")) || []).forEach(function (o) { cand.push({ code: "V", net: o.ip, mask: "255.255.255.255", iface: o.iface, ad: 1, vpn: o.dev }); });   /* a remote-access client, by its host route (Level 5, work order 8) */
   ((live && live("bgp")) || []).forEach(function (o) { cand.push({ code: o.code, net: o.net, mask: o.mask, nh: o.nh, iface: o.iface, ad: 20, metric: 0 }); });   /* what BGP learned from a provider (Level 5, work order 5), external: 20 */
   cand.forEach(function (c) {
     if (T.some(function (t) { return t.code === "C" && t.net === c.net && t.mask === c.mask; })) return;

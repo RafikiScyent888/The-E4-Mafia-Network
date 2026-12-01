@@ -11,6 +11,7 @@ import { solve as eigrpSolve, GIG as EIGRP_GIG } from "./eigrp.js";
 import { solve as bgpSolve } from "./bgp.js";
 import { solve as stpSolve, costOf as stpCost } from "./stp.js";
 import * as RT from "./rtcli.js";
+import { fwVerdict, FW_PORTS } from "./fwcli.js";   /* the firewall (Level 5, work order 6): a router's shape, judged as a firewall */
 import { applyNetplan, reboot as rebootServer, dhcpdHears, dhcpdPick, dhcpdLease, dhcpdRefused, dhcpdRelease, clock as lxClock } from "./linux.js";
 import * as SVC from "./svc.js";
 
@@ -65,7 +66,7 @@ export function portsOf(x) {
   if (x.dual) return DUAL_PORTS;
   if (x.kind === "switch" && x.ports) return Array.from({ length: x.ports }, function (_, i) { return String(i + 1); });   /* the office's old switch has 8 */
   if (x.kind === "mswitch") return MSW_PORTS;
-  if (x.kind === "brouter") return RT_PORT_NAMES;
+  if (x.kind === "brouter") return x.fw ? FW_PORT_NAMES : RT_PORT_NAMES;
   if (x.kind === "bap") return ["ETH"];
   if (x.kind === "techlaptop") return ["USB-C", "ETH"];
   if (x.kind === "jack") return ["JACK"];
@@ -77,6 +78,7 @@ const consoleEnd = function (x, port) { return !!x && (((x.kind === "mswitch" ||
 /* an SFP slot: the managed switch's SFP1 to SFP4, the business router's Gi0/8 and Gi0/9 (printed WAN) */
 export const isSfpSlot = function (x, port) { return !!x && ((x.kind === "mswitch" && /^SFP\d$/.test(port)) || (x.kind === "brouter" && /^Gi0\/[89]$/.test(port))); };
 export const RT_PORT_NAMES = Array.from({ length: 10 }, function (_, i) { return "Gi0/" + i; }).concat(["CONSOLE"]);
+export const FW_PORT_NAMES = FW_PORTS.map(function (n) { return n.replace("GigabitEthernet", "Gi"); }).concat(["CONSOLE"]);   /* the firewall's eight ports and its console */
 export const FIXED_ROOM = { modem: ["living", "by the cable outlet: there's one, in the living room"], camera: ["porch", "on its mount by the front door"] };
 /* a device's name mid-sentence: "the back switch", "the manager's PC", "the PoE injector", "the ISP", "your laptop" */
 const theDev = function (x) { return /^your /i.test(x.label) ? x.label.toLowerCase() : "the " + x.label.replace(/^[A-Z](?=[a-z']*(\s|$))/, function (m) { return m.toLowerCase(); }); };
@@ -1402,6 +1404,7 @@ export class Sim {
       if (k === "leases") return (x.leases || []).slice();
       if (k === "nat") return (x.xlate || []).slice();
       if (k === "hits") return x.hits || {};
+      if (k === "conns") return (x.conns || []).slice();   /* the conversations a firewall is tracking (show conn) */
       if (k === "arp") return self.rtArp(id);
       if (k === "clear-nat") { x.xlate = []; return null; }
       if (k === "clear-dhcp") { x.leases = []; return null; }
@@ -1452,23 +1455,26 @@ export class Sim {
      provider. The reply has to come back the same way, through the same lists the other way round (access lists remember
      nothing). acls: each list line a packet matched, for the hit counts when the traffic is really sent */
   routeBR(id, a, dst, rid, dom, proto, oneWay, depth) {
-    const R = this.rtView(rid), live = this.rtLive(rid), P = proto || { proto: "icmp" }, acls = [];
+    const R = this.rtView(rid), live = this.rtLive(rid), P = proto || { proto: "icmp" }, acls = [], FW = R.os === "fw";   /* a firewall (Level 5, work order 6): its zones judge what crosses it, not interface lists */
     const inIf = this.rtIfFor(rid, a.gw, dom, R); if (!inIf) return { fail: "gateway-unreachable", addr: a, next: a.gw };
     if ((depth || 0) > 8) return { fail: "no-reply", addr: a, hops: [a.gw], why: "loop", routers: 16 };
     /* a source routed in from another router (a layer 3 switch in front of it): the reply needs a route back there too */
     const ia = RT.addrOf(R, inIf, live), far = !!(ia && !sameSubnet(a.ip, ia.ip, ia.mask)), self = this;
     const wayBack = function () { if (!far || oneWay) return true; const r = self.routeFromRouter(rid, a.ip, Object.assign({}, P, { src: dst, dst: a.ip, port: P.sport, sport: P.port }), (depth || 0) + 1); return !r.fail && !!(r.local || r.routed); };
-    const pass = function (n, dir, pk) { const f = RT.allIfs(R).indexOf(n) >= 0 ? (n.indexOf(".") > 0 ? R.subs[n] : R.ifs[n]) : null, L = f && (dir === "in" ? f.aclIn : f.aclOut); if (!L) return true; const v = RT.aclVerdict(R, L, pk); if (!v.missing) acls.push([L, v.line]); return v.permit; };
+    const pass = FW ? function () { return true; } : function (n, dir, pk) { const f = RT.allIfs(R).indexOf(n) >= 0 ? (n.indexOf(".") > 0 ? R.subs[n] : R.ifs[n]) : null, L = f && (dir === "in" ? f.aclIn : f.aclOut); if (!L) return true; const v = RT.aclVerdict(R, L, pk); if (!v.missing) acls.push([L, v.line]); return v.permit; };
+    const fwRep = function (outIf) { return !FW || fwVerdict(R, inIf, outIf, rep, true).ok; };   /* the answer coming back across the firewall: tracked, or judged afresh */
     const req = Object.assign({}, P, { src: a.ip, dst: dst }), rep = Object.assign({}, P, { src: dst, dst: a.ip, port: P.sport, sport: P.port });
-    const gwIp = a.gw, base = { via: rid, addr: a, inIf: inIf, acls: acls };
+    const gwIp = a.gw, base = { via: rid, addr: a, inIf: inIf, acls: acls, fwVia: FW ? rid : undefined, fwAcls: FW ? acls : undefined };
     if (!pass(inIf, "in", req)) return Object.assign({ fail: "blocked", hops: [], acl: { iface: inIf, dir: "in" } }, base);   /* checked as it comes in, before anything else: even tracert's first probe gets no answer */
     /* to one of the router's own addresses */
     const own = RT.allIfs(R).find(function (n) { const x = RT.addrOf(R, n, live); return x && x.ip === dst && RT.rtStatus(R, n)[1] === "up"; });
+    if (own && FW && own !== inIf) return Object.assign({ fail: "no-reply", hops: [gwIp], why: "far interface" }, base);   /* a firewall answers only on the interface a packet comes in by */
     if (own) return pass(inIf, "out", rep) && wayBack() ? Object.assign({ local: true, owner: [rid], next: dst, hops: [dst], routed: own !== inIf }, base) : Object.assign({ fail: "no-reply", hops: [gwIp], why: far ? "no way back" : undefined }, base);
     const rt = RT.lookup(R, dst, live);
     if (!rt) return Object.assign({ fail: "net-unreachable", hops: [gwIp], why: "no-route" }, base);
     const outIf = rt.iface, W = this.rtWans(rid, R), w = W.find(function (q) { return q.iface === outIf; }) || W[0] || null;   /* the provider this route leaves by (Level 5: there can be two) */
     if (!pass(outIf, "out", req)) return Object.assign({ fail: "blocked", hops: [gwIp], acl: { iface: outIf, dir: "out" } }, base);
+    if (FW) { const v = outIf === inIf ? { ok: false, why: "hairpin" } : fwVerdict(R, inIf, outIf, req, false); if (v.acl) acls.push(v.acl); if (!v.ok) return Object.assign({ fail: "blocked", hops: [gwIp], fw: v.why }, base); }   /* the firewall's own judgement: levels, or the list applied where it came in */
     if (w && outIf === w.iface) {   /* towards the provider */
       if (!w.ok) return Object.assign({ fail: "net-unreachable", hops: [gwIp], why: "wan" }, base);
       if (!this.wanHopOk(w, rt) && dst !== w.gw) return Object.assign({ fail: "no-reply", hops: [gwIp], why: rt.nh ? "next-hop" : "no-arp" }, base);   /* sent to a next hop that isn't the provider's: nothing comes back (the provider's gateway itself answers on the connected network) */
@@ -1486,20 +1492,20 @@ export class Sim {
     const odom = this.domain(this.rtNode(rid, outIf)), next = rt.nh || dst, oa = RT.addrOf(R, outIf, live);
     let blk = null; const owners = this.owners(next, odom).filter(function (o) { if (o === rid) return false; const b = oa && this.arpBlocked(this.rtNode(rid, outIf), this.macOf(rid), oa.ip, o, next, odom); if (b) blk = blk || b; return !b; }, this);
     if (!owners.length) return Object.assign({ fail: "no-reply", hops: [gwIp], why: "arp", dai: blk }, base);   /* the router's ARP for it goes unanswered (or a switch inspecting ARP drops it): Request timed out */
-    if (rt.nh && this.d[owners[0]].kind === "brouter") {   /* on into another business router (the enterprise's branch over its leased line): it carries on from its interface on this network */
-      if (!pass(outIf, "in", rep) || !pass(inIf, "out", rep)) return Object.assign({ fail: "no-reply", hops: [gwIp], why: "reply blocked" }, base);
+    if (rt.nh && this.d[owners[0]].kind === "brouter") {   /* on into another business router (the enterprise's branch over its leased line, the firewall, the edge): it carries on from its interface on this network */
+      if (!pass(outIf, "in", rep) || !pass(inIf, "out", rep) || !fwRep(outIf)) return Object.assign({ fail: "no-reply", hops: [gwIp], why: "reply blocked" }, base);
       const r = this.routeBR(id, { ip: a.ip, mask: a.mask, gw: rt.nh, kind: a.kind }, dst, owners[0], odom, proto, oneWay, (depth || 0) + 1);
-      return Object.assign({}, r, { via: rid, addr: a, inIf: inIf, acls: acls, hops: [gwIp].concat(r.hops || []), routers: (r.routers || 0) + 1, natVia: r.nat ? (r.natVia || r.via) : undefined });   /* the translation is the far router's (the edge's), not this one's */
+      return Object.assign({}, r, { via: rid, addr: a, inIf: inIf, acls: acls, hops: [gwIp].concat(r.hops || []), routers: (r.routers || 0) + 1, natVia: r.nat ? (r.natVia || r.via) : undefined, fwVia: FW ? rid : r.fwVia, fwAcls: FW ? acls : r.fwAcls });   /* the translation is the far router's (the edge's), not this one's */
     }
     if (rt.nh && this.routes3(owners[0])) {   /* on to a layer 3 switch: it carries on by its own table */
-      if (!pass(outIf, "in", rep) || !pass(inIf, "out", rep)) return Object.assign({ fail: "no-reply", hops: [gwIp], why: "reply blocked" }, base);
+      if (!pass(outIf, "in", rep) || !pass(inIf, "out", rep) || !fwRep(outIf)) return Object.assign({ fail: "no-reply", hops: [gwIp], why: "reply blocked" }, base);
       const r = this.routeL3(id, { ip: a.ip, mask: a.mask, gw: rt.nh, kind: a.kind }, dst, owners[0], odom, proto, oneWay, (depth || 0) + 1);
-      return Object.assign({}, r, { via: rid, addr: a, inIf: inIf, acls: acls, hops: [gwIp].concat(r.hops || []), routers: (r.routers || 0) + 1 });
+      return Object.assign({}, r, { via: rid, addr: a, inIf: inIf, acls: acls, hops: [gwIp].concat(r.hops || []), routers: (r.routers || 0) + 1, fwVia: FW ? rid : r.fwVia, fwAcls: FW ? acls : r.fwAcls });
     }
     if (rt.nh) return Object.assign({ fail: "beyond", hops: [gwIp, rt.nh] }, base);
     const back = owners.filter(function (o) { return this.canReply(o, a.ip, odom); }, this);
     if (!back.length) return Object.assign({ fail: "no-reply", hops: [gwIp], why: "their gateway" }, base);   /* the router answers tracert's first probe; nothing after it */
-    if (!pass(outIf, "in", rep) || !pass(inIf, "out", rep)) return Object.assign({ fail: "no-reply", hops: [gwIp], why: "reply blocked" }, base);
+    if (!pass(outIf, "in", rep) || !pass(inIf, "out", rep) || !fwRep(outIf)) return Object.assign({ fail: "no-reply", hops: [gwIp], why: "reply blocked" }, base);
     return Object.assign({ local: false, routed: true, owner: back, outIf: outIf, next: dst, hops: [gwIp, dst] }, base);
   }
 
@@ -1513,7 +1519,7 @@ export class Sim {
     const rt = RT.lookup(R, dst, live); if (!rt) return { fail: "no-route" };
     const outIf = rt.iface, oa = RT.addrOf(R, outIf, live), src = oa ? oa.ip : null, W = this.rtWans(rid, R), w = W.find(function (q) { return q.iface === outIf; }) || W[0] || null;
     const rep = Object.assign({}, proto || { proto: "icmp" }, { src: dst, dst: src });
-    const inOk = function (n, pk) { const f = n.indexOf(".") > 0 ? R.subs[n] : R.ifs[n]; if (!f || !f.aclIn) return true; const v = RT.aclVerdict(R, f.aclIn, pk); if (!v.missing) acls.push([f.aclIn, v.line]); return v.permit; };
+    const inOk = R.os === "fw" ? function () { return true; } : function (n, pk) { const f = n.indexOf(".") > 0 ? R.subs[n] : R.ifs[n]; if (!f || !f.aclIn) return true; const v = RT.aclVerdict(R, f.aclIn, pk); if (!v.missing) acls.push([f.aclIn, v.line]); return v.permit; };   /* a firewall's own traffic, and the answers to it, aren't judged by its lists */
     if (w && outIf === w.iface) {
       if (!w.ok) return { fail: "net-unreachable", src: src };
       if (!this.wanHopOk(w, rt) && dst !== w.gw) return { fail: "no-reply", src: src, why: rt.nh ? "next-hop" : "no-arp" };   /* the provider's gateway itself answers on the connected network, whatever the routes say */
@@ -1848,13 +1854,16 @@ export class Sim {
   fromInternet(dst, port, proto) {
     const P = proto || "tcp", isp = this.net.isp, src = isp.cell || "172.58.14.97", sport = 51544;
     if (!isp.up || isp.outage) return { fail: "timeout", why: "provider" };
-    const rid = Object.keys(this.d).find(function (id) { return this.d[id].kind === "brouter" && this.on(id); }, this);
+    const rid = this.d.edge && this.d.edge.kind === "brouter" && this.on("edge") ? "edge" : Object.keys(this.d).find(function (id) { return this.d[id].kind === "brouter" && !this.d[id].fw && this.on(id); }, this);   /* the router facing the provider (the campus's edge, Level 4 on) */
     if (!rid) return { fail: "timeout", why: "nobody" };
-    const R = this.rtView(rid), live = this.rtLive(rid), w = this.rtWan(rid, R);
-    const fixedIp = isp.fixed ? isp.fixed.ip : null;
-    if (dst !== isp.wanIp && dst !== fixedIp) return { fail: "timeout", why: "nobody" };   /* not the business's address at all */
+    const R = this.rtView(rid), live = this.rtLive(rid);
+    const fixedIp = isp.fixed ? isp.fixed.ip : null, K = this.net.plan && this.net.plan.bgp ? this.net.plan.bgp.block : null;
+    const inBlock = !!K && ip2n(dst) >= ip2n(K.first) && ip2n(dst) <= ip2n(K.last);   /* Rafiki's own block (Level 5, work order 5): reached through whichever provider it's announced to */
+    if (dst !== isp.wanIp && dst !== fixedIp && !inBlock) return { fail: "timeout", why: "nobody" };   /* not the business's address at all */
+    let w = this.rtWan(rid, R);
+    if (inBlock) { const via = ["isp", "isp2"].find(function (q) { return this.net[q] && this.net[q].up !== false && !this.net[q].outage && this.announcedTo(rid, q, dst); }, this); if (!via) return { fail: "timeout", why: "not announced" }; w = this.rtWans(rid, R).find(function (q) { return (q.isp || "isp") === via; }) || w; }
     if (!w || !w.ok) return { fail: "timeout", why: "wan" };
-    if (dst !== w.addr) return { fail: "timeout", why: dst === fixedIp ? "notyet" : "old" };   /* the fixed address reaches nothing until the router takes it; the old one, nothing after */
+    if (!inBlock && dst !== w.addr) return { fail: "timeout", why: dst === fixedIp ? "notyet" : "old" };   /* the fixed address reaches nothing until the router takes it; the old one, nothing after */
     const f = function (n) { return n.indexOf(".") > 0 ? R.subs[n] : R.ifs[n]; };
     const pass = function (n, dir, pk) { const x = f(n), L = x && (dir === "in" ? x.aclIn : x.aclOut); return !L || RT.aclVerdict(R, L, pk).permit; };
     if (!pass(w.iface, "in", { proto: P, src: src, dst: dst, port: port, sport: sport })) return { fail: "timeout", why: "acl-in", iface: w.iface };
@@ -1867,6 +1876,15 @@ export class Sim {
     if ((f(outIf) || {}).nat !== "inside") return { fail: "timeout", why: "inside", local: local, outIf: outIf };
     if (!pass(outIf, "out", { proto: P, src: src, dst: local, port: lport, sport: sport })) return { fail: "timeout", why: "acl-out", local: local, outIf: outIf };
     const odom = this.domain(this.rtNode(rid, outIf)), ga = RT.addrOf(R, outIf, live);
+    if (rt.nh) {   /* on through another router (the firewall in front of the screened subnet, Level 5, work order 6): it judges it as it comes in */
+      const nh = this.owners(rt.nh, odom).filter(function (o) { return o !== rid; })[0];
+      if (!nh || this.d[nh].kind !== "brouter") return { fail: "timeout", why: "next-hop", local: local, outIf: outIf };
+      const r = this.routeBR(rid, { ip: src, mask: "255.255.255.255", gw: rt.nh, kind: "static" }, local, nh, odom, { proto: P, port: lport, sport: sport }, false, 1);
+      if (r.fail || !r.owner || !r.owner.length) return { fail: "timeout", why: r.fail === "blocked" ? "firewall" : "beyond", fw: r.fw, local: local, outIf: outIf, via: nh };
+      const who2 = r.owner[0];
+      if ((this.d[who2].listens || []).indexOf(+lport) < 0) return { fail: "refused", why: "port", who: who2, local: local, lport: lport };
+      return { ok: true, who: who2, local: local, lport: lport, outIf: outIf, src: src, via: nh };
+    }
     let blk = null; const owners = this.owners(local, odom).filter(function (o) { if (o === rid) return false; const b = ga && this.arpBlocked(this.rtNode(rid, outIf), this.macOf(rid), ga.ip, o, local, odom); if (b) blk = blk || b; return !b; }, this);
     if (!owners.length) return { fail: "timeout", why: "arp", local: local, outIf: outIf, dai: blk };   /* nobody at that address answers the router's ARP (or a switch inspecting ARP drops it) */
     const who = owners[0], x = this.d[who], a = this.addr(who), gw = RT.addrOf(R, outIf, live);

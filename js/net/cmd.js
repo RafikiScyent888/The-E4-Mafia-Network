@@ -336,6 +336,10 @@ function ssh(sim, id, args, k) {
 /* the remote lines' access list (access-class N in): whether this computer's address may open a login at all. A list that
    doesn't exist (or a switch, which keeps none) lets everyone in, as on the real thing */
 function vtyAllowed(sim, id, x, host, port) {
+  if (x.sw.os === "fw") {   /* a firewall (Level 5, work order 6): only from a network its ssh lines name, arriving on the interface they name */
+    const a = sim.addr(id), R = sim.rtView(x.id), live = sim.rtLive(x.id), back = a && RT.lookup(R, a.ip, live), nm = back && R.ifs[back.iface] ? R.ifs[back.iface].nameif : null;
+    return !!a && (x.sw.sshAllow || []).some(function (q) { return q.ifname === nm && RT.wildMatch(a.ip, q.net, q.mask.split(".").map(function (o) { return 255 - +o; }).join(".")); });
+  }
   const name = x.sw.vty.acl, a = sim.addr(id); if (!name || !x.sw.acls || !x.sw.acls[name] || !a) return true;
   return RT.aclVerdict(x.sw, name, { proto: "tcp", src: a.ip, dst: host, sport: 50000, port: port }).permit;
 }
@@ -508,6 +512,13 @@ function ping(sim, id, args) {
    translation is made for each conversation to the provider (show ip nat translations) */
 function routerCount(sim, rt, n, ip) {
   const br = function (k) { return k && sim.d[k] && sim.d[k].kind === "brouter" ? sim.d[k] : null; };
+  const fw = rt && br(rt.fwVia);   /* a firewall on the way (Level 5, work order 6): its own list's hits, and the conversation it tracks */
+  if (fw) {
+    if (fw !== br(rt.via) && fw !== br(rt.edgeVia)) (rt.fwAcls || []).forEach(function (h) { if (h[1] < 0) return; fw.hits = fw.hits || {}; const L = fw.hits[h[0]] = fw.hits[h[0]] || {}; L[h[1]] = (L[h[1]] || 0) + n; });
+    if (!rt.fail && rt.addr && (fw.sw.inspect || []).indexOf("icmp") >= 0) { const R = sim.rtView(rt.fwVia), live = sim.rtLive(rt.fwVia), side = function (ip) { const q = RT.lookup(R, ip, live); return q && R.ifs[q.iface] ? R.ifs[q.iface].nameif || q.iface : "?"; };
+      const src = rt.addr.ip, c = { proto: rt.proto || "icmp", inN: side(src), in: src + (rt.sport ? ":" + rt.sport : ""), outN: side(ip), out: ip + (rt.port ? ":" + rt.port : ""), bytes: 64 * n };
+      c.k = c.proto + c.in + c.out; fw.conns = (fw.conns || []).concat([c]).slice(-24); }
+  }
   const x = rt && (br(rt.via) || br(rt.edgeVia)); if (!x) return;   /* the first business router on the way: the PC's gateway, or past a campus's layer 3 switches the edge */
   (rt.acls || []).forEach(function (h) { if (h[1] < 0) return; x.hits = x.hits || {}; const L = x.hits[h[0]] = x.hits[h[0]] || {}; L[h[1]] = (L[h[1]] || 0) + n; });
   const nx = rt.natVia && sim.d[rt.natVia] && sim.d[rt.natVia].kind === "brouter" ? sim.d[rt.natVia] : x;   /* translated further on (a branch PC's traffic, at the edge router): the translation is that router's */

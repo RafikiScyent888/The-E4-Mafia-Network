@@ -11,6 +11,7 @@ EG = "js/net/eigrp.js"
 BG = "js/net/bgp.js"
 OS = "js/net/ospf.js"
 FWC, WEB = "js/net/fwcli.js", "js/net/web.js"
+VPN = "js/net/vpn.js"
 PLANTS = [
  # EN-J1's lines: every cause, each must be the one a wrong way stops at
  ("EN-J1: serve: chrony stopped passes", E, 'C("stopped", !up, "chrony isn', 'C("stopped", false, "chrony isn'),
@@ -199,7 +200,7 @@ PLANTS = [
  ("EN-J5: a route to Null0 never in the table", RT, 'if (s.iface === "Null0" || rtStatus(r, s.iface)[1] === "up") cand.push(', 'if (rtStatus(r, s.iface)[1] === "up") cand.push('),
  ("EN-J5: every provider carries the pool's replies", SIM, 'if (isPrivate(a.ip) && rule && rule.pool && glob !== w.addr && !this.announcedTo(rid, w.isp || "isp", glob))', 'if (false)'),
  ("EN-J5: a pool translation only on the first provider", SIM, 'const rule = R.nat.find(function (x) { return (x.iface === outIf || (x.pool && (R.natPools || {})[x.pool]))', 'const rule = R.nat.find(function (x) { return (x.iface === outIf || (x.pool && (R.natPools || {})[x.pool] && outIf === "GigabitEthernet0/0"))'),
- ("EN-J5: provider B's interface never found", SIM, 'const b = this.net.isp2, n = b && RT.RT_PORTS.find(', 'const b = null, n = b && RT.RT_PORTS.find('),
+ ("EN-J5: provider B's interface never found", SIM, 'const L = R.links[n], o = L && this.d[L.far], key =', 'const L = R.links[n], o = null, key ='),   # re-aimed 1 December 2026: every fibre terminal is found by the provider it carries (EN-J7)
  ("EN-J5: OSPF never originates a BGP default", SIM, 'return t.code === "S*" || t.code === "B*"; });', 'return t.code === "S*"; });'),
  ("EN-J5: a campus desk's translation never counted at the edge", CMD, 'const x = rt && (br(rt.via) || br(rt.edgeVia)); if (!x) return;', 'const x = rt && br(rt.via); if (!x) return;'),
 
@@ -263,6 +264,51 @@ PLANTS = [
  ("EN-J6: curl -k refused anyway", WEB, 'if (scheme === "https" && !k && d.site)', 'if (scheme === "https" && d.site)'),
  ("EN-J6: curl answered on a port nothing listens on", WEB, 'if ((d.listens || []).indexOf(port) < 0) return d.kind', 'if (false) return d.kind'),
  ("EN-J6: curl's conversation never tracked", WEB, 'fw.conns = (fw.conns || []).concat([c]).slice(-24);\n  }\n  const site', '\n  }\n  const site'),
+ # EN-J7's lines: every cause a wrong way stops at
+ ("EN-J7: ont: never cabled passes", E, 'C("none", !c, "The branch\'s fibre ONT isn\'t cabled"', 'C("none", false, "The branch\'s fibre ONT isn\'t cabled"'),
+ ("EN-J7: ont: the wrong port passes", E, 'C("port", !!c && !right, "The fibre ONT is cabled to "', 'C("port", false, "The fibre ONT is cabled to "'),
+ ("EN-J7: wan: the wrong address passes", E, 'C("addr", f.ip !== V.C.ours || f.mask !== V.C.mask, "The branch router\'s "', 'C("addr", false, "The branch router\'s "'),
+ ("EN-J7: wan: left shut passes", E, 'C("shut", f.ip === V.C.ours && f.mask === V.C.mask && !!f.shutdown,', 'C("shut", false,'),
+ ("EN-J7: wan: no description passes", E, 'C("desc", f.ip === V.C.ours && f.mask === V.C.mask && !f.shutdown && String(f.desc', 'C("desc", false && String(f.desc'),
+ ("EN-J7: tun: no tunnel passes", E, 'const notunC = function (sim) { const m = noTun(sim); return C("notun", !!m,', 'const notunC = function (sim) { const m = noTun(sim); return C("notun", false,'),
+ ("EN-J7: tun: the wrong address passes", E, 'C("addr", !noTun(sim) && !!a, a ?', 'C("addr", false, a ?'),
+ ("EN-J7: tun: the wrong source passes", E, 'C("src", !noTun(sim) && !!s, s ?', 'C("src", false, s ?'),
+ ("EN-J7: tun: the wrong destination passes", E, 'C("dst", !noTun(sim) && !!d, d ?', 'C("dst", false, d ?'),
+ ("EN-J7: under: the branch's line down passes", E, 'C("line", !bw, "The branch\'s own internet line isn\'t up yet"', 'C("line", false, "The branch\'s own internet line isn\'t up yet"'),
+ ("EN-J7: under: no host route at the branch passes", E, 'C("brt", !!bw && !b.ok, "The branch router has no way to HQ', 'C("brt", false, "The branch router has no way to HQ'),
+ ("EN-J7: prot: no protection passes", E, 'C("noprot", !!np, np ?', 'C("noprot", false, np ?'),
+ ("EN-J7: prot: GRE facing IPsec passes", E, 'C("mode", md, "The two tunnels aren\'t the same kind', 'C("mode", false, "The two tunnels aren\'t the same kind'),
+ ("EN-J7: ike: no policy passes", E, 'C("nopol", !noTun(sim) && !!nop, nop ?', 'C("nopol", false, nop ?'),
+ ("EN-J7: ike: a policy not the records' passes", E, 'C("policy", !noTun(sim) && !!nr, nr ?', 'C("policy", false, nr ?'),
+ ("EN-J7: ike: no key for the far end passes", E, 'C("nokey", !noTun(sim) && !!nk, nk ?', 'C("nokey", false, nk ?'),
+ ("EN-J7: ike: the wrong key passes", E, 'C("key", !noTun(sim) && !!wk, wk ?', 'C("key", false, wk ?'),
+ ("EN-J7: sa: the wrong transform set passes", E, 'C("ts", !!wr, wr ?', 'C("ts", false, wr ?'),
+ ("EN-J7: sa: the tunnel down passes", E, 'C("down", !noTun(sim) && !wr && !(t && t.edge && b && b.edge),', 'C("down", false,'),
+ ("EN-J7: ospf: no network statement passes", E, 'C("net", !noTun(sim) && !!nc, nc ?', 'C("net", false, nc ?'),
+ ("EN-J7: ospf: passive passes", E, 'C("passive", !noTun(sim) && !!pas, pas ?', 'C("passive", false, pas ?'),
+ ("EN-J7: ospf: no neighbour passes", E, 'C("nbr", !noTun(sim) && !nc && !pas && !full,', 'C("nbr", false,'),
+ ("EN-J7: pref: the tunnel preferred passes", E, 'C("edge", e, "The edge router reaches the branch through the tunnel', 'C("edge", false, "The edge router reaches the branch through the tunnel'),
+ ("EN-J7: fail: the tunnel down with the line passes", E, 'C("notun", !ok && !(t && t.edge), "With the leased line down, "', 'C("notun", false, "With the leased line down, "'),
+ ("EN-J7: fail: the tunnel untranslated passes", E, 'C("nat", !ok && !!(t && t.edge) && full && !!(r1.routed || r1.local) && r2.fail === "no-nat",', 'C("nat", false,'),
+ ("EN-J7: an unsaved router passes", E, 'function saved7Causes(sim) { return TENDS.map(function (id) { return C("unsaved-" + id, unsaved(sim.d[id].sw),', 'function saved7Causes(sim) { return TENDS.map(function (id) { return C("unsaved-" + id, false,'),
+ # the engine: the two ends' agreement, the tunnel in the simulation, the router's view of it
+ ("EN-J7: any two ISAKMP policies agree", VPN, 'if (a.encr === b.encr && a.hash === b.hash && a.auth === b.auth && a.group === b.group) return { a: a, b: b };', 'return { a: a, b: b };'),
+ ("EN-J7: the Diffie-Hellman group ignored", VPN, 'a.auth === b.auth && a.group === b.group) return', 'a.auth === b.auth) return'),
+ ("EN-J7: any two transform sets agree", VPN, 'export function tsMatch(a, b) { return !!a && !!b && a.esp === b.esp && a.auth === b.auth && (a.mode || "tunnel") === (b.mode || "tunnel"); }', 'export function tsMatch(a, b) { return !!a && !!b; }'),
+ ("EN-J7: esp-aes read as AES 256", VPN, 'else if (w === "esp-aes" || w === "esp-gcm") k = w + " 128";', 'else if (w === "esp-aes" || w === "esp-gcm") k = w + " 256";'),
+ ("EN-J7: the two keys never compared", SIM, 'if (ka !== kb) { out.why = "ike-key"; out.ike = "MM_KEY_EXCH"; return; }', ''),
+ ("EN-J7: no key needed", SIM, 'if (!ka || !kb) { out.why = !ka ? "ike-nokey" : "ike-farkey"; out.ike = "MM_NO_STATE"; return; }', ''),
+ ("EN-J7: a tunnel's way out judged by every route, OSPF's too", SIM, 'bare = function (k, m) { return k === "learned" || k === "eigrp" ? null : live(k, m); }, W = this.rtWans(id, R);', 'bare = live, W = this.rtWans(id, R);'),
+ ("EN-J7: a tunnel's way out may be any interface", SIM, 'w = rt && W.find(function (q) { return q.iface === rt.iface && q.up && q.ok; }); s = w ?', 'w = rt && { iface: rt.iface, isp: null }; s = w ?'),
+ ("EN-J7: a tunnel pairs with any far end", SIM, 'if (!peer && q.ok && q.src === s.dst && q.dst === s.src) peer =', 'if (!peer && q.ok) peer ='),
+ ("EN-J7: GRE pairs with IPsec", SIM, 'if (q.mode !== s.mode) { out.why = "mode"; return; }', ''),
+ ("EN-J7: an IPsec tunnel needs no protection", SIM, 'if (s.mode === "ipsec" && !s.prot) { out.why = "noprot"; return; }', ''),
+ ("EN-J7: a working tunnel never joins its ends", SIM, 'if (t.edge && id < t.peer) e.push([this.rtNode(id, n), this.rtNode(t.peer, t.pif)]);', ''),
+ ("EN-J7: a tunnel's OSPF cost as a gigabit port's", SIM, 'mbps = rec.tunnel ? 0.1 : rec.speed', 'mbps = rec.speed'),
+ ("EN-J7: the branch's fibre ONT never counted as a provider", SIM, 'key = o && o.kind === "ont" ? o.isp || "isp2" : null', 'key = o && o.kind === "ont" && !o.isp ? "isp2" : null'),
+ ("EN-J7: a tunnel's line protocol always up", RT, 'return ["up", t && t.up ? "up" : "down"]; }', 'return ["up", "up"]; }'),
+ ("EN-J7: tunnel interfaces left out of the interface list", RT, 'Object.keys(r.ifs).filter(isTun).sort(function (a, b) { return +a.slice(6) - +b.slice(6); }).forEach(function (n) { out.push(n); });', ''),
+ ("EN-J7: what crosses the tunnel never counted", CMD, 'c.enc += n; c.dec += n; });', '});'),
 ]
 only = sys.argv[1:]
 bad = 0

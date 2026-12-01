@@ -2453,5 +2453,41 @@
   "page": "build.html",
   "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J6',true,4242); const J=c.T, p=J.v.plan, W=p.fw, S=p.srv, fs=S.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>c.act(a)); c.check(); document.querySelector('#vLog').click(); on('fw','Physical');",
   "wait": "document.fonts.status === 'loaded'"
+ },
+ {
+  "name": "enterprise: EN-J7 at the start, the first check, branch PC 1: tracert to the file server by the leased line",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J7',true,4242); const J=c.T, p=J.v.plan, V=p.vpn, B=p.branch, E=p.fw.out.edgeIp, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); c.check(); on('bpc1','Command Prompt'); ['tracert -d '+fs].forEach(l=>k(l));",
+  "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
+ },
+ {
+  "name": "enterprise: EN-J7 part way, the key typed wrong at the branch: show crypto isakmp sa MM_KEY_EXCH over SSH, Mason's third rung",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J7',true,4242); const J=c.T, p=J.v.plan, V=p.vpn, B=p.branch, E=p.fw.out.edgeIp, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>{ if(a.dev==='sd1'&&a.line==='crypto isakmp key '+V.key+' address '+V.hqPub) return; c.act(a); }); on('sd1','Command Prompt'); ['ssh '+p.user+'@'+E, p.userPw, 'enable', p.secret,'show crypto isakmp sa','show interfaces tunnel 0','exit'].forEach(l=>k(l)); for(let n=0;n<5;n++) c.check();",
+  "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
+ },
+ {
+  "name": "enterprise: EN-J7 part way, no host route at the branch: show ip route and show interfaces tunnel 0 on the branch router",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J7',true,4242); const J=c.T, p=J.v.plan, V=p.vpn, B=p.branch, E=p.fw.out.edgeIp, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>{ if(a.dev==='sd1'&&a.line==='ip route '+V.hqPub+' 255.255.255.255 '+V.C.peer) return; c.act(a); }); on('sd1','Command Prompt'); ['ssh '+p.user+'@'+B.link.br, p.userPw, 'enable', p.secret,'show ip route','show interfaces tunnel 0','exit'].forEach(l=>k(l)); for(let n=0;n<5;n++) c.check();",
+  "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
+ },
+ {
+  "name": "enterprise: EN-J7 done, every line met, the edge router over SSH: show crypto ipsec sa; the floor plan with the branch's fibre ONT",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J7',true,4242); const J=c.T, p=J.v.plan, V=p.vpn, B=p.branch, E=p.fw.out.edgeIp, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>c.act(a)); c.check(); document.querySelector('#vPhy').click(); on('sd1','Command Prompt'); ['ssh '+p.user+'@'+E, p.userPw, 'enable', p.secret,'show crypto ipsec sa','show crypto isakmp sa','exit'].forEach(l=>k(l));",
+  "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
+ },
+ {
+  "name": "enterprise: EN-J7 done, the leased line pulled: branch PC 1's tracert through the tunnel; the logical diagram",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J7',true,4242); const J=c.T, p=J.v.plan, V=p.vpn, B=p.branch, E=p.fw.out.edgeIp, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>c.act(a)); c.check(); const f=J.sim.net.cables.find(x=>x.kind==='fibre'&&[x.a.dev,x.b.dev].includes('brt')&&[x.a.dev,x.b.dev].includes('edge')); c.act({t:'pull',cable:f.id}); document.querySelector('#vLog').click(); on('bpc1','Command Prompt'); ['tracert -d '+fs,'ping -n 2 8.8.8.8'].forEach(l=>k(l));",
+  "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
+ },
+ {
+  "name": "enterprise: EN-J7 done, the branch's fibre ONT's Lights tab",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J7',true,4242); const J=c.T, p=J.v.plan, V=p.vpn, B=p.branch, E=p.fw.out.edgeIp, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>c.act(a)); c.check(); document.querySelector('#vLog').click(); on('bont','Lights');",
+  "wait": "document.fonts.status === 'loaded'"
  }
 ]

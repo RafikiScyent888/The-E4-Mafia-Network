@@ -313,6 +313,10 @@ function ssh(sim, id, args, k) {
   const rt = sim.route(id, host, { proto: "tcp", port: 22, sport: 50022 });   /* on this computer's own network, or across a business router, its access lists judging TCP port 22 */
   if (rt.fail === "no-link" || rt.fail === "no-route") return { out: "ssh: connect to host " + host + " port 22: Network is unreachable\n", facts: Object.assign(facts, { ok: false, why: "unreachable" }) };
   if (rt.fail || !(rt.local || rt.routed)) return { out: "ssh: connect to host " + host + " port 22: Connection timed out\n", facts: Object.assign(facts, { ok: false, why: "timeout" }) };
+  if (rt.cloudDev) {   /* a cloud server (Level 5, work order 9): OpenSSH answers, but it takes the key it was launched with, never a password */
+    if ((rt.cloudDev.listens || []).indexOf(22) < 0) return { out: "ssh: connect to host " + host + " port 22: Connection refused\n", facts: Object.assign(facts, { ok: false, why: "refused" }) };
+    return { out: user + "@" + host + ": Permission denied (publickey).\n", facts: Object.assign(facts, { ok: true, cloud: rt.cloudInst, answered: true, login: false }) };
+  }
   const who = rt.local ? sim.turn(id, host, rt.owner) : rt.owner[0], x = sim.d[who];   /* two devices on one address take turns (on this computer's own network: across the router, the router's ARP decides) */
   if (x.kind === "server") {   /* a rack server (work order 9): OpenSSH on it, a password login */
     sim.cli = sim.cli || {}; sim.cli[k || id] = { lxDev: who, via: "ssh", host: host, auth: { step: "pass", user: user, tries: 0, secret: true }, ask: user + "@" + host + "'s password: " };
@@ -524,7 +528,7 @@ function routerCount(sim, rt, n, ip) {
   const br = function (k) { return k && sim.d[k] && sim.d[k].kind === "brouter" ? sim.d[k] : null; };
   if (rt && rt.tun && !rt.fail) {   /* a tunnel crossed (Level 5, work order 7): this end sends n and gets n back, the far end the other way round */
     const T = sim.tunnels(), t = T[rt.tun[0]] && T[rt.tun[0]][rt.tun[1]];
-    if (t && t.edge) [[rt.tun[0], rt.tun[1]], [t.peer, t.pif]].forEach(function (q) { const x = sim.d[q[0]]; x.vpnPk = x.vpnPk || {}; const c = x.vpnPk[q[1]] = x.vpnPk[q[1]] || { enc: 0, dec: 0 }; c.enc += n; c.dec += n; });
+    if (t && (t.edge || t.cloud)) [[rt.tun[0], rt.tun[1]]].concat(t.edge ? [[t.peer, t.pif]] : []).forEach(function (q) { const x = sim.d[q[0]]; x.vpnPk = x.vpnPk || {}; const c = x.vpnPk[q[1]] = x.vpnPk[q[1]] || { enc: 0, dec: 0 }; c.enc += n; c.dec += n; });
   }
   const fw = rt && br(rt.fwVia);   /* a firewall on the way (Level 5, work order 6): its own list's hits, and the conversation it tracks */
   if (fw) {

@@ -23,7 +23,7 @@ export function curl(sim, id, args) {
   const fail = function (code, why) { return { out: ["curl: (" + code + ") Failed to connect to " + host + " port " + port + " after " + (code === 28 ? "21045" : "3") + " ms: Couldn't connect to server"], facts: Object.assign(facts, { ok: false, why: why, fw: rt.fw }) }; };
   if (rt.fail === "no-link" || rt.fail === "no-route") return { out: ["curl: (7) Failed to connect to " + host + " port " + port + " after 0 ms: Couldn't connect to server"], facts: Object.assign(facts, { ok: false, why: "unreachable" }) };
   if (rt.fail || !(rt.local || rt.routed)) return fail(28, rt.fail === "blocked" ? "blocked" : "timeout");
-  const who = rt.owner[0], d = sim.d[who];
+  const who = rt.owner[0], d = rt.cloudDev || sim.d[who];   /* a cloud server answers as itself (Level 5, work order 9) */
   if ((d.listens || []).indexOf(port) < 0) return d.kind === "pc" ? fail(28, "firewall") : fail(7, "refused");   /* a Windows PC's firewall drops it; anything else refuses */
   if (rt.fwVia && sim.d[rt.fwVia] && rt.addr) {   /* the conversation the firewall tracks (show conn) */
     const fw = sim.d[rt.fwVia], R = sim.rtView(rt.fwVia), live = sim.rtLive(rt.fwVia), side = function (ip) { const q = rtLookup(R, ip, live); return q && R.ifs[q.iface] ? R.ifs[q.iface].nameif || q.iface : "?"; };

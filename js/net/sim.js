@@ -16,6 +16,7 @@ import { isTun, ikeMatch, keyFor, profileTs, tsMatch } from "./vpn.js";   /* the
 import { pwOk as pwOkFw } from "./swcli.js";   /* a firewall user's password, for the secure client's login (Level 5, work order 8) */
 import { applyNetplan, reboot as rebootServer, dhcpdHears, dhcpdPick, dhcpdLease, dhcpdRefused, dhcpdRelease, clock as lxClock } from "./linux.js";
 import * as SVC from "./svc.js";
+import * as CLOUD from "./cloud.js";   /* the cloud (Level 5, work order 9): its VPC judges what reaches its servers */
 
 /* each radio has its own hardware address: the 5 GHz one is the next number up */
 function bump(m) { const p = m.split("-"); p[5] = ((parseInt(p[5], 16) + 1) & 255).toString(16).padStart(2, "0"); return p.join("-"); }
@@ -571,6 +572,7 @@ export class Sim {
   hasLink(id) {
     const x = this.d[id]; if (!x || !this.on(id)) return false;
     if (x.remote) return true;   /* on the customer's Wi-Fi */
+    if (x.cloud) return true;   /* the provider's region, out on the internet (Level 5, work order 9) */
     const f = x.ifaces && x.ifaces[0]; if (!f) return false;
     if (f.type === "wifi") { const l = this.wifiLink(id); return !!(l && l.connected); }
     if (f.type === "bridge") return x.backhaul ? this.meshLink().ok : true;
@@ -581,6 +583,7 @@ export class Sim {
   /* the address an interface really has right now (none without a link) */
   addr(id) {
     const x = this.d[id];
+    if (x && x.cloud) return null;   /* the cloud has no address of its own: its servers are reached through it (Level 5, work order 9) */
     if (x && x.remote) return this.on(id) ? { ip: x.remote.ip, mask: x.remote.mask, gw: x.remote.gw, dns: x.remote.dns.slice(), kind: "dhcp", server: x.remote.server } : null;   /* off-site (Level 5, work order 8): the customer's Wi-Fi gave it its address */
     if (id === "router") return this.on("router") ? { ip: x.lan.ip, mask: x.lan.mask, gw: null, dns: [], kind: "static" } : null;
     if (x.kind === "rogue") return this.on(id) ? { ip: x.lan.ip, mask: x.lan.mask, gw: null, dns: [], kind: "static" } : null;
@@ -1366,7 +1369,7 @@ export class Sim {
     if (this._tunCalc) return {};
     const ids = Object.keys(this.d).filter(function (id) { const x = this.d[id]; return x.kind === "brouter" && x.sw.os !== "fw" && Object.keys(x.sw.ifs).some(isTun); }, this);
     if (!ids.length) return {};
-    const sig = JSON.stringify(ids.map(function (id) { const w = this.d[id].sw; return [id, this.on(id), w.ifs, w.routes, w.isakmp, w.transformSets, w.ipsecProfiles, w.bgp]; }, this)) + JSON.stringify(this.net.cables) + JSON.stringify([this.net.isp, this.net.isp2, this.net.isp3]);
+    const sig = JSON.stringify(ids.map(function (id) { const w = this.d[id].sw; return [id, this.on(id), w.ifs, w.routes, w.isakmp, w.transformSets, w.ipsecProfiles, w.bgp]; }, this)) + JSON.stringify(this.net.cables) + JSON.stringify([this.net.isp, this.net.isp2, this.net.isp3]) + JSON.stringify(this.net.cloud ? [this.net.cloud.vpns, this.net.cloud.cgws] : null);
     if (this._tun && this._tun.sig === sig) return this._tun.res;
     this._tunCalc = true;
     try {
@@ -1392,12 +1395,13 @@ export class Sim {
           if (s.mode === "ipsec" && !s.prot) { out.why = "noprot"; return; }   /* an IPsec tunnel with nothing to protect it never comes up */
           if (!crypt(s)) out.up = true;   /* plain GRE: up as soon as there's a way to the far end's address, whatever the far end does */
           let peer = null; ids.forEach(function (pid) { if (pid === id) return; Object.keys(side[pid]).forEach(function (pn) { const q = side[pid][pn]; if (!peer && q.ok && q.src === s.dst && q.dst === s.src) peer = { id: pid, n: pn, s: q }; }); });
+          if (!peer) { const cs = CLOUD.vpnSides(this.net.cloud).find(function (q) { return q.src === s.dst && q.dst === s.src; }); if (cs) { peer = { id: "cloud", n: cs.vpn, s: cs, sw: cs.sw }; out.cloud = cs.vpn; } }   /* the cloud's VPN gateway, for a connection that expects this router (Level 5, work order 9) */
           if (!peer) { out.why = "far"; if (crypt(s)) out.ike = "MM_NO_STATE"; return; }
-          const A = this.d[id].sw, B = this.d[peer.id].sw, q = peer.s;
+          const A = this.d[id].sw, B = peer.sw || this.d[peer.id].sw, q = peer.s;
           if (q.mode !== s.mode) { out.why = "mode"; return; }
           if (crypt(s) !== crypt(q)) { out.why = "prot"; if (crypt(s)) out.ike = "MM_NO_STATE"; return; }
           if (crypt(s)) {
-            const acl = function (rid, ss, from) { const f = rid === id ? A.ifs[ss.out] : B.ifs[ss.out]; if (!f || !f.aclIn) return true; const V = RT.aclVerdict(rid === id ? A : B, f.aclIn, { proto: "udp", src: from, dst: ss.src, port: 500, sport: 500 }); return V.permit; };
+            const acl = function (rid, ss, from) { if (rid === "cloud") return true; const f = rid === id ? A.ifs[ss.out] : B.ifs[ss.out]; if (!f || !f.aclIn) return true; const V = RT.aclVerdict(rid === id ? A : B, f.aclIn, { proto: "udp", src: from, dst: ss.src, port: 500, sport: 500 }); return V.permit; };
             if (!acl(id, s, q.src) || !acl(peer.id, q, s.src)) { out.why = "acl"; out.ike = "MM_NO_STATE"; return; }
             if (!ikeMatch(A, B)) { out.why = "ike-policy"; out.ike = "MM_NO_STATE"; return; }
             const ka = keyFor(A, s.dst), kb = keyFor(B, q.dst);
@@ -1409,7 +1413,7 @@ export class Sim {
             if (!tsMatch(ta.ts, tb.ts)) { out.why = "ts"; return; }
             out.ipsec = ta.ts;
           }
-          Object.assign(out, { up: true, edge: true, why: null, peer: peer.id, pif: peer.n });
+          Object.assign(out, peer.id === "cloud" ? { up: true, edge: false, why: null, peer: "cloud", pif: null } : { up: true, edge: true, why: null, peer: peer.id, pif: peer.n });   /* the cloud's end is no node of ours: traffic out of that tunnel is the cloud's to judge (cloudIn) */
         }, this);
       }, this);
       this._tun = { sig: sig, res: res }; return res;
@@ -1434,7 +1438,15 @@ export class Sim {
     if (!isPublic(dst)) return { fail: "timeout", hops: [R0.gw], why: "private", addr: this.addr(id) };   /* the customer's line has no way to a private address */
     const blk = this.net.plan && this.net.plan.bgp && this.net.plan.bgp.block;
     if (blk && sameSubnet(dst, blk.net, blk.mask)) { const r = this.fromInternet(dst, P.port || 443); return Object.assign({ addr: this.addr(id), hops: [R0.gw, dst] }, r && r.ok ? { internet: true, routed: true } : { fail: "timeout", why: r ? r.why : "rafiki" }); }
+    if (CLOUD.ownsPublic(this.net.cloud, dst)) { const c = CLOUD.cloudIn(this.net.cloud, Object.assign({}, P, { src: R0.pub, dst: dst }), "igw"); return c.ok ? { internet: true, routed: true, owner: ["cloud"], cloudDev: c.dev, cloudInst: c.inst, addr: this.addr(id), hops: [R0.gw, "100.64.0.1", dst] } : { fail: "timeout", why: "cloud", cloudWhy: c.why, addr: this.addr(id), hops: [R0.gw, "100.64.0.1"] }; }   /* a cloud server's public address (Level 5, work order 9) */
     return { internet: true, addr: this.addr(id), hops: [R0.gw, "100.64.0.1", dst] };
+  }
+  /* a cloud VPN connection's tunnel, as the provider sees it (Level 5, work order 9): up, or why not; a router tunnel aimed at the provider's
+     endpoint that no connection pairs with means the provider hears nothing it expects */
+  cloudTun(vpn) {
+    const T = this.tunnels(), C = this.net.cloud; let best = null;
+    for (const id in T) for (const n in T[id]) { const t = T[id][n]; if (t.cloud === vpn) return { up: !!t.up, why: t.why, dev: id, iface: n }; if (C && t.dst === C.endpoint && !best) best = { up: false, why: "far", dev: id, iface: n }; }
+    return best || { up: false, why: "far" };
   }
   /* the clients connected to a firewall, each with its address and the interface it came in on (its host route: V in show route) */
   vpnClients(fw) {
@@ -1605,6 +1617,16 @@ export class Sim {
     if (!rt) return Object.assign({ fail: "net-unreachable", hops: [gwIp], why: "no-route" }, base);
     const outIf = rt.iface, W = this.rtWans(rid, R), w = W.find(function (q) { return q.iface === outIf; }) || W[0] || null;   /* the provider this route leaves by (Level 5: there can be two) */
     if (!pass(outIf, "out", req)) return Object.assign({ fail: "blocked", hops: [gwIp], acl: { iface: outIf, dir: "out" } }, base);
+    const TT = isTun(outIf) && R.tun ? R.tun[outIf] : null;
+    if (TT && TT.cloud && this.net.cloud) {   /* out of the tunnel to the cloud's VPN gateway (Level 5, work order 9): the cloud judges it from here */
+      const CL = this.net.cloud;
+      if (!TT.up) return Object.assign({ fail: "no-reply", hops: [gwIp], why: "tunnel" }, base);
+      if (dst === CL.inside.provider) return pass(inIf, "out", rep) && wayBack() ? Object.assign({ local: false, routed: true, owner: ["cloud"], outIf: outIf, next: dst, hops: [gwIp, dst], tun: [rid, outIf, "cloud"] }, base) : Object.assign({ fail: "no-reply", hops: [gwIp] }, base);
+      const c = CLOUD.cloudIn(CL, Object.assign({}, P, { src: a.ip, dst: dst }), "vpn", TT.cloud);
+      if (!c.ok) return Object.assign({ fail: "no-reply", hops: [gwIp, CL.inside.provider], why: "cloud", cloudWhy: c.why, cloudInst: c.inst }, base);
+      if (!pass(inIf, "out", rep) || !wayBack()) return Object.assign({ fail: "no-reply", hops: [gwIp, CL.inside.provider], why: "no way back" }, base);
+      return Object.assign({ local: false, routed: true, owner: ["cloud"], cloudDev: c.dev, cloudInst: c.inst, outIf: outIf, next: dst, hops: [gwIp, CL.inside.provider, dst], tun: [rid, outIf, "cloud"] }, base);
+    }
     if (rt.vpn) {   /* to a remote-access client (Level 5, work order 8): out to it through its tunnel, by its host route */
       if (!fwRep(outIf)) return Object.assign({ fail: "no-reply", hops: [gwIp], why: "reply blocked" }, base);
       return Object.assign({ local: false, routed: true, owner: [rt.vpn], outIf: outIf, next: dst, hops: [gwIp, dst] }, base);
@@ -1621,6 +1643,11 @@ export class Sim {
       if (isPrivate(a.ip) && rule && rule.pool && glob !== w.addr && !this.announcedTo(rid, w.isp || "isp", glob)) return Object.assign({ fail: "no-reply", hops: [gwIp, w.gw], why: "not announced" }, base);   /* the provider has no route back to an address it was never told about */
       if (!pass(outIf, "in", Object.assign({}, rep, { dst: glob })) || !pass(inIf, "out", rep)) return Object.assign({ fail: "no-reply", hops: [gwIp] }, base);
       if (!wayBack()) return Object.assign({ fail: "no-reply", hops: [gwIp, w.gw], why: "no way back" }, base);   /* translated back, then nowhere to send it */
+      if (CLOUD.ownsPublic(this.net.cloud, dst)) {   /* a cloud server's public address (Level 5, work order 9): through the provider's internet gateway, judged by the VPC */
+        const c = CLOUD.cloudIn(this.net.cloud, Object.assign({}, P, { src: isPrivate(a.ip) ? glob : a.ip, dst: dst }), "igw");
+        if (!c.ok) return Object.assign({ fail: "no-reply", hops: [gwIp, w.gw, prov.core || this.net.isp.core], why: "cloud", cloudWhy: c.why, cloudInst: c.inst, nat: { inside: a.ip, global: glob }, isp: w.isp || "isp" }, base);
+        return Object.assign({ internet: true, routed: true, owner: ["cloud"], cloudDev: c.dev, cloudInst: c.inst, nat: { inside: a.ip, global: glob }, isp: w.isp || "isp", hops: [gwIp, w.gw, prov.core || this.net.isp.core, dst] }, base);
+      }
       return Object.assign({ internet: true, nat: { inside: a.ip, global: glob }, isp: w.isp || "isp", hops: dst === w.gw ? [gwIp, w.gw] : [gwIp, w.gw, prov.core || this.net.isp.core, dst] }, base);
     }
     /* out onto another of the business's own networks */
@@ -1655,12 +1682,20 @@ export class Sim {
     if (rt.vpn) return { local: false, routed: true, owner: [rt.vpn], hops: [dst] };   /* a remote-access client, by its host route (Level 5, work order 8) */
     const outIf = rt.iface, oa = RT.addrOf(R, outIf, live), src = oa ? oa.ip : null, W = this.rtWans(rid, R), w = W.find(function (q) { return q.iface === outIf; }) || W[0] || null;
     const rep = Object.assign({}, proto || { proto: "icmp" }, { src: dst, dst: src });
+    const TT = isTun(outIf) && R.tun ? R.tun[outIf] : null;
+    if (TT && TT.cloud && this.net.cloud) {   /* out of the tunnel to the cloud (Level 5, work order 9): the provider's inside address answers; a server only if the VPC has a way back to this source */
+      if (!TT.up) return { fail: "no-reply", src: src, why: "tunnel" };
+      if (dst === this.net.cloud.inside.provider) return { local: false, routed: true, owner: ["cloud"], hops: [dst], src: src, outIf: outIf };
+      const c = CLOUD.cloudIn(this.net.cloud, Object.assign({}, proto || { proto: "icmp" }, { src: (proto && proto.src) || src, dst: dst }), "vpn", TT.cloud);
+      return c.ok ? { local: false, routed: true, owner: ["cloud"], cloudDev: c.dev, cloudInst: c.inst, hops: [this.net.cloud.inside.provider, dst], src: src, outIf: outIf } : { fail: "no-reply", src: src, why: "cloud", cloudWhy: c.why };
+    }
     const inOk = R.os === "fw" ? function () { return true; } : function (n, pk) { const f = n.indexOf(".") > 0 ? R.subs[n] : R.ifs[n]; if (!f || !f.aclIn) return true; const v = RT.aclVerdict(R, f.aclIn, pk); if (!v.missing) acls.push([f.aclIn, v.line]); return v.permit; };   /* a firewall's own traffic, and the answers to it, aren't judged by its lists */
     if (w && outIf === w.iface) {
       if (!w.ok) return { fail: "net-unreachable", src: src };
       if (!this.wanHopOk(w, rt) && dst !== w.gw) return { fail: "no-reply", src: src, why: rt.nh ? "next-hop" : "no-arp" };   /* the provider's gateway itself answers on the connected network, whatever the routes say */
       if (!isPublic(dst)) return { fail: "beyond", src: src, hops: [w.gw] };
       const prov = this.net[w.isp || "isp"] || this.net.isp;
+      if (CLOUD.ownsPublic(this.net.cloud, dst)) { const c = CLOUD.cloudIn(this.net.cloud, Object.assign({}, proto || { proto: "icmp" }, { src: src, dst: dst }), "igw"); if (!c.ok) return { fail: "no-reply", src: src, why: "cloud", cloudWhy: c.why }; if (!inOk(outIf, rep)) return { fail: "no-reply", src: src, acls: acls }; return { internet: true, routed: true, owner: ["cloud"], cloudDev: c.dev, cloudInst: c.inst, src: src, outIf: outIf, isp: w.isp || "isp", hops: [w.gw, prov.core || this.net.isp.core, dst], acls: acls }; }   /* a cloud server's public address (Level 5, work order 9) */
       return inOk(outIf, rep) ? { internet: true, src: src, outIf: outIf, isp: w.isp || "isp", hops: dst === w.gw ? [w.gw] : [w.gw, prov.core || this.net.isp.core, dst], acls: acls } : { fail: "no-reply", src: src, acls: acls };
     }
     const odom = this.domain(this.rtNode(rid, outIf)), next = rt.nh || dst;

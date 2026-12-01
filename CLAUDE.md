@@ -4585,6 +4585,44 @@ IAM, MFA ... authorization, least privilege"; "Security features and defense: ..
   plants. Four EN-J6 plants re-aimed where EN-J8 moved their lines (the build page's and the diagram's device lists, the published-website
   cause, the firewall's verdict). Queued in the scratchpad's `q8.sh` after EN-J7's; results go here as they come in.
 
+### EN-J9, the ticket system moves to a cloud VPC, reached by VPN: the design (1 December 2026, on `save/level5-en9`)
+
+Objectives read 1 December 2026 (Network+ V9 unchanged): "Cloud concepts: NFV, VPC, network security groups, cloud gateways, deployment
+models (public, private, hybrid), service models (SaaS, IaaS, PaaS)"; "Access and management: VPNs, SSH, GUI, API, and console".
+- **The story:** Rafiki's ticket system moves off the old server into a public cloud (IaaS, a hybrid deployment): a web front the customers
+  reach over HTTPS, and its database, which only the web front and the network team may reach. Rafiki has an account with a cloud provider
+  (our own unbranded names, three by campus); the agency left two images (the web front, the database). The cloud is driven from its
+  command-line tool on the file server (`cloudctl`, already signed in for the network team: the API over HTTPS, so it needs the file server's
+  way out to the internet). The database is reached from the campus over a site-to-site VPN from the edge router to the cloud's VPN gateway.
+- **The records:** the VPC's block (172.20.0.0/16 or another 172.x /16 by campus: overlaps nothing of Rafiki's), a public subnet and a
+  private one (/24s), the names (VPC, subnets, internet gateway, VPN gateway, customer gateway, VPN connection, route tables, security
+  groups, instances, images), the database's port (5432), the campus's /16 for the VPN's route.
+- **The work, in the cloud (`cloudctl` on the file server, over SSH from the service desk):** the VPC; the two subnets; an internet gateway
+  attached; a route table for the public subnet with 0.0.0.0/0 to the internet gateway, associated with it; security groups (the web front's:
+  HTTPS from anywhere, SSH from the campus only; the database's: 5432 from the web front's group only, SSH from the campus only); both
+  instances launched from the agency's images in their subnets and groups, a public address only for the web front; a VPN gateway attached,
+  a customer gateway at the edge router's provider-A address, the VPN connection with the campus's /16 as its static route; the private
+  subnet's route table sending the campus to the VPN gateway. `cloudctl vpn config` prints the provider's settings for a router of this
+  kind: IKE (AES 256, SHA-384, pre-shared key, group 20, 8 hours), IPsec (esp-gcm 256, tunnel mode), the provider's tunnel endpoint, the
+  key, the inside addresses (169.254.21.0/30: the provider .1, Rafiki .2).
+- **The work, on the edge router (by SSH, as EN-J7):** a second ISAKMP policy (20) matching the provider's (policy 10 stays for the branch),
+  the key for the provider's endpoint, a transform set and an IPsec profile of their own, `interface Tunnel1` (the inside address, source
+  Gi0/0, the provider's endpoint, `tunnel mode ipsec ipv4`, the profile), `ip route <VPC block> Tunnel1` (or via 169.254.21.1); saved.
+  Nothing on the firewall: the campus's traffic leaves by the default route to the edge, the replies are tracked.
+- **Lines (planned):** vpc; subnets; inet (internet gateway, route, association); sgs; instances; cloud VPN (gateway, customer gateway,
+  connection, private route table); tunnel (Tunnel1 up: source, destination, mode, the provider's IKE policy, the key, the transform set);
+  route (the edge sends the VPC through the tunnel, untranslated); reach (from the service desk: the web front's HTTPS at its public address,
+  the database's SSH at its private address through the tunnel: "Permission denied (publickey)", as a cloud server answers); closed (from the
+  field laptop on the internet: the web front's SSH and anything of the database's time out); works (the branch's tunnel still up too); saved.
+- **Engine to build:** `js/net/cloud.js` (pure: the account's state, `cloudctl`'s commands, output and errors, route table lookup, security
+  group verdicts, the provider's VPN settings); `cloudKit` in `campus.js`; one `cloud` device (off-site, like the field laptop: on the
+  logical diagram, not the floor plan; its tab lists the account's resources); in `sim.js` the provider's end of the tunnel as a pseudo peer
+  in `tunnels0` (its IKE policy, key and transform set from the account), the edge's traffic out of a tunnel to the cloud handed to the
+  cloud (`cloudIn`: the VPN connection, the instance's route table back, its security groups), traffic to an instance's public address
+  through the internet gateway; `cloudctl` in `linux.js` (the file server only); `ssh` to an instance answers "Permission denied
+  (publickey)"; curl to the web front answers as nginx does.
+- Built so far: nothing yet beyond this design.
+
 ## Objectives
 
 Read from the owner's "All updated Objectives" Google Doc

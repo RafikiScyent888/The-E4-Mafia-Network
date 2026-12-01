@@ -376,6 +376,9 @@ export function drawPlan(svg, sim, o) {
        of its own and in from the right, clear of the branch switch's name and the shop's room name (EN-J4's drive, 1 December 2026: drawn as an
        ordinary bowed run it passed under "SHOP BACK ROOM") */
     if (!paths && shopOn(sim) && [c.a.dev, c.b.dev].sort().join() === "brt,srt" && P.brt && P.srt) { runs.push({ c: c, d: ["M" + (P.brt.px + 24) + " " + (P.brt.py + 14) + " L 300 " + (P.brt.py + 14) + " L 300 " + P.srt.py + " L " + (P.srt.px + 24) + " " + P.srt.py], mid: [300, Math.round((P.brt.py + P.srt.py) / 2)] }); continue; }
+    /* the branch router to the branch's own fibre ONT on the office's front wall (Level 5, work order 7): out of the router's upper right, above
+       the leased line and the shop's run, into the office and along under its name to the terminal */
+    if (!paths && [c.a.dev, c.b.dev].sort().join() === "bont,brt" && P.brt && P.bont) { runs.push({ c: c, d: ["M" + (P.brt.px + 24) + " " + (P.brt.py - 12) + " L 410 " + (P.brt.py - 12) + " L 410 " + P.bont.py + " L " + (P.bont.px - 24) + " " + P.bont.py], mid: [640, P.bont.py] }); continue; }
     /* the edge router to the firewall (Level 5, work order 6): bowed downward, under core switch 1's tile and clear of the leased line's label
        above (bowed up, it ran through "TO THE ... BRANCH") */
     const pair = [c.a.dev, c.b.dev].sort().join();

@@ -3123,7 +3123,7 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         check((await p.$$eval("#net [data-d]", (ns) => ns.map((n) => n.dataset.d))).filter((d) => ["srt", "ssw", "spc1"].indexOf(d) >= 0).length === 3, tag + "the logical diagram: the shop router, its switch and the counter PC on it");
         await p.click("#vPhy"); await p.waitForTimeout(40);
         const pt = await p.$eval("#plan", (n) => n.textContent);
-        check(/SHOP BACK ROOM/.test(pt) && /SHOP FLOOR/.test(pt) && (pt.match(/TO HQ, /g) || []).length === 1 && (pt.match(/LEASED LINE TO THE /g) || []).length === 1, tag + "the floor plan: the shop's back room and floor, and one leased line tag at each end (the run to the shop is no leased line)");
+        check(/SHOP BACK ROOM/.test(pt) && /SHOP FLOOR/.test(pt) && (pt.match(/TO HQ, /g) || []).length === 1 && (pt.match(/LEASED LINE/g) || []).length === 1 && (pt.match(/TO THE [A-Z]+ BRANCH/g) || []).length === 1, tag + "the floor plan: the shop's back room and floor, and one leased line tag at each end (the run to the shop is no leased line)");
       }
       if (job === "EN-J2") {   /* the 1F access switch from the service desk: the mirror and its port, the monitoring user; the server: the old community gone, the port up, a capture refused in a home folder */
         const L = (l) => step(p, { t: "cmd", dev: "sd1", line: l });

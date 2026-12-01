@@ -545,6 +545,10 @@ test("EN-J5: the tempting wrong ways each fail their own line for their own caus
     ["never saved", conSwap(0, "copy running-config startup-config", null), "saved", "unsaved"]
   ];
   for (const [name, f, id, cause] of cases) { const J = w(f); assert.equal(line(J, id).cause, cause, name + ": " + line(J, id).ev); }
+  /* Rafiki's AS mistyped: each provider refuses the router's OPEN, so neither session comes up (the line's cause reads the
+     configuration; this holds the sessions themselves to it) */
+  { const J = w(conSwap(0, "router bgp " + G.as, "router bgp 65001")), S = J.sim.bgpOf("edge").sessions;
+    assert.ok(S.length === 2 && S.every((q) => q.state === "Idle"), "both sessions refused with the wrong own AS: " + S.map((q) => q.ip + " " + q.state).join(", ")); }
   /* the backup that isn't ready: B's interface not translating, or still translating to A's address: with A down, nobody gets out */
   { const J = w(conSwap(0, "ip nat outside", null, "interface " + G.B.port)); assert.equal(line(J, "fail").cause, "nat"); }
   { const J = w((a) => conSwap(0, pl, null)(conSwap(0, pool, null)(a))); assert.equal(line(J, "fail").cause, "nat", "translating to A's address: nothing translates what leaves by B"); }

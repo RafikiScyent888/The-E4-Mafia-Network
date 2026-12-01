@@ -59,11 +59,12 @@ function sample(p, jack, role) {
 const LIT = {
   amber: ([r, g, b]) => r >= 200 && r - b >= 100 && g - b >= 60 && r >= g,
   green: ([r, g, b]) => g >= 200 && g - r >= 25 && g - b >= 35,
-  blue: ([r, g, b]) => b >= 200 && b - r >= 50 && b - g >= 20
+  blue: ([r, g, b]) => b >= 200 && b - r >= 50 && b - g >= 20,
+  red: ([r, g, b]) => r >= 200 && r - g >= 80 && r - b >= 80   /* the fibre ONT's ALARM (Level 5, work order 5) */
 };
 function classify(s) {
   if (!s || s.missing) return "missing";
-  for (const k of ["amber", "green", "blue"]) if (s.px.some(LIT[k])) return k;
+  for (const k of ["amber", "red", "green", "blue"]) if (s.px.some(LIT[k])) return k;
   const sat = Math.max(...s.px.map((c) => Math.max(...c) - Math.min(...c)));
   return sat < 45 ? "off" : "other(" + JSON.stringify(s.px[4]) + ")";
 }
@@ -579,7 +580,34 @@ CB.push(async () => {
   const k = await plugAt(p, "LAN"); check(!k.missing && k.plug === false, "SB-J5 ceiling camera: nothing in the coupler before it's cabled " + JSON.stringify(k));
   await ctx.close();
 });
-const RUN = process.env.ONLY === "office" ? CO : process.env.ONLY === "business" ? CB : C.concat(CO, CB);
+/* Level 5, EN-J5: provider B's fibre ONT (the photographed home ONT's housing, printed BUSINESS TERMINAL) as the simulation says: POWER, PON
+   and ETHERNET green, ALARM dark, the router's cable in ETHERNET; provider B's line down: ALARM red; unplugged on the page: ETHERNET dark, the
+   plug out. ONLY=enterprise runs just this */
+const CE = [];
+CE.push(async () => {
+  const { p, ctx } = await office("EN-J5", 5501);
+  await physical(p, "ont2", "Lights");
+  await led(p, "EN-J5 fibre ONT POWER", null, "POWER", "green");
+  await led(p, "EN-J5 fibre ONT PON", null, "PON", "green");
+  await led(p, "EN-J5 fibre ONT ALARM (the provider's light there)", null, "ALARM", "off");
+  await led(p, "EN-J5 fibre ONT ETHERNET", null, "ETHERNET", "green");
+  check(/FIBER ONT, BUSINESS TERMINAL/.test(await p.$eval(".m3d-says", (x) => x.textContent)), "EN-J5 fibre ONT: the words give what's printed on its front");
+  const pr = await p.evaluate(async () => { const m = await import("./js/desk/model3d.js"), o = m.debug().model.getObjectByName("print:sub"); return o ? o.userData.text : null; });
+  check(pr === "BUSINESS TERMINAL", "EN-J5 fibre ONT: the model's front is printed BUSINESS TERMINAL, drew " + JSON.stringify(pr));
+  const k = await plugAt(p, "ETHERNET"); check(!k.missing && k.plug && k.off < 1, "EN-J5 fibre ONT: the router's cable is in ETHERNET " + JSON.stringify(k));
+  let n = await fine(p);
+  await p.evaluate(() => { window.__e4b.T.sim.net.isp2.outage = true; });
+  await p.click('.win-tabs button:text-is("Physical")'); await settled(p, n);
+  n = await fine(p); await p.click('.m3d-bar button:text-is("Lights")'); await settled(p, n);
+  await led(p, "EN-J5 fibre ONT ALARM (provider B's line down)", null, "ALARM", "red");
+  await p.evaluate(() => { window.__e4b.T.sim.net.isp2.outage = false; });
+  n = await fine(p); await p.click('.cabs li button:text-is("Unplug it")'); await settled(p, n);
+  n = await fine(p); await p.click('.m3d-bar button:text-is("Lights")'); await settled(p, n);
+  await led(p, "EN-J5 fibre ONT ETHERNET (unplugged)", null, "ETHERNET", "off");
+  const k2 = await plugAt(p, "ETHERNET"); check(!k2.missing && k2.plug && k2.off > 10, "EN-J5 fibre ONT: unplugged, the plug hangs out of ETHERNET " + JSON.stringify(k2));
+  await ctx.close();
+});
+const RUN = process.env.ONLY === "office" ? CO : process.env.ONLY === "business" ? CB : process.env.ONLY === "enterprise" ? CE : C.concat(CO, CB, CE);
 for (const c of RUN) { try { await c(); } catch (e) { bad.push("crashed: " + e.message.split("\n")[0]); } }
 
 /* without WebGL: the still and the words, no errors */

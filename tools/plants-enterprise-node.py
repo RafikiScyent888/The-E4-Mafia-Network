@@ -169,8 +169,8 @@ PLANTS = [
  ("EN-J4: EIGRP's metric without the delay", EG, 'return 256 * (Math.floor(10000000 / Math.max(1, bw)) + delay);', 'return 256 * Math.floor(10000000 / Math.max(1, bw));'),
 
  # EN-J5's lines: every cause a wrong way stops at, and the engine under them (BGP, NAT onto a pool, Null0, two providers)
- ("EN-J5: ont: never cabled passes", E, 'C("cable", !c, "Provider B\'s fibre terminal isn\'t cabled', 'C("cable", false, "Provider B\'s fibre terminal isn\'t cabled'),
- ("EN-J5: ont: the wrong port passes", E, 'C("port", !!c && !right, "Provider B\'s terminal', 'C("port", false, "Provider B\'s terminal'),
+ ("EN-J5: ont: never cabled passes", E, 'C("cable", !c, "Provider B\'s fibre ONT isn\'t cabled', 'C("cable", false, "Provider B\'s fibre ONT isn\'t cabled'),
+ ("EN-J5: ont: the wrong port passes", E, 'C("port", !!c && !right, "Provider B\'s fibre ONT', 'C("port", false, "Provider B\'s fibre ONT'),
  ("EN-J5: links: Gi0/0 on DHCP passes", E, 'C("dhcp", !!a.dhcp,', 'C("dhcp", false,'),
  ("EN-J5: links: B's address wrong passes", E, 'C("baddr", b.ip !== G.B.ours || b.mask !== G.B.mask,', 'C("baddr", false,'),
  ("EN-J5: links: Gi0/4 not NAT outside passes", E, 'C("bnat", b.ip === G.B.ours && b.nat !== "outside",', 'C("bnat", false,'),
@@ -200,6 +200,7 @@ PLANTS = [
  ("EN-J5: a pool translation only on the first provider", SIM, 'const rule = R.nat.find(function (x) { return (x.iface === outIf || (x.pool && (R.natPools || {})[x.pool]))', 'const rule = R.nat.find(function (x) { return (x.iface === outIf || (x.pool && (R.natPools || {})[x.pool] && outIf === "GigabitEthernet0/0"))'),
  ("EN-J5: provider B's interface never found", SIM, 'const b = this.net.isp2, n = b && RT.RT_PORTS.find(', 'const b = null, n = b && RT.RT_PORTS.find('),
  ("EN-J5: OSPF never originates a BGP default", SIM, 'return t.code === "S*" || t.code === "B*"; });', 'return t.code === "S*"; });'),
+ ("EN-J5: a campus desk's translation never counted at the edge", CMD, 'const x = rt && (br(rt.via) || br(rt.edgeVia)); if (!x) return;', 'const x = rt && br(rt.via); if (!x) return;'),
 
 ]
 only = sys.argv[1:]

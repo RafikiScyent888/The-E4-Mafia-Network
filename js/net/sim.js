@@ -1220,7 +1220,7 @@ export class Sim {
         const n = owners[0];
         if (this.d[n].kind === "brouter") {   /* on into a business router (the campus's edge): it carries on from its interface on this network */
           const br = this.routeBR(id, { ip: a.ip, mask: a.mask, gw: rt.nh, kind: a.kind }, dst, n, odom, proto, oneWay, (depth || 0) + 1);
-          return Object.assign({}, br, { via: gwId, addr: a, hops: hops.concat(br.hops || []), routers: routers + (br.routers || 1) });
+          return Object.assign({}, br, { via: gwId, addr: a, hops: hops.concat(br.hops || []), routers: routers + (br.routers || 1), edgeVia: br.edgeVia || n, natVia: br.nat ? (br.natVia || n) : undefined });   /* the access lists matched and the translation made are the business router's, not the switch's (Level 5, work order 5: a campus desk's translation at the edge) */
         }
         if (!this.routes3(n)) return Object.assign({ fail: "beyond", hops: hops.concat([rt.nh]), routers: routers }, base);   /* a next hop that doesn't route it on */
         hops.push(rt.nh); cur = n; continue;

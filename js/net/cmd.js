@@ -507,7 +507,8 @@ function ping(sim, id, args) {
 /* traffic really sent through the business router: each access list line it matched counts (show access-lists), and a
    translation is made for each conversation to the provider (show ip nat translations) */
 function routerCount(sim, rt, n, ip) {
-  const x = rt && rt.via && sim.d[rt.via]; if (!x || x.kind !== "brouter") return;
+  const br = function (k) { return k && sim.d[k] && sim.d[k].kind === "brouter" ? sim.d[k] : null; };
+  const x = rt && (br(rt.via) || br(rt.edgeVia)); if (!x) return;   /* the first business router on the way: the PC's gateway, or past a campus's layer 3 switches the edge */
   (rt.acls || []).forEach(function (h) { if (h[1] < 0) return; x.hits = x.hits || {}; const L = x.hits[h[0]] = x.hits[h[0]] || {}; L[h[1]] = (L[h[1]] || 0) + n; });
   const nx = rt.natVia && sim.d[rt.natVia] && sim.d[rt.natVia].kind === "brouter" ? sim.d[rt.natVia] : x;   /* translated further on (a branch PC's traffic, at the edge router): the translation is that router's */
   if (rt.nat) { const x = nx; x.xlate = x.xlate || []; const k = 1 + (x.xlate.length % 32); x.xlate.push({ proto: "icmp", ig: rt.nat.global + ":" + k, il: rt.nat.inside + ":" + k, ol: ip + ":" + k, og: ip + ":" + k }); if (x.xlate.length > 24) x.xlate.shift(); }

@@ -99,7 +99,8 @@ export function fiberOnt(o = {}) {
   const F = 0.8;
   front.add(at(ink("FIBER ONT", 66, 12, { weight: "800", align: "left" }), -16, H - 22, F));
   front.add(at(box(58, 0.8, 0.1, mat(0xdfe2e6)), -21, H - 30, F));
-  front.add(at(ink("HOME TERMINAL", 66, 5.6, { weight: "600", align: "left", color: "#d5d8dc" }), -16, H - 36, F));
+  const sub = ink(o.sub || "HOME TERMINAL", 66, 5.6, { weight: "600", align: "left", color: "#d5d8dc" }); sub.name = "print:sub"; sub.userData.text = o.sub || "HOME TERMINAL";
+  front.add(at(sub, -16, H - 36, F));   /* provider B's terminal at Rafiki's (Level 5, work order 5): the same housing, BUSINESS TERMINAL (the owner, 1 December 2026: "Reuse the home ONT") */
   ledColumn(front, [["POWER", COL.ledGreen, true], ["PON", COL.ledGreen, true], ["ALARM", COL.ledRed, false], ["LINK/ACT", COL.ledGreen, true], ["ETHERNET", COL.ledGreen, true]], 40, H - 56, 13.5, 18, 32, 1.9);
   front.children.slice(-10).forEach(function (c) { c.position.z += F; });
   [["FIBER PORT", -36], ["ETHERNET", 0], ["12V DC", 34]].forEach(function (l) { front.add(at(ink(l[0], 30, 3.6), l[1], 9, F)); });

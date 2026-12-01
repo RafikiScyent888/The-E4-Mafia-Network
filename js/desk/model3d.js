@@ -58,6 +58,8 @@ const SETUP = {
   wallplate: { build: function () { return END.wallPlate({ plugged: false }); }, view: [0.2, 0.1, 1], light: [0.4, 1.2, 1.0], frame: [-60, -80, -4, 60, 80, 10],
     views: [["Jacks close-up", { view: [0.05, 0.05, 1], frame: [-30, -40, 0, 30, 45, 10] }]] },
   /* the ceiling access point under its tile, seen from below as photographed; its port bay on top. No bench: it hangs from the ceiling */
+  ont: { build: function (o) { return GEAR.fiberOnt({ sub: o.sub }); }, stage: "none", view: [0.45, 0.05, 1], light: [-0.4, 1.0, 1.1], frame: [-75, -40, 0, 75, 205, 40],
+    views: [["Lights", { view: [0.05, 0.05, 1], frame: [-60, 72, 10, 60, 205, 30], light: [-0.3, 1.0, 1.1] }], ["Ports underneath", { view: [0.2, -0.85, 0.6], frame: [-60, -20, -20, 60, 50, 30], light: [0.2, -1.0, 0.9] }]] },   /* provider B's fibre terminal (Level 5, work order 5): the photographed home ONT's housing */
   ceilingAP: { build: function (o) { return BIZ.ceilingAP({ cable: o.cable }); }, stage: "none", view: [0.3, -0.42, 1], light: [0.4, -1.2, 0.8], frame: [-180, -60, -180, 180, 30, 180],
     views: [["Light ring", { view: [0.08, -1, 0.25], frame: [-70, -40, -70, 70, -30, 70], light: [0.3, -1.3, 0.5] }], ["Port bay (top)", { view: [0.2, 1, 0.3], frame: [-60, -10, -60, 60, 20, 60], light: [0.3, 1.3, 0.6] }]] },
   /* the dome cameras (SB-J5), as photographed: the ceiling dome under its tile, seen from below (above the tile, its pigtail and the

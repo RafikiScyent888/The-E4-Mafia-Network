@@ -738,12 +738,12 @@ const gIf = function (sim, port) { return sim.d.edge.sw.ifs[GI(port)]; };
 const sess = function (sim) { const r = sim.bgpOf("edge"); return r ? r.sessions : []; };
 const copy5 = function (sim) { return new Sim(JSON.parse(JSON.stringify(sim.net))); };
 const NET_PCS = ["sd1", "bpc1", "spc1"], pcName = function (sim, id) { return sim.d[id].label.replace(/^[A-Z](?=[a-z])/, function (m) { return m.toLowerCase(); }); };
-/* provider B's fibre terminal cabled to the edge router's Gi0/4, with a link */
+/* provider B's fibre ONT cabled to the edge router's Gi0/4, with a link */
 function ont5Causes(sim, v) {
   const G = BG(v), c = sim.net.cables.find(function (k) { return [k.a.dev, k.b.dev].indexOf("ont2") >= 0; }) || null, at = c ? (c.a.dev === "ont2" ? c.b : c.a) : null;
   const right = !!at && at.dev === "edge" && at.port === G.B.port, f = gIf(sim, G.B.port);
-  return [C("cable", !c, "Provider B's fibre terminal isn't cabled to anything", "It's cabled to the edge router.", "The Cable runs table: nothing from provider B's fibre terminal."),
-    C("port", !!c && !right, "Provider B's terminal isn't cabled to the edge router's " + G.B.port + ", as the provider's letter has it", "It's on the edge router's " + G.B.port + ".", "The Cable runs table: the terminal's run ends at " + (at ? at.dev + " " + at.port : "") + "."),
+  return [C("cable", !c, "Provider B's fibre ONT isn't cabled to anything", "It's cabled to the edge router.", "The Cable runs table: nothing from provider B's fibre ONT."),
+    C("port", !!c && !right, "Provider B's fibre ONT isn't cabled to the edge router's " + G.B.port + ", as the provider's letter has it", "It's on the edge router's " + G.B.port + ".", "The Cable runs table: the terminal's run ends at " + (at ? at.dev + " " + at.port : "") + "."),
     C("shut", right && !!f.shutdown, "The edge router's " + GI(G.B.port) + " is shut", "It's open.", "show ip interface brief on the edge router: " + GI(G.B.port) + " administratively down."),
     C("down", right && !f.shutdown && !rUp(sim, "edge", G.B.port), "The edge router's " + GI(G.B.port) + " has no link", "It has a link.", "show ip interface brief on the edge router: " + GI(G.B.port) + " down.")];
 }
@@ -827,15 +827,15 @@ const EJ5 = {
   limits: function (v) {
     const p = v.plan, G = BG(v), K = G.block;
     return [G.A.name + " (provider A), its business line's letter: your end of the link " + G.A.ours + ", ours " + G.A.peer + ", mask " + G.A.mask + ", on the line the modem already brings in (the edge router's " + G.A.port + "); BGP: our AS " + G.A.as + ", yours " + G.as + ". Your block: " + K.net + "/29, ours to give you, announced by you to both providers.",
-      G.B.name + " (provider B), its letter: the fibre terminal is on the data room's wall; cable it to the edge router's " + G.B.port + ". Your end of the link " + G.B.ours + ", ours " + G.B.peer + ", mask " + G.B.mask + "; BGP: our AS " + G.B.as + ", yours " + G.as + ". We'll carry your " + K.net + "/29 once you announce it to us. Described " + G.bDesc + " on your side.",
+      G.B.name + " (provider B), its letter: the fibre ONT (the optical network terminal) is on the data room's wall; cable it to the edge router's " + G.B.port + ". Your end of the link " + G.B.ours + ", ours " + G.B.peer + ", mask " + G.B.mask + "; BGP: our AS " + G.B.as + ", yours " + G.as + ". We'll carry your " + K.net + "/29 once you announce it to us. Described " + G.bDesc + " on your side.",
       "Rafiki's own AS is " + G.as + " (private: each provider strips it). Each provider sends a default route; Rafiki announces only its block.",
       "Every desk's traffic translated to the block (its usable addresses, " + K.first + " to " + K.last + ", the pool named " + G.pool + "), so whichever provider it leaves by can carry the replies home. Provider A while it's up: B is metered. The network team's standard for preferring a provider is the weight " + G.weight + " on that neighbour.",
       "The edge router is locked as every router here (enable secret " + p.secret + ", console password " + p.console + "). Your laptop's console cable is 1.8 m.",
       "The edge router saved."];
   },
   reqs: [
-    { id: "ont", text: "Provider B's fibre terminal is cabled to the edge router's port its letter gives, with a link", causes: ont5Causes,
-      ok: function () { return "Provider B's terminal is on the edge router's port, with a link."; },
+    { id: "ont", text: "Provider B's fibre ONT is cabled to the edge router's port its letter gives, with a link", causes: ont5Causes,
+      ok: function () { return "Provider B's fibre ONT is on the edge router's port, with a link."; },
       rung1: function () { return "The Cable runs table; show ip interface brief on the edge router."; },
       rung2: function () { return "A provider's handoff is just an Ethernet port: cabled, opened, with a link, before anything else."; } },
     { id: "links", text: "Both provider links are on their fixed addresses as the letters give them, NAT outside, described", causes: links5Causes,
@@ -888,7 +888,7 @@ const EJ5 = {
   },
   answer(v) {
     const G = BG(v), K = G.block;
-    return ["Lay a cable from provider B's fibre terminal to the edge router's " + G.B.port + ".",
+    return ["Lay a cable from provider B's fibre ONT to the edge router's " + G.B.port + ".",
       "On the edge router's console: interface " + G.A.port + ": no ip address dhcp, ip address " + G.A.ours + " " + G.A.mask + "; interface " + G.B.port + ": description " + G.bDesc + ", ip address " + G.B.ours + " " + G.B.mask + ", ip nat outside, no shutdown.",
       "ip route " + K.net + " " + K.mask + " Null0; ip nat pool " + G.pool + " " + K.first + " " + K.last + " netmask " + K.mask + "; ip nat inside source list 1 pool " + G.pool + " overload.",
       "router bgp " + G.as + ": neighbor " + G.A.peer + " remote-as " + G.A.as + ", neighbor " + G.B.peer + " remote-as " + G.B.as + ", network " + K.net + " mask " + K.mask + ", neighbor " + G.A.peer + " weight " + G.weight + ". Save; show ip bgp summary."];

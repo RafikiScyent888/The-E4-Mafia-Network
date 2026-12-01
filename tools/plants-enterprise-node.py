@@ -194,7 +194,7 @@ PLANTS = [
  ("EN-J5: a network statement announced with no route", BG, 'const own = me.nets.filter(function (n) { return me.rib.some(function (r) { return r.net === n.net && r.mask === n.mask; }); });', 'const own = me.nets.slice();'),
  ("EN-J5: the weight ignored", BG, 'if (a.weight !== b.weight) return a.weight > b.weight;', 'if (false) return a.weight > b.weight;'),
  ("EN-J5: the tie to the highest router ID", BG, 'return n4(a.rid || "255.255.255.255") < n4(b.rid || "255.255.255.255");', 'return n4(a.rid || "255.255.255.255") > n4(b.rid || "255.255.255.255");'),
- ("EN-J5: BGP's routes at distance 200", RT, '/^B/.test(t.code) ? 20 : 0; };', '/^B/.test(t.code) ? 255 : 0; };'),
+ ("EN-J5: BGP's routes at distance 200", RT, 'iface: o.iface, ad: 20, metric: 0 }', 'iface: o.iface, ad: 200, metric: 0 }'),   # re-aimed 1 December 2026: every BGP route carries its distance from here, so AD_OF's own B branch never decides
  ("EN-J5: a route to Null0 never in the table", RT, 'if (s.iface === "Null0" || rtStatus(r, s.iface)[1] === "up") cand.push(', 'if (rtStatus(r, s.iface)[1] === "up") cand.push('),
  ("EN-J5: every provider carries the pool's replies", SIM, 'if (isPrivate(a.ip) && rule && rule.pool && glob !== w.addr && !this.announcedTo(rid, w.isp || "isp", glob))', 'if (false)'),
  ("EN-J5: a pool translation only on the first provider", SIM, 'const rule = R.nat.find(function (x) { return (x.iface === outIf || (x.pool && (R.natPools || {})[x.pool]))', 'const rule = R.nat.find(function (x) { return (x.iface === outIf || (x.pool && (R.natPools || {})[x.pool] && outIf === "GigabitEthernet0/0"))'),

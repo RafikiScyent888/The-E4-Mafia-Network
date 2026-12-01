@@ -1006,7 +1006,7 @@ function saved6Causes(sim) {
 }
 const EJ6 = {
   id: "EN-J6", level: "enterprise", title: "A firewall between the internet and the campus, and the new website on a screened subnet",
-  already: ["works"],
+  already: ["works", "saved"],
   start(seed) {
     const b = EJ5.start(seed), sim = b.sim;
     for (const a of EJ5.solve(b.v)) { if (a.t === "cmd") exec(sim, a.dev, a.line, a.win, a.text); else sim.apply(a); }

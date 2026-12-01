@@ -421,7 +421,14 @@ const FW_SHOW = [
   has(SHOW, "history"), has(SHOW, "clock")
 ];
 const FW_USER = EXEC_USER.map(function (c) { return c[0] === "show" ? ["show", c[1], FW_SHOW.filter(function (x) { return ["version", "history", "clock"].indexOf(x[0]) >= 0; })] : c[0] === "ping" ? ["ping", c[1], function (S, a) { return fwPing(S, a); }] : c; });
-const FW_PRIV = EXEC_PRIV.filter(function (c) { return ["configure", "copy", "write", "disable", "exit", "logout", "reload"].indexOf(c[0]) >= 0; }).concat([
+/* write memory as this kind of firewall prints it: a checksum of what's saved and the bytes copied, then [OK] */
+const fwWrite = function (S) {
+  CORE.save(S.sw); const t = fwRunning(S.sw).join("\n"); let h = 2166136261; const words = [];
+  for (let k = 0; k < 4; k++) { for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i) ^ k, 16777619) >>> 0; words.push(("0000000" + h.toString(16)).slice(-8)); }
+  return ["Building configuration...", "Cryptochecksum: " + words.join(" "), "", t.length + " bytes copied in 0.230 secs", "[OK]"];
+};
+const FW_PRIV = EXEC_PRIV.filter(function (c) { return ["configure", "copy", "disable", "exit", "logout", "reload"].indexOf(c[0]) >= 0; }).concat([
+  ["write", "Write running configuration to memory", [["memory", "Write to NV memory", fwWrite]], { bare: fwWrite }],
   ["show", "Show running system information", FW_SHOW],
   ["ping", "Send echo messages", function (S, a) { return fwPing(S, a); }],
   ["packet-tracer", "Trace a made-up packet through the firewall's decisions", function (S, a) { return packetTracer(S.sw, S.live, a); }, { sub: [["input", "input <interface name> tcp|udp <src> <src port> <dst> <dst port>, or icmp <src> 8 0 <dst>"]] }]

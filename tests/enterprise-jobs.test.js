@@ -584,7 +584,7 @@ const GI6 = (p) => "GigabitEthernet" + p.slice(2);
 test("EN-J6 starts with its work still to do, for the real reason; the walk-through passes every line", () => {
   for (const s of seeds.slice(0, Math.max(1, N - 1))) {
     let J = B.open(EJ6, s), c = B.check(J);
-    for (const r of c.res) { if (EJ6.already.indexOf(r.id) >= 0) assert.ok(r.ok, s + " " + r.id + " met before any work: " + r.ev); else if (r.id !== "saved") { assert.equal(r.ok, false, s + " " + r.id); assert.ok(r.ev && r.ev.length > 10); } }
+    for (const r of c.res) { if (EJ6.already.indexOf(r.id) >= 0) assert.ok(r.ok, s + " " + r.id + " met before any work: " + r.ev); else { assert.equal(r.ok, false, s + " " + r.id); assert.ok(r.ev && r.ev.length > 10); } }
     assert.equal(line(J, "cable").cause, "box"); assert.equal(line(J, "zones").cause, "name"); assert.equal(line(J, "edge").cause, "addr"); assert.equal(line(J, "ospf").cause, "proc");
     assert.equal(line(J, "bypass").cause, "g3"); assert.equal(line(J, "pub").cause, "none"); assert.equal(line(J, "outside").cause, "names"); assert.equal(line(J, "dmz").cause, "reach"); assert.equal(line(J, "mgmt").cause, "enable");
     J = B.open(EJ6, s); run(J, EJ6.solve(J.v)); c = B.check(J);

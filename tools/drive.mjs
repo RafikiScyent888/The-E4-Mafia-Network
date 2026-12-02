@@ -3134,7 +3134,7 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
       if (job === "EN-J8") {   /* the Secure client tab connected; the laptop's adapters and both ways out; the firewall's session and the client's host route; the
          laptop on the logical diagram and not on the floor plan */
         const L = (d, l) => step(p, { t: "cmd", dev: d, line: l });
-        await dev(p, "rlap"); await tab(p, "Secure client"); const vt = await p.$eval(".win", (n) => n.textContent);
+        await dev(p, "rlap"); await tab(p, "Secure client"); const vt = await p.$eval("#win", (n) => n.textContent);
         check(/Connected/.test(vt) && vt.indexOf(RAn.start) >= 0 && vt.indexOf(RAn.techs[0].user) >= 0, tag + "the field laptop's Secure client tab: Connected, as the first technician, on the pool's first address");
         await L("rlap", "ipconfig"); check(/Ethernet adapter Secure Client:/.test((await term(p)).split("ipconfig").pop()), tag + "ipconfig on the field laptop: the Secure Client adapter");
         await L("rlap", "tracert -d " + fs); check(new RegExp("^\\s+1\\s.*\\s" + esc(FW.out.ip) + "$", "m").test((await term(p)).split("tracert -d " + fs).pop()), tag + "tracert to the file server from the field laptop: through the tunnel, the firewall first");

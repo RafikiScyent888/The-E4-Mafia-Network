@@ -88,6 +88,16 @@ at runtime.
 - Check a model by putting the owner's photo beside a render from the same
   angle and distance; a wide render hides missing detail.
 
+## CP-14's second Node plant: unreachable, kept as a defensive guard (2 December 2026)
+
+CP-14's Node plant "any module in the slot counts" (fixed() taking any module in the Annex core's slot, not only a 1000BASE-LX) was missed: no
+test fails with it. It can't be reached from the desk: a ticket can swap a module or the LC pair, never move the fibre to another slot, and every
+pair of the van's modules (SX, LX, SFP+ SR) at the two ends was tried on both variants and campuses 11, 2025 and 4242
+(`tools/wip/campus-golive/cp14-unreach.mjs`): only an LX at both ends brings the classroom online, so the module check in fixed() is always
+backed by its online checks. Kept as a defensive guard, as SO-10's "any two modules link" is. `orch5.sh` takes CP-14 live with it listed in
+`pl-unreachable.txt` (the reason with it), and says so in orch.log; every other plant still blocks. `orch4.sh` also expected three Node plants
+for CP-14: it has two (the third, the records, is a page plant, which passed with the page plants).
+
 ## SAVE POINT (26 November 2026): the weekly limit reached
 
 The owner, 26 November 2026: "create a save point because we are at the weekly limite". Everything below is committed and pushed to its

@@ -447,7 +447,7 @@ export function cloudKit(net) {
     vpn: "rit-hq-vpn", rtPub: "rit-public-rt", rtPriv: "rit-private-rt", sgWeb: "rit-web-sg", sgDb: "rit-db-sg", web: "rit-tickets-web", db: "rit-tickets-db",
     imgWeb: "rit-tickets-web-2611", imgDb: "rit-tickets-db-2611", dbPort: 5432, campus: "10." + b + ".0.0/16", site: "tickets.rafiki-it.example",
     endpoint: "203.0.113.165", inside: { net: "169.254.21.0", mask: "255.255.255.252", provider: "169.254.21.1", ours: "169.254.21.2" },
-    policy: 20, ts: "CLOUD-TS", prof: "CLOUD-VPN", tunIf: "Tunnel1", tunSrc: "Gi0/0", desc: prov.split(" ")[0].toUpperCase() + "-VPN" };
+    keys: CLOUD_KEYS[i].slice(), policy: 20, ts: "CLOUD-TS", prof: "CLOUD-VPN", tunIf: "Tunnel1", tunSrc: "Gi0/0", desc: prov.split(" ")[0].toUpperCase() + "-VPN" };
   const P = p.cloud;
   net.cloud = newAccount({ provider: prov, region: P.region, account: "rafiki-it", api: { host: P.api, ip: "203.0.113.10" }, endpoint: P.endpoint, inside: P.inside,
     ike: { encr: "aes 256", hash: "sha384", auth: "pre-share", group: 20, life: 28800 }, ts: { esp: "esp-gcm 256", auth: null, mode: "tunnel" }, keys: CLOUD_KEYS[i],

@@ -3,7 +3,8 @@
    to the enterprise, smallest first. Every line is an ordered list of causes, as on the other levels: the first one really there is
    what the check saw, everything before it is ruled out by the network. */
 import { CAMPUS_JOBS, reachCauses, said } from "./campus.js";
-import { coreLinks, svcKit, monKit, branchKit, shopKit, bgpKit, fwKit, vpnKit, raKit } from "../net/campus.js";
+import { coreLinks, svcKit, monKit, branchKit, shopKit, bgpKit, fwKit, vpnKit, raKit, cloudKit } from "../net/campus.js";
+import * as CLX from "../net/cloud.js";
 import { fwVerdict, byName as fwByName } from "../net/fwcli.js";
 import { exec } from "../net/cmd.js";
 import { unsaved, saveConfig, spanDest, LEVELS3, snmpKey, pwOk } from "../net/swcli.js";
@@ -1431,4 +1432,223 @@ const EJ8 = {
   },
   summary(v) { return ["The technicians reach the file server from anywhere through the firewall, and nothing of Rafiki's is on the internet but the one port the VPN listens on.", "Each client gets an address from the VPN's own pool, and the firewall answers for it with a host route (V in show route): the campus reaches it through its default route to the firewall.", "Split tunnel: only the campus's addresses go through the tunnel; a technician's internet stays on whatever network they're on.", "Each technician has their own login, made for remote access only: it can't be used to manage the firewall."]; }
 };
-export const ENTERPRISE_JOBS = [EJ1, EJ2, EJ3, EJ4, EJ5, EJ6, EJ7, EJ8];
+/* ------------------------------------------------------------ EN-J9, the ticket system in a cloud VPC, reached by VPN */
+/* the plan approved 24 November 2026 ("a cloud VPC with subnets, security groups and a cloud gateway reached by VPN"): the ticket system
+   moves into Rafiki's account with a public cloud provider (IaaS, a hybrid deployment), built from the provider's command-line tool on the
+   file server: a VPC with a public and a private subnet, an internet gateway and route tables, security groups, the agency's two servers,
+   and a site-to-site VPN from the edge router to the provider's VPN gateway for the network team's way in to both servers */
+const P9 = function (v) { return v.plan.cloud; };
+const CLD = function (sim) { return sim.net.cloud; };
+const cVals = function (o) { return Object.keys(o || {}).map(function (k) { return o[k]; }); };
+const instOf = function (sim, name) { return cVals(CLD(sim).insts).find(function (i) { return i.name === name && i.state === "running"; }) || null; };
+const TUN9 = "Tunnel1";
+const t9If = function (sim) { return sim.d.edge.sw.ifs[TUN9] || null; };
+const t9St = function (sim) { return (sim.tunnels().edge || {})[TUN9] || null; };
+const campusIp9 = function (v) { return v.plan.srv.fsrv.ip; };   /* an address on the campus: the file server's */
+const viaVgw = function (sim, v, subnet) { const Cl = CLD(sim), T = CLX.rtbFor(Cl, subnet), r = T && CLX.rtLookup(Cl, T, campusIp9(v)); return !!r && r.target === P9(v).vgw && r.state === "active"; };
+/* the VPC, on the records' block */
+function vpc9Causes(sim, v) {
+  const P = P9(v), V = CLD(sim).vpcs[P.vpc];
+  return [C("none", !V, "There's no VPC named as the records name it", "The VPC is there.", "cloudctl vpc list on the file server: no " + P.vpc + "."),
+    C("block", !!V && V.cidr !== P.cidr, "The VPC isn't on the records' block (a VPC's block can't be changed once it's made)", "It's on the records' block.", "cloudctl vpc list on the file server: " + P.vpc + " " + (V ? V.cidr : "") + ".")];
+}
+/* its two subnets, on the records' blocks */
+function sub9Causes(sim, v) {
+  const P = P9(v), Cl = CLD(sim), V = Cl.vpcs[P.vpc], S1 = Cl.subnets[P.pub.name], S2 = Cl.subnets[P.priv.name];
+  const miss = !S1 ? P.pub.name : !S2 ? P.priv.name : null, wv = !miss && [S1, S2].find(function (s) { return s.vpc !== P.vpc; }) || null;
+  const wb = !miss && !wv && [[S1, P.pub], [S2, P.priv]].find(function (q) { return q[0].cidr !== q[1].cidr; }) || null;
+  return [C("novpc", !V, "The VPC isn't there yet: subnets live inside one", "The VPC is there.", "cloudctl vpc list on the file server."),
+    C("none", !!V && !!miss, miss ? "There's no subnet named " + miss : "A subnet the records name is missing", "Both subnets are there.", "cloudctl subnet list on the file server."),
+    C("vpc", !!V && !!wv, wv ? wv.name + " is in another VPC" : "A subnet is in another VPC", "Both are in the records' VPC.", "cloudctl subnet list on the file server: the VPC column."),
+    C("block", !!V && !!wb, wb ? wb[0].name + " isn't on the records' block" : "A subnet isn't on the records' block", "Both are on the records' blocks.", wb ? "cloudctl subnet list on the file server: " + wb[0].name + " " + wb[0].cidr + "." : "cloudctl subnet list on the file server.")];
+}
+/* the public subnet's way to the internet: the gateway attached, its route table's default route to it, the association */
+function inet9Causes(sim, v) {
+  const P = P9(v), Cl = CLD(sim), G = Cl.igws[P.igw], T = Cl.rtbs[P.rtPub], d = T && T.routes.find(function (r) { return r.dest === "0.0.0.0/0"; });
+  return [C("none", !G, "There's no internet gateway named as the records name it", "It's there.", "cloudctl igw list on the file server."),
+    C("detached", !!G && G.vpc !== P.vpc, "The internet gateway isn't attached to the VPC", "It's attached.", "cloudctl igw list on the file server: " + P.igw + " " + (G && G.vpc ? "attached to " + G.vpc : "(detached)") + "."),
+    C("nortb", !!G && G.vpc === P.vpc && !T, "There's no route table named as the records name it for the public subnet", "It's there.", "cloudctl rtb list on the file server."),
+    C("noroute", !!T && G && G.vpc === P.vpc && !(d && d.target === P.igw), "The public subnet's route table has no default route to the internet gateway", "It has one.", "cloudctl rtb show " + P.rtPub + " on the file server."),
+    C("assoc", !!T && !!d && d.target === P.igw && G && G.vpc === P.vpc && (T.assoc || []).indexOf(P.pub.name) < 0, "The public subnet isn't associated with its route table: it still uses the VPC's main table, which has only the local route", "It's associated.", "cloudctl subnet list on the file server: the ROUTE TABLE column.")];
+}
+/* the security groups: exactly the records' rules, nothing more */
+const has9 = function (G, proto, port, source) { return !!G && G.rules.some(function (r) { return r.proto === proto && r.from === port && r.to === port && r.source === source; }); };
+const extra9 = function (G, keep) { return !!G && G.rules.some(function (r) { return !keep.some(function (k) { return r.proto === k[0] && r.from === k[1] && r.to === k[1] && r.source === k[2]; }); }); };
+function sg9Causes(sim, v) {
+  const P = P9(v), Cl = CLD(sim), W = Cl.sgs[P.sgWeb], D = Cl.sgs[P.sgDb];
+  const wk = [["tcp", 443, "0.0.0.0/0"], ["tcp", 22, P.campus]], dk = [["tcp", P.dbPort, P.sgWeb], ["tcp", 22, P.campus]];
+  return [C("noweb", !W, "There's no security group named as the records name the web front's", "It's there.", "cloudctl sg list on the file server."),
+    C("nodb", !!W && !D, "There's no security group named as the records name the database's", "It's there.", "cloudctl sg list on the file server."),
+    C("web443", !!W && !!D && !has9(W, "tcp", 443, "0.0.0.0/0"), "The web front's group doesn't let HTTPS in from anywhere: the customers couldn't reach the site", "HTTPS is let in from anywhere.", "cloudctl sg show " + P.sgWeb + " on the file server."),
+    C("webssh", !!W && !!D && has9(W, "tcp", 443, "0.0.0.0/0") && !has9(W, "tcp", 22, P.campus), "The web front's group doesn't let SSH in from the campus's block", "SSH comes in from the campus.", "cloudctl sg show " + P.sgWeb + " on the file server."),
+    C("webopen", !!W && !!D && has9(W, "tcp", 443, "0.0.0.0/0") && has9(W, "tcp", 22, P.campus) && extra9(W, wk), "The web front's group lets in more than the records ask for", "Nothing more.", "cloudctl sg show " + P.sgWeb + " on the file server."),
+    C("dbport", !!W && !!D && !has9(D, "tcp", P.dbPort, P.sgWeb), "The database's group doesn't let its port in from the web front's group (the group itself as the source, so it follows the server wherever its address goes)", "Its port comes in from the web front's group.", "cloudctl sg show " + P.sgDb + " on the file server."),
+    C("dbssh", !!W && !!D && has9(D, "tcp", P.dbPort, P.sgWeb) && !has9(D, "tcp", 22, P.campus), "The database's group doesn't let SSH in from the campus's block", "SSH comes in from the campus.", "cloudctl sg show " + P.sgDb + " on the file server."),
+    C("dbopen", !!W && !!D && has9(D, "tcp", P.dbPort, P.sgWeb) && has9(D, "tcp", 22, P.campus) && extra9(D, dk), "The database's group lets in more than the records ask for", "Nothing more.", "cloudctl sg show " + P.sgDb + " on the file server.")];
+}
+/* both servers running from the agency's images, each in its subnet and its group; a public address on the web front only */
+function inst9Causes(sim, v) {
+  const P = P9(v), w = instOf(sim, P.web), d = instOf(sim, P.db), name = function (i) { return i === w ? "the web front" : "the database"; };
+  const img = [w, d].find(function (i, k) { return i && i.image !== (k ? P.imgDb : P.imgWeb); }) || null, sub = !img && [w, d].find(function (i, k) { return i && i.subnet !== (k ? P.priv.name : P.pub.name); }) || null;
+  const grp = !img && !sub && [w, d].find(function (i, k) { return i && i.sgs.join() !== (k ? P.sgDb : P.sgWeb); }) || null;
+  return [C("noweb", !w, "There's no running server named as the records name the web front", "It's running.", "cloudctl instance list on the file server."),
+    C("nodb", !!w && !d, "There's no running server named as the records name the database", "It's running.", "cloudctl instance list on the file server."),
+    C("image", !!w && !!d && !!img, img ? Cap(name(img)) + " isn't launched from its own image" : "A server isn't launched from its own image", "Each is from its own image.", "cloudctl instance show on the file server: image."),
+    C("subnet", !!w && !!d && !!sub, sub ? Cap(name(sub)) + " isn't in its subnet" : "A server isn't in its subnet", "Each is in its own subnet.", "cloudctl instance list on the file server: the SUBNET column."),
+    C("group", !!w && !!d && !!grp, grp ? Cap(name(grp)) + " isn't in its own security group alone" : "A server isn't in its own group alone", "Each is in its own group.", "cloudctl instance list on the file server: the GROUPS column."),
+    C("webpub", !!w && !!d && !img && !sub && !grp && !w.pub, "The web front has no public address: nothing on the internet could reach it", "It has one.", "cloudctl instance list on the file server: the PUBLIC IP column."),
+    C("dbpub", !!w && !!d && !img && !sub && !grp && !!w.pub && !!d.pub, "The database has a public address: it's meant to be reached only from inside", "Only the web front has one.", "cloudctl instance list on the file server: the PUBLIC IP column.")];
+}
+/* the cloud's side of the VPN: the gateway attached, Rafiki's customer gateway at the edge router's address, the connection carrying the campus */
+function vgw9Causes(sim, v) {
+  const P = P9(v), Cl = CLD(sim), G = Cl.vgws[P.vgw], K = Cl.cgws[P.cgw], V = Cl.vpns[P.vpn];
+  return [C("none", !G, "There's no VPN gateway named as the records name it", "It's there.", "cloudctl vgw list on the file server."),
+    C("detached", !!G && G.vpc !== P.vpc, "The VPN gateway isn't attached to the VPC", "It's attached.", "cloudctl vgw list on the file server: " + P.vgw + " " + (G && G.vpc ? "attached to " + G.vpc : "(detached)") + "."),
+    C("nocgw", !!G && G.vpc === P.vpc && !K, "There's no customer gateway named as the records name it", "It's there.", "cloudctl cgw list on the file server."),
+    C("cgwip", !!K && G && G.vpc === P.vpc && K.ip !== P.cgwIp, "The customer gateway isn't the address the edge router's tunnel starts from: the provider would expect Rafiki somewhere it isn't", "It's the edge router's address.", "cloudctl cgw list on the file server: " + P.cgw + " " + (K ? K.ip : "") + "; show interfaces tunnel 1 on the edge router: Tunnel source."),
+    C("novpn", !!K && K.ip === P.cgwIp && G && G.vpc === P.vpc && !V, "There's no VPN connection named as the records name it", "It's there.", "cloudctl vpn list on the file server."),
+    C("ends", !!V && (V.vgw !== P.vgw || V.cgw !== P.cgw), "The VPN connection doesn't join the records' VPN gateway and customer gateway", "It joins them.", "cloudctl vpn show " + P.vpn + " on the file server."),
+    C("route", !!V && V.vgw === P.vgw && V.cgw === P.cgw && V.routes.join() !== P.campus, "The VPN connection's static route isn't the campus's block alone: the provider wouldn't send the replies for the campus into the tunnel", "It carries the campus.", "cloudctl vpn show " + P.vpn + " on the file server: static routes.")];
+}
+/* both subnets' route tables send the campus to the VPN gateway; the private one has no way to the internet gateway */
+function rtv9Causes(sim, v) {
+  const P = P9(v), Cl = CLD(sim), T2 = Cl.rtbs[P.rtPriv], G = Cl.vgws[P.vgw], up = !!G && G.vpc === P.vpc;
+  const pubOk = viaVgw(sim, v, P.pub.name), T = CLX.rtbFor(Cl, P.priv.name), igwPriv = !!T && T.routes.some(function (r) { return !!Cl.igws[r.target]; });
+  return [C("novgw", !up, "There's no VPN gateway on the VPC yet for a route to point at", "There is.", "cloudctl vgw list on the file server."),
+    C("pub", up && !pubOk, "The public subnet's route table has no route for the campus to the VPN gateway: the web front's replies to the campus would head for the internet", "It has one.", "cloudctl rtb show " + P.rtPub + " on the file server."),
+    C("nortb", up && pubOk && !T2, "There's no route table named as the records name it for the private subnet", "It's there.", "cloudctl rtb list on the file server."),
+    C("priv", up && pubOk && !!T2 && !(T2.routes.some(function (r) { return r.dest === P.campus && r.target === P.vgw; })), "The private subnet's route table has no route for the campus to the VPN gateway", "It has one.", "cloudctl rtb show " + P.rtPriv + " on the file server."),
+    C("assoc", up && pubOk && !!T2 && T2.routes.some(function (r) { return r.dest === P.campus && r.target === P.vgw; }) && (T2.assoc || []).indexOf(P.priv.name) < 0, "The private subnet isn't associated with its route table: it still uses the main table", "It's associated.", "cloudctl subnet list on the file server: the ROUTE TABLE column."),
+    C("igw", up && pubOk && viaVgw(sim, v, P.priv.name) && igwPriv, "The private subnet's route table has a way to the internet gateway: it isn't private any more", "It has none.", "cloudctl rtb show " + P.rtPriv + " on the file server.")];
+}
+/* the edge router's Tunnel1 up to the provider: as the provider's settings say, from the address the provider expects */
+function tun9Causes(sim, v) {
+  const P = P9(v), f = t9If(sim), t = t9St(sim), w = t ? t.why : null, cfgOk = !!f && f.ip === P.inside.ours && f.mask === P.inside.mask && (f.src || "").replace(/^GigabitEthernet/, "Gi") === P.tunSrc && f.dst === P.endpoint && !f.shutdown;
+  const prot = cfgOk && f.mode === "ipsec" && !!f.prot;
+  return [C("none", !f, "The edge router has no Tunnel1", "It has one.", "show ip interface brief on the edge router."),
+    C("addr", !!f && (f.ip !== P.inside.ours || f.mask !== P.inside.mask), "Tunnel1 isn't on the edge router's inside address as the provider gives it", "It's on Rafiki's inside address.", "show ip interface brief on the edge router: Tunnel1 " + (f && f.ip ? f.ip : "unassigned") + "."),
+    C("src", !!f && f.ip === P.inside.ours && f.mask === P.inside.mask && (f.src || "").replace(/^GigabitEthernet/, "Gi") !== P.tunSrc, "Tunnel1 doesn't start from the edge router's provider A line, the address the customer gateway names", "It starts there.", "show interfaces tunnel 1 on the edge router: Tunnel source."),
+    C("dst", !!f && f.ip === P.inside.ours && f.mask === P.inside.mask && (f.src || "").replace(/^GigabitEthernet/, "Gi") === P.tunSrc && f.dst !== P.endpoint, "Tunnel1 isn't aimed at the provider's outside address", "It's aimed there.", "show interfaces tunnel 1 on the edge router: destination."),
+    C("shut", !!f && f.ip === P.inside.ours && (f.src || "").replace(/^GigabitEthernet/, "Gi") === P.tunSrc && f.dst === P.endpoint && !!f.shutdown, "Tunnel1 is shut", "It's open.", "show ip interface brief on the edge router: Tunnel1 administratively down."),
+    C("noprot", cfgOk && !prot, "Tunnel1 isn't an IPsec tunnel protected by a profile", "It is.", "show interfaces tunnel 1 on the edge router: Tunnel protocol/transport, Tunnel protection."),
+    C("far", prot && w === "far", "The provider hears nothing it expects: no VPN connection there names a customer gateway at the address Tunnel1 starts from", "The provider answers.", "show crypto isakmp sa on the edge router: MM_NO_STATE; cloudctl vpn show on the file server."),
+    C("policy", prot && w === "ike-policy", "None of the edge router's ISAKMP policies matches the provider's settings (encryption, integrity, authentication, group)", "One matches.", "show crypto isakmp policy on the edge router; cloudctl vpn config on the file server; show crypto isakmp sa: MM_NO_STATE."),
+    C("key", prot && /^ike-(nokey|key|farkey)$/.test(w || ""), "The edge router has no pre-shared key for the provider's address, or not the provider's key", "The keys match.", "show crypto isakmp sa on the edge router: " + (w === "ike-key" ? "MM_KEY_EXCH" : "MM_NO_STATE") + "."),
+    C("ts", prot && /^ts/.test(w || ""), "The IPsec profile's transform set isn't the provider's", "It's the provider's.", "show crypto ipsec transform-set on the edge router; cloudctl vpn show on the file server: IPsec phase 2: no proposal chosen."),
+    C("down", prot && !(t && t.up) && !/^(far|ike-|ts)/.test(w || ""), "Tunnel1 isn't up", "Tunnel1 is up, line protocol up.", "show interfaces tunnel 1 on the edge router: line protocol.")];
+}
+/* the edge router sends the VPC's block through the tunnel */
+function rt9Causes(sim, v) {
+  const P = P9(v), E = sim.d.edge.sw, st = (E.routes || []).find(function (r) { return r.net === P.net && r.mask === P.mask; }) || null, t = t9St(sim);
+  const rt = RT.lookup(sim.rtView("edge"), P.net.replace(/\.0$/, ".10"), sim.rtLive("edge"));
+  return [C("none", !st && !(rt && rt.iface === TUN9), "The edge router has no route for the VPC's block: it sends it out by its default route, onto the internet, where a private address goes nowhere", "It has one.", "show ip route " + P.net + " on the edge router: only the default route."),
+    C("wrong", !!st && st.nh !== P.inside.provider && (st.iface || "").replace(/^Tunnel\s*/i, "Tunnel") !== TUN9, "The edge router's route for the VPC doesn't go through Tunnel1 (its next hop is the provider's inside address, or the tunnel itself)", "It goes through Tunnel1.", "show running-config | include ip route on the edge router."),
+    C("down", !!st && !(t && t.up), "The route for the VPC is there, but Tunnel1 isn't up, so the route isn't in the table", "Tunnel1 is up.", "show ip route " + P.net + " on the edge router."),
+    C("table", !!st && !!(t && t.up) && !(rt && rt.iface === TUN9), "The VPC's block doesn't go out of Tunnel1 by the edge router's table", "It does.", "show ip route " + P.net + " on the edge router.")];
+}
+/* from the service desk: the site at its public address, both servers' SSH at their private addresses through the tunnel */
+function reach9Causes(sim, v) {
+  const P = P9(v), w = instOf(sim, P.web), d = instOf(sim, P.db), tc = function (ip, port) { return ip ? sim.route("sd1", ip, { proto: "tcp", port: port, sport: 50000 + port }) : { fail: "none" }; };
+  const a = tc(w && w.pub, 443), b = tc(w && w.ip, 22), c = tc(d && d.ip, 22), ok = function (r) { return !r.fail && !!r.cloudDev; };
+  return [C("noinst", !w || !d, "The servers aren't both running yet", "Both are running.", "cloudctl instance list on the file server."),
+    C("site", !!w && !!d && !ok(a), "From the service desk PC, the web front's site doesn't answer at its public address", "It answers.", "curl -kI https://" + (w && w.pub ? w.pub : "<its public address>") + " from the service desk PC: it times out."),
+    C("webssh", !!w && !!d && ok(a) && !ok(b), "From the service desk PC, the web front doesn't answer SSH at its private address", "It answers.", "ssh ubuntu@" + (w ? w.ip : "") + " from the service desk PC: Connection timed out."),
+    C("dbssh", !!w && !!d && ok(a) && ok(b) && !ok(c), "From the service desk PC, the database doesn't answer SSH at its private address", "It answers.", "ssh ubuntu@" + (d ? d.ip : "") + " from the service desk PC: Connection timed out.")];
+}
+/* from the internet (the field laptop at a customer's): the web front's SSH and the database stay closed */
+function closed9Causes(sim, v) {
+  const P = P9(v), w = instOf(sim, P.web), d = instOf(sim, P.db), tc = function (ip, port) { return ip ? sim.route("rlap", ip, { proto: "tcp", port: port, sport: 50000 + port }) : { fail: "none" }; }, open = function (r) { return !r.fail && !!r.cloudDev; };
+  return [C("noinst", !w || !d, "The servers aren't both running yet", "Both are running.", "cloudctl instance list on the file server."),
+    C("webssh", !!w && !!d && open(tc(w.pub, 22)), "From the field laptop, out on the internet, the web front answers SSH at its public address", "It doesn't.", "ssh ubuntu@" + (w && w.pub ? w.pub : "") + " from the field laptop: it answers."),
+    C("db", !!w && !!d && !open(tc(w.pub, 22)) && !!d.pub && (open(tc(d.pub, 22)) || open(tc(d.pub, P.dbPort))), "From the field laptop, out on the internet, the database answers at a public address", "It doesn't.", "cloudctl instance list on the file server: the PUBLIC IP column.")];
+}
+/* everyone still works; the branch's backup tunnel still up */
+function works9Causes(sim, v) {
+  const b = (sim.tunnels().edge || {})[TUN] || null;
+  return works6Causes(sim, v).concat([C("branch", !(b && b.up), "The branch's backup tunnel isn't up any more: its IKE policy or its profile was changed for the cloud's", "It's still up.", "show crypto isakmp sa on the edge router: the branch's line.")]);
+}
+function saved9Causes(sim) {
+  const st = sim.d.edge.sw.startup, savedTun = !!(st && st.ifs && st.ifs[TUN9]);
+  return [C("tun", !!t9If(sim) && !savedTun, "The edge router's saved configuration has no Tunnel1: a power cut would take the cloud's tunnel with it", "Tunnel1 is saved.", "show startup-config | section Tunnel1 on the edge router: nothing."),
+    C("edge", unsaved(sim.d.edge.sw), "The edge router hasn't been saved since its last change", "It's saved.", "show startup-config on the edge router: it's not what's running.")];
+}
+const cloudLines9 = function (v) {
+  const P = P9(v);
+  return ["vpc create " + P.vpc + " --cidr " + P.cidr, "subnet create " + P.pub.name + " --vpc " + P.vpc + " --cidr " + P.pub.cidr, "subnet create " + P.priv.name + " --vpc " + P.vpc + " --cidr " + P.priv.cidr,
+    "igw create " + P.igw, "igw attach " + P.igw + " --vpc " + P.vpc, "rtb create " + P.rtPub + " --vpc " + P.vpc, "rtb route add " + P.rtPub + " --dest 0.0.0.0/0 --target " + P.igw, "rtb associate " + P.rtPub + " --subnet " + P.pub.name,
+    "sg create " + P.sgWeb + " --vpc " + P.vpc, "sg rule add " + P.sgWeb + " --proto tcp --port 443 --source 0.0.0.0/0", "sg rule add " + P.sgWeb + " --proto tcp --port 22 --source " + P.campus,
+    "sg create " + P.sgDb + " --vpc " + P.vpc, "sg rule add " + P.sgDb + " --proto tcp --port " + P.dbPort + " --source " + P.sgWeb, "sg rule add " + P.sgDb + " --proto tcp --port 22 --source " + P.campus,
+    "instance launch " + P.web + " --image " + P.imgWeb + " --subnet " + P.pub.name + " --sg " + P.sgWeb + " --public-ip", "instance launch " + P.db + " --image " + P.imgDb + " --subnet " + P.priv.name + " --sg " + P.sgDb,
+    "vgw create " + P.vgw, "vgw attach " + P.vgw + " --vpc " + P.vpc, "cgw create " + P.cgw + " --ip " + P.cgwIp, "vpn create " + P.vpn + " --vgw " + P.vgw + " --cgw " + P.cgw + " --route " + P.campus,
+    "rtb route add " + P.rtPub + " --dest " + P.campus + " --target " + P.vgw, "rtb create " + P.rtPriv + " --vpc " + P.vpc, "rtb route add " + P.rtPriv + " --dest " + P.campus + " --target " + P.vgw, "rtb associate " + P.rtPriv + " --subnet " + P.priv.name,
+    "vpn config " + P.vpn].map(function (l) { return "cloudctl " + l; });
+};
+const edgeLines9 = function (v) {
+  const P = P9(v);
+  return ["crypto isakmp policy " + P.policy, "encryption aes 256", "hash sha384", "authentication pre-share", "group 20", "lifetime 28800", "exit", "crypto isakmp key " + P.keys[0] + " address " + P.endpoint,
+    "crypto ipsec transform-set " + P.ts + " esp-gcm 256", "mode tunnel", "exit", "crypto ipsec profile " + P.prof, "set transform-set " + P.ts, "exit",
+    "interface " + TUN9, "description " + P.desc, "ip address " + P.inside.ours + " " + P.inside.mask, "tunnel source " + P.tunSrc, "tunnel destination " + P.endpoint, "tunnel mode ipsec ipv4", "tunnel protection ipsec profile " + P.prof, "exit",
+    "ip route " + P.net + " " + P.mask + " " + P.inside.provider];
+};
+const EJ9 = {
+  id: "EN-J9", level: "enterprise", title: "The ticket system moves to a cloud VPC: subnets, gateways, security groups, and a VPN for the network team",
+  already: ["works", "saved"],
+  start(seed) {
+    const b = EJ8.start(seed), sim = b.sim;
+    for (const a of EJ8.solve(b.v)) { if (a.t === "cmd") exec(sim, a.dev, a.line, a.win, a.text); else sim.apply(a); }
+    cloudKit(sim.net); sim.cli = {};
+    return { sim: sim, v: Object.assign({}, b.v, { runs: sim.net.extra.runs || 0 }) };
+  },
+  brief(v) { return { quote: "The ticket system's moving off that old box in the corner and into the cloud. The agency's built it; it's ready to go. Customers need the site from anywhere. The database stays private: only the site talks to it, and my network team gets at both servers through a VPN of our own, not over the internet.", from: "Rafiki, owner" }; },
+  mason: "Build it the way you'd build a building: the walls first (the VPC and its subnets), then the doors and the roads (the gateways and the route tables), then the locks (the security groups), then move the servers in. Every subnet's route table has to know the way back to whoever's talking to it. The router's end of the VPN takes the provider's settings exactly as they give them, and leaves the branch's tunnel alone.",
+  limits: function (v) {
+    const p = v.plan, P = P9(v), W = FWR(v);
+    return ["Rafiki's account is with " + P.provider + ", region " + P.region + ". Its command-line tool, cloudctl, is on the file server, signed in for the network team: SSH to the file server from the service desk PC (" + p.srv.fsrv.ip + "; " + p.srv.user + ", password " + p.srv.pw + "). cloudctl help lists what it does.",
+      "The VPC " + P.vpc + " on " + P.cidr + "; its subnets " + P.pub.name + " (" + P.pub.cidr + ", the web front's) and " + P.priv.name + " (" + P.priv.cidr + ", the database's). The internet gateway " + P.igw + "; the route tables " + P.rtPub + " and " + P.rtPriv + ".",
+      "The security groups " + P.sgWeb + " (HTTPS from anywhere; SSH from the campus, " + P.campus + ") and " + P.sgDb + " (the database's port, " + P.dbPort + ", from the web front's group only; SSH from the campus). Nothing else let in.",
+      "The servers " + P.web + " (from the image " + P.imgWeb + ", with a public address) and " + P.db + " (from " + P.imgDb + ", no public address). They take the network team's SSH key, never a password.",
+      "The VPN: the VPN gateway " + P.vgw + ", the customer gateway " + P.cgw + " (the edge router's provider A address, where its tunnels start), the connection " + P.vpn + " carrying the campus's " + P.campus + ". On the edge router, by SSH from the service desk PC at " + W.out.edgeIp + ": ISAKMP policy " + P.policy + ", the transform set " + P.ts + ", the profile " + P.prof + ", " + TUN9 + " (described " + P.desc + "), with the provider's settings from cloudctl vpn config. Saved."];
+  },
+  reqs: [
+    { id: "vpc", text: "The VPC is made, on the records' block", causes: vpc9Causes,
+      ok: function () { return "The VPC is there."; }, rung1: function () { return "cloudctl vpc list on the file server."; }, rung2: function () { return "A VPC is a private network of your own inside the provider's: its block must be private and overlap nothing it will ever be joined to."; } },
+    { id: "subnets", text: "Its two subnets, as the records give them", causes: sub9Causes,
+      ok: function () { return "Both subnets are there."; }, rung1: function () { return "cloudctl subnet list on the file server."; }, rung2: function () { return "Subnets carve the VPC's block into pieces, each inside the VPC's and none overlapping: where a server goes decides what it can reach and what can reach it."; } },
+    { id: "inet", text: "The public subnet reaches the internet: an internet gateway attached, its route table's default route to it, the subnet associated", causes: inet9Causes,
+      ok: function () { return "The public subnet's way out is there."; }, rung1: function () { return "cloudctl igw list, cloudctl rtb show and cloudctl subnet list on the file server."; }, rung2: function () { return "A subnet is public only because its route table sends the internet to an internet gateway attached to its VPC. A subnet with no table of its own uses the main one."; } },
+    { id: "sgs", text: "The security groups let in what the records ask for, and nothing else", causes: sg9Causes,
+      ok: function () { return "Both groups are right."; }, rung1: function () { return "cloudctl sg show, for each group, on the file server."; }, rung2: function () { return "A security group lets in only what a rule names: protocol, port and source. Least privilege: name the source as narrowly as the job allows, a group where the source is a server."; } },
+    { id: "inst", text: "Both servers are running, each from its image, in its subnet and its group; only the web front has a public address", causes: inst9Causes,
+      ok: function () { return "Both servers are running where they belong."; }, rung1: function () { return "cloudctl instance list on the file server."; }, rung2: function () { return "Where a server is launched, and with what, can't be changed once it's running: terminate it and launch it again."; } },
+    { id: "vgw", text: "The VPN on the cloud's side: a VPN gateway attached, Rafiki's customer gateway, the connection carrying the campus", causes: vgw9Causes,
+      ok: function () { return "The cloud's side of the VPN is there."; }, rung1: function () { return "cloudctl vgw list, cloudctl cgw list and cloudctl vpn show on the file server."; }, rung2: function () { return "The provider's end needs three things: its own gateway on the VPC, where to find your router (the address your tunnel starts from), and which of your networks lie behind it."; } },
+    { id: "rtvpn", text: "Both subnets' route tables send the campus to the VPN gateway; the private subnet has no way to the internet", causes: rtv9Causes,
+      ok: function () { return "Both tables send the campus to the VPN gateway."; }, rung1: function () { return "cloudctl rtb show, for each table, on the file server."; }, rung2: function () { return "A reply goes wherever the server's own route table sends it: every subnet that answers the campus needs the campus in its table, pointing at the VPN gateway."; } },
+    { id: "tunnel", text: "The edge router's Tunnel1 is up to the provider, with the provider's settings", causes: tun9Causes,
+      ok: function () { return "Tunnel1 is up: QM_IDLE, line protocol up."; }, rung1: function () { return "show crypto isakmp sa and show interfaces tunnel 1 on the edge router; cloudctl vpn show on the file server."; }, rung2: function () { return "A tunnel comes up in order: a way to the far end, IKE (a matching policy and the same key), then IPsec (the same transform set). Each end stops at the first thing that doesn't match, and says so."; } },
+    { id: "route", text: "The edge router sends the VPC's block through the tunnel", causes: rt9Causes,
+      ok: function () { return "The VPC goes out of Tunnel1."; }, rung1: function () { return "show ip route on the edge router."; }, rung2: function () { return "A route through a tunnel needs the tunnel up: its next hop is on the tunnel's own network."; } },
+    { id: "reach", text: "From the service desk: the site answers at its public address, and both servers answer SSH at their private addresses", causes: reach9Causes,
+      ok: function () { return "The site answers; both servers answer SSH through the tunnel."; }, rung1: function () { return "curl and ssh from the service desk PC."; }, rung2: function () { return "A cloud server that answers SSH with \"Permission denied (publickey)\" has been reached: it only wants its key. A timeout means something on the way, or the way back, stopped it."; } },
+    { id: "closed", text: "From the internet: the web front's SSH and the database stay closed", causes: closed9Causes,
+      ok: function () { return "Nothing but the site answers from the internet."; }, rung1: function () { return "ssh and curl from the field laptop."; }, rung2: function () { return "From the internet, a server is only as closed as its group and its address make it."; } },
+    { id: "works", text: "Everyone at HQ, the branch and the shop still works, pings answered; the branch's backup tunnel still up", causes: works9Causes,
+      ok: function () { return "Every PC is online; the branch's tunnel is still up."; }, rung1: function () { return "ping 8.8.8.8 from each PC; show crypto isakmp sa on the edge router."; }, rung2: function () { return "A router can hold several ISAKMP policies and profiles at once: each tunnel finds the one that matches its far end."; } },
+    { id: "saved", text: "The edge router is saved", causes: saved9Causes,
+      ok: function () { return "Saved."; }, rung1: function () { return "show startup-config on the edge router."; }, rung2: function () { return "What isn't saved is gone at the next power cut. The cloud keeps what it's told at once."; } }
+  ],
+  solve(v) {
+    const p = v.plan, W = FWR(v), out = [], s = function (l) { out.push({ t: "cmd", dev: "sd1", line: l }); };
+    ["ssh " + p.srv.user + "@" + p.srv.fsrv.ip, p.srv.pw].concat(cloudLines9(v), ["exit"]).forEach(s);
+    ["ssh " + p.user + "@" + W.out.edgeIp, p.userPw, "enable", p.secret, "configure terminal"].concat(edgeLines9(v), ["end", "copy running-config startup-config", "", "exit"]).forEach(s);
+    return out;
+  },
+  answer(v) {
+    const p = v.plan, P = P9(v), W = FWR(v);
+    return ["SSH to the file server from the service desk PC, then cloudctl: " + cloudLines9(v).map(function (l) { return l.replace(/^cloudctl /, ""); }).join("; ") + ".",
+      "SSH to the edge router (" + W.out.edgeIp + "): " + edgeLines9(v).filter(function (l) { return l !== "exit"; }).join("; ") + "; save. The key is the one cloudctl vpn config prints.",
+      "Prove it from the service desk PC: curl -kI https://<the web front's public address>; ssh ubuntu@<each private address> (Permission denied (publickey) is the answer you want). From the field laptop: ssh to the web front's public address times out."];
+  },
+  summary(v) { return ["The ticket system runs in Rafiki's own VPC: a public subnet for the web front, a private one for the database, the provider's network doing the routing that the campus's switches do at home.", "A subnet is public only because its route table sends the internet to an internet gateway; the database's has none, and the database has no public address.", "Security groups let in only what a rule names, and keep track of each conversation, so replies need no rule: HTTPS from anywhere to the site, the database's port only from the web front's group, SSH only from the campus.", "The network team reaches both servers over a site-to-site VPN from the edge router to the provider's VPN gateway: a second ISAKMP policy, key, transform set and profile beside the branch's, and every subnet's route table sending the campus back to the VPN gateway.", "A cloud server answers SSH with Permission denied (publickey) to anyone without its key: reached, but not let in."]; }
+};
+export const ENTERPRISE_JOBS = [EJ1, EJ2, EJ3, EJ4, EJ5, EJ6, EJ7, EJ8, EJ9];

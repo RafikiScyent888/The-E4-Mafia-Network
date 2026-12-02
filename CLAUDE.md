@@ -4585,7 +4585,7 @@ IAM, MFA ... authorization, least privilege"; "Security features and defense: ..
   plants. Four EN-J6 plants re-aimed where EN-J8 moved their lines (the build page's and the diagram's device lists, the published-website
   cause, the firewall's verdict). Queued in the scratchpad's `q8.sh` after EN-J7's; results go here as they come in.
 
-### EN-J9, the ticket system moves to a cloud VPC, reached by VPN: the design (1 December 2026, on `save/level5-en9`)
+### EN-J9, the ticket system moves to a cloud VPC, reached by VPN (built 1 and 2 December 2026, on `save/level5-en9`)
 
 Objectives read 1 December 2026 (Network+ V9 unchanged): "Cloud concepts: NFV, VPC, network security groups, cloud gateways, deployment
 models (public, private, hybrid), service models (SaaS, IaaS, PaaS)"; "Access and management: VPNs, SSH, GUI, API, and console".
@@ -4621,7 +4621,45 @@ models (public, private, hybrid), service models (SaaS, IaaS, PaaS)"; "Access an
   cloud (`cloudIn`: the VPN connection, the instance's route table back, its security groups), traffic to an instance's public address
   through the internet gateway; `cloudctl` in `linux.js` (the file server only); `ssh` to an instance answers "Permission denied
   (publickey)"; curl to the web front answers as nginx does.
-- Built so far: nothing yet beyond this design.
+- **Built:**
+  - `js/net/cloud.js` (pure): the account (`newAccount`), `cloudctl` (vpc, subnet, igw, rtb with route add/del and associate, sg with rule
+    add/del, image, instance launch/list/show/terminate, vgw, cgw, vpn create/list/show/config, each with list, delete and the provider's own
+    errors: InvalidSubnet.Range and .Conflict, DependencyViolation, Gateway.NotAttached, RouteAlreadyExists, a block not on its boundary, a VPC
+    block that isn't RFC 1918); a VPC comes with its main route table (the local route only) and its default group; a subnet reports its free
+    addresses with the provider's five kept back; servers take addresses from .10 and a public address from the provider's pool only with
+    `--public-ip`. `rtbFor` (a subnet's table, or its VPC's main one), `rtLookup` (longest match; a route to a detached gateway is a
+    blackhole), `sgAllows` (protocol, port or range, source block or source group; stateful), `cloudIn` (through the internet gateway or out
+    of a VPN tunnel: the way in, the server's route table back through the same gateway, then its groups), `vpnSides` (the provider's end of
+    each connection in the router's own terms), `tunWhy` (the provider's console's words for a tunnel that's down).
+  - `cloudKit` in `js/net/campus.js`: the provider (Harbour Cloud, Meridian Cloud or Lantern Cloud by campus), the records (`plan.cloud`),
+    the account, the one `cloud` device (off-site, `cloud: true`), `cloudctl` on the file server (`lx.cloud`).
+  - `js/net/sim.js`: the cloud device has no address of its own; in `tunnels0` a router tunnel aimed at the provider's endpoint pairs with the
+    connection whose customer gateway is the tunnel's source, and is judged by the provider's IKE policy, key and transform set (the tunnel's
+    `cloud` names the connection; it adds no link to the layer 2 graph); `cloudTun` (a connection's tunnel as the provider reports it); in
+    `routeBR` and `routeFromRouter` traffic out of a tunnel to the cloud goes to `cloudIn` (the provider's inside address answers ping);
+    traffic to a server's public address, from the campus through NAT, from the edge router or from the field laptop, goes to `cloudIn`
+    through the internet gateway. Results carry `cloudDev` and `cloudInst`.
+  - `js/net/linux.js`: `cloudctl` on the file server (its API reached over HTTPS: "Could not connect to the endpoint URL" without a way
+    out; "Command 'cloudctl' not found" anywhere else). `js/net/cmd.js`: `ssh` to a cloud server answers "Permission denied (publickey)."
+    once reached (a timeout when a table or a group stops it); the tunnel's packet counters count the cloud's tunnels at the router's end.
+    `js/net/web.js`: curl answers as the cloud server (nginx, its certificate for the site's name). `js/net/rtcli.js`: a static route can
+    leave by a tunnel (`ip route ... Tunnel1`), as on the real thing (found by the "other right ways" test).
+  - The work order EJ9 in `js/build/enterprise.js`: 13 lines (vpc, subnets, inet, sgs, inst, vgw, rtvpn, tunnel, route, reach, closed, works
+    with the branch's tunnel still up, saved), every cause worded so Mason's narrowed field never shows an empty option. Solved by SSH from
+    the service desk: the file server for `cloudctl`, then the edge router. Found by the walk-through: both subnets' route tables need the
+    campus pointed at the VPN gateway (without it on the public one, the web front's SSH over the tunnel times out: its replies head for the
+    internet gateway).
+  - The page: the cloud on the logical diagram beside the field laptop (its own icon, the provider's name under it), not on the floor plan;
+    its device button; its Account tab (the account as a console lists it, read-only, the VPN connection's tunnel UP or DOWN).
+  - Fixed for every enterprise drive from EN-J3 on (carried forward branch by branch, 2 December 2026): the drive read a device's tab with
+    `.win`, which build.html doesn't have (its window is `#win`); every section reading a tab would have stopped there. None of those
+    drives had run since the sections were written.
+- **Checks:** 5 unit tests (5 of 5); the drive section (69 checks on three campuses: the limits, the first check's words, the provider's
+  settings on the page, curl and ssh from the service desk, both tunnels QM_IDLE, the field laptop shut out of SSH, the Account tab, both
+  drawings measured clear in both fonts); 6 contrast states ("enterprise: EN-J9"); 59 Node plants (40 causes, 19 engine) and 8 page plants,
+  queued in the scratchpad's `enN3.sh` (Node plants now, its browser checks after the browser lane). Results go here as they come in.
+  - The page plants re-aimed for the cloud: every "left off the enterprise's work orders" plant (EJ9 in the list), the drawing plants of
+    EN-J4 to EN-J8 (the cloud after the field laptop in the diagram's list, in the build page's order and in the floor plan's filter).
 
 ## Objectives
 

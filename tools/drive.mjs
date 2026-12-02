@@ -3058,7 +3058,7 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         await step(p, a);
         if (job === "EN-J3") {
           const last = async (w) => (await term(p)).split(w).pop();
-          if (a.t === "sfp" && a.dev === "brt") check(new RegExp(esc(BRn.brPort) + ": 1000BASE-LX · 1310 nm · single-mode · up to 10 km").test(await p.$eval(".win", (n) => n.textContent)), tag + "the branch router's Physical tab: the module in " + BRn.brPort + ", its label");
+          if (a.t === "sfp" && a.dev === "brt") check(new RegExp(esc(BRn.brPort) + ": 1000BASE-LX · 1310 nm · single-mode · up to 10 km").test(await p.$eval("#win", (n) => n.textContent)), tag + "the branch router's Physical tab: the module in " + BRn.brPort + ", its label");
           if (a.line === "show ip ospf neighbor") check(new RegExp(esc(BRn.link.br) + "\\s+1\\s+FULL/\\S+\\s+\\S+\\s+" + esc(BRn.link.br) + "\\s+GigabitEthernet0/9").test(await last("show ip ospf neighbor")), tag + "show ip ospf neighbor on the edge router: the branch router FULL across the line (" + BRn.link.br + ")");
           if (a.line === "sudo systemctl restart isc-dhcp-server") check(!/failed|Job for/.test(await last("restart isc-dhcp-server")), tag + "the DHCP server restarted on its file with the branch's subnet");
           if (a.dev === "bpc1" && a.line === "ipconfig /renew") check(new RegExp("IPv4 Address[ .]*: " + esc(BRn.lan.first) + "\\b").test(await last("ipconfig /renew")) && new RegExp("Default Gateway[ .]*: " + esc(BRn.lan.gw)).test(await last("ipconfig /renew")), tag + "ipconfig /renew on branch PC 1: the branch's first address from the file server (" + BRn.lan.first + "), the branch's gateway");
@@ -3102,7 +3102,7 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         check(new RegExp("Known via \"ospf 1\"[\\s\\S]*" + esc(BRn.link.br) + "[\\s\\S]*GigabitEthernet0/9").test(rt) || new RegExp("O\\s+" + esc(BRn.lan.net) + "/24 \\[110/\\d+\\] via " + esc(BRn.link.br)).test(rt), tag + "show ip route on the edge router: the branch's network learned by OSPF, via the branch router across the line");
         check(new RegExp("\\s" + esc(BRn.lan.first) + ":\\d+\\s").test(nt), tag + "show ip nat translations on the edge router: branch PC 1's address translated (" + BRn.lan.first + ")");
         await dev(p, "brt"); await tab(p, "Physical"); await p.waitForTimeout(150);
-        const ph = await p.$eval(".win", (n) => n.textContent);
+        const ph = await p.$eval("#win", (n) => n.textContent);
         check(/GE 0\/9: a module, its label 1000BASE-LX · 1310 nm · single-mode · up to 10 km, its bail latch blue/.test(ph), tag + "the branch router's Physical tab says what's on it: the LX module in GE 0/9, its blue latch");
       }
       if (job === "EN-J4") {   /* from the shop: the internet and the file server hop by hop; from HQ: the shop's network as OSPF external type 2, the translation; the branch router's two protocols */

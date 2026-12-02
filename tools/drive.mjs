@@ -1378,7 +1378,7 @@ Object.assign(PLAN, {
     },
     wrong: async (p) => { for (const d of ["bpc1", "bpc2"]) { await dev(p, d); await tab(p, "Command Prompt"); await type(p, "ipconfig /renew"); } },   /* the desks asking again, with nothing put right */
     fix: async (p, v) => {
-      if (v.kind === "helper") { const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "bpc1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.gw, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal", "interface " + v.lanPort, "no ip helper-address " + v.bk, "ip helper-address " + v.fs, "end", "copy running-config startup-config", "", "exit"]) await type(p, l); }
+      if (v.kind === "helper") { const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.gw, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal", "interface " + v.lanPort, "no ip helper-address " + v.bk, "ip helper-address " + v.fs, "end", "copy running-config startup-config", "", "exit"]) await type(p, l); }
       else {
         const S = await entSrvLogin(p); await type(p, "sudo nano /etc/dhcp/dhcpd.conf"); await type(p, S.pw);
         const txt = await p.$eval(".term .nano-text", (n) => n.value), fixed = v.kind === "routers" ? txt.replace("option routers " + v.bad + ";", "option routers " + v.gw + ";") : txt.replace(/\nhost /, "\nsubnet " + v.net + " netmask 255.255.255.0 {\n  range " + v.net.replace(/0$/, "21") + " " + v.net.replace(/0$/, "254") + ";\n  option routers " + v.gw + ";\n}\n\nhost ");
@@ -1389,6 +1389,62 @@ Object.assign(PLAN, {
       for (const d of ["bpc1", "bpc2"]) { await dev(p, d); await tab(p, "Command Prompt"); await type(p, "ipconfig /renew"); }
     },
     proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, "bpc2"); await tab(p, "Command Prompt"); await type(p, "ping " + v.fs); }
+  },
+  "EN-07": {
+    look: async (p, v) => {
+      const sh = await rec(p, "The repair shop (" + v.shop + ")"), m = sh.match(/user (\S+), password (\S+), enable secret (\S+),/) || [], gw = (sh.match(/by SSH at (\d+\.\d+\.\d+\.\d+) from the shop's counter PC/) || [])[1];
+      check(!!m[1] && gw === v.gw, "EN-07: Rafiki's records give the shop router's address and its own logins (" + sh.slice(0, 80) + ")");
+      await dev(p, "spc1"); await tab(p, "Command Prompt"); await type(p, "tracert -d " + v.fs);
+      for (const l of ["ssh " + m[1] + "@" + gw, m[2], "enable", m[3], "show ip route", "show running-config | include ip route"]) await type(p, l);
+      const o = (await term(p)).split("show ip route").pop(); await type(p, "exit");
+      check(v.kind === "metric" ? !new RegExp("D EX\\s+" + v.sn.net.replace(/\./g, "\\.")).test(o) : new RegExp("S\\s+" + v.sn.net.replace(/\./g, "\\.") + "/24 \\[" + (v.kind === "floating" ? 120 : 1) + "/0\\]").test(o), "EN-07 " + v.kind + ": the shop router's table, read over SSH from the counter PC");
+    },
+    wrong: async (p) => { await dev(p, "spc1"); await tab(p, "Command Prompt"); await type(p, "ipconfig /renew"); },   /* the counter asking again: nothing changes */
+    fix: async (p, v) => {
+      if (v.kind === "metric") {
+        const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+        const met = await T(p, () => { const x = JSON.parse(window.__e4.T.v.eig0).redist.ospf.metric; return [x.bw, x.delay, x.rel, x.load, x.mtu].join(" "); });
+        await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.brGw, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal", "router eigrp " + v.as, "redistribute ospf 1 metric " + met, "end", "copy running-config startup-config", "", "exit"]) await type(p, l);
+      } else {
+        const sh = await rec(p, "The repair shop (" + v.shop + ")"), m = sh.match(/user (\S+), password (\S+), enable secret (\S+),/) || [];
+        await dev(p, "spc1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.gw, m[2], "enable", m[3], "configure terminal", "no ip route " + v.sn.net + " " + v.sn.mask + " " + v.vpn + (v.kind === "floating" ? " 120" : ""), "end", "copy running-config startup-config", "", "exit"]) await type(p, l);
+      }
+    },
+    proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, "spc1"); await tab(p, "Command Prompt"); await type(p, "ping " + v.fs); }
+  },
+  "EN-08": {
+    look: async (p, v) => {
+      const er = await rec(p, "The edge router"), at = (er.match(/by SSH at (\d+\.\d+\.\d+\.\d+)/) || [])[1], bg = await rec(p, "The internet edge (BGP)");
+      check(at === v.at && bg.indexOf("AS " + v.G.B.as + ", its end " + v.G.B.peer) >= 0, "EN-08: Rafiki's records give the edge router's address and Provider B's AS and address");
+      const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show ip bgp summary", "show running-config | section bgp"]) await type(p, l);
+      const o = (await term(p)).split("show ip bgp summary").pop(); await type(p, "exit");
+      check({ shut: /Idle \(Admin\)/, as: new RegExp("\\s" + v.badAs + "\\s.*Idle"), ip: /Active/ }[v.kind].test(o), "EN-08 " + v.kind + ": show ip bgp summary on the edge router, Provider B's session not established");
+    },
+    wrong: async (p, v) => { const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "clear ip bgp *", "exit"]) await type(p, l); },
+    fix: async (p, v) => {
+      const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [], G = v.G;
+      const lines = v.kind === "shut" ? ["no neighbor " + G.B.peer + " shutdown"] : v.kind === "as" ? ["neighbor " + G.B.peer + " remote-as " + G.B.as] : ["no neighbor " + v.badIp, "neighbor " + G.B.peer + " remote-as " + G.B.as];
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal", "router bgp " + G.as].concat(lines, ["end", "copy running-config startup-config", "", "exit"])) await type(p, l);
+    },
+    proof: async (p) => { const v = await T(p, () => window.__e4.T.v), ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show ip bgp summary", "exit"]) await type(p, l); }
+  },
+  "EN-09": {
+    look: async (p, v) => {
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); await type(p, "tracert -d 8.8.8.8");
+      check(new RegExp("\\s" + v.G.B.peer.replace(/\./g, "\\.") + "$", "m").test((await term(p)).split("tracert -d").pop()), "EN-09 " + v.kind + ": the service desk PC's trace to the internet leaves through Provider B");
+      const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      for (const l of ["ssh " + m[1] + "@" + v.at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show ip bgp"]) await type(p, l);
+      const o = (await term(p)).split("show ip bgp").pop(); await type(p, "exit");
+      check(new RegExp("\\*>\\s+" + v.G.B.peer.replace(/\./g, "\\.")).test(o), "EN-09: show ip bgp on the edge router has Provider B's default route as the best");
+    },
+    wrong: async (p, v) => { const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "clear ip bgp *", "exit"]) await type(p, l); },
+    fix: async (p, v) => {
+      const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [], G = v.G, bg = await rec(p, "The internet edge (BGP)"), w = (bg.match(/weight (\d+)/) || [])[1];
+      const lines = v.kind === "removed" ? ["neighbor " + G.A.peer + " weight " + w] : v.kind === "moved" ? ["no neighbor " + G.B.peer + " weight " + w, "neighbor " + G.A.peer + " weight " + w] : ["no neighbor " + G.B.peer + " weight 300"];
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal", "router bgp " + G.as].concat(lines, ["end", "clear ip bgp *", "copy running-config startup-config", "", "exit"])) await type(p, l);
+    },
+    proof: async (p) => { await dev(p, "fin"); await tab(p, "Command Prompt"); await type(p, "tracert -d 8.8.8.8"); }
   }
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {

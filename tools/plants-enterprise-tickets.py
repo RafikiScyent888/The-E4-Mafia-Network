@@ -90,7 +90,7 @@ NODE += [
  ("EN-05: the fix unsaved counts", "js/tickets/enterprise.js", "return EN05.ospfRight(sw, v) && EN05.ospfRight(sw.startup, v) && EN05.viaLine(sim, v)", "return EN05.ospfRight(sw, v) && EN05.viaLine(sim, v)"),
  ("EN-05: a trace by the tunnel proves it", "js/tickets/enterprise.js", "f.ok === true && EN05.viaLine(sim, v, f.dev, f.target); },", "f.ok === true; },"),
  ("EN-05: a trace from HQ proves it", "js/tickets/enterprise.js", 'return f.cmd === "tracert" && (f.dev === "bpc1" || f.dev === "bpc2") && f.ok === true && EN05.viaLine', 'return f.cmd === "tracert" && f.ok === true && EN05.viaLine'),
- ("EN-05: the contractor's change planted in the running configuration only", "js/tickets/enterprise.js", '"configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"]).forEach(run);', '"configure terminal"].concat(lines, ["end", "exit"]).forEach(run);'),
+ ("EN-05: the contractor's change planted in the running configuration only", "js/tickets/enterprise.js", '["ssh " + p.user + "@" + Br.lan.gw, p.userPw, "enable", p.secret, "configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"]).forEach(run);', '["ssh " + p.user + "@" + Br.lan.gw, p.userPw, "enable", p.secret, "configure terminal"].concat(lines, ["end", "exit"]).forEach(run);'),
  ("EN-05: a wrong option left without its reason", "js/tickets/enterprise.js", 'why: "The fibre is full because everything to HQ goes over it inside the VPN: tracert from a branch desk goes through the tunnel, not the line." }', 'why: "" }'),
  ("EN-05: OSPF takes the dearer path", "js/net/ospf.js", "if (!best[key] || best[key].ext || m < best[key].metric)", "if (!best[key] || best[key].ext || m > best[key].metric)"),
 ]
@@ -108,6 +108,36 @@ NODE += [
 ]
 PAGE += [
  ("EN-06: the branch router relays nothing (helper ignored)", "js/net/rtcli.js", 'if (f.helpers.indexOf(a[0]) < 0) f.helpers.push(a[0]); }); return []; }, { sub: [["A.B.C.D", "IP destination address"]] }]]],', '}); return []; }, { sub: [["A.B.C.D", "IP destination address"]] }]]],'),
+]
+NODE += [
+ ("EN-07: the old route at distance 120 counts", "js/tickets/enterprise.js", "&& (t.ad == null ? 1 : t.ad) <= 170; }); },", "&& (t.ad == null ? 1 : t.ad) <= 100; }); },"),
+ ("EN-07: a static route of your own counts", "js/tickets/enterprise.js", "&& EN07.eigRight(b, v) && EN07.eigRight(b.startup, v) && EN07.usesEigrp(sim, v) && EN07.reach(sim, v); },", "&& EN07.eigRight(b, v) && EN07.eigRight(b.startup, v) && EN07.reach(sim, v); },"),
+ ("EN-07: the fix unsaved counts", "js/tickets/enterprise.js", "return EN07.staticOk(s, v) && EN07.staticOk(s.startup, v) && EN07.eigRight(b, v) && EN07.eigRight(b.startup, v) && ", "return EN07.staticOk(s, v) && EN07.eigRight(b, v) && "),
+ ("EN-07: a branch desk's ping proves it", "js/tickets/enterprise.js", 'return f.cmd === "ping" && f.dev === "spc1" && f.replies > 0 && f.ip === v.fs; },', 'return f.cmd === "ping" && f.replies > 0 && f.ip === v.fs; },'),
+ ("EN-07: the contractor's route planted in the running configuration only", "js/tickets/enterprise.js", '(kind === "floating" ? " 120" : ""), "end", "copy running-config startup-config", "", "exit"]);', '(kind === "floating" ? " 120" : ""), "end", "exit"]);'),
+ ("EN-07: EIGRP takes redistributed routes with no seed metric", "js/net/sim.js", "const m = X.metric || E.defMetric; if (!m) return;", "const m = X.metric || E.defMetric || { bw: 1000000, delay: 10, rel: 255, load: 1, mtu: 1500 };"),
+ ("EN-07: a wrong option left without its reason", "js/tickets/enterprise.js", 'why: "ipconfig on the counter PC: its lease from the shop router, its gateway the shop router, and it pings the shop router." }', 'why: "" }'),
+]
+PAGE += [
+ ("EN-07: the records leave out the shop", "js/tickets/enterprise.js", '    p.shop ? ["The repair shop (" + p.shop.name + ")", ', '    false ? ["The repair shop (" + p.shop.name + ")", '),
+]
+NODE += [
+ ("EN-08: Provider A's weight taken off counts", "js/tickets/enterprise.js", "return [n.ip, n.remoteAs, n.weight || 0, !!n.shutdown]; }).sort()) === JSON.stringify(want.nbrs.map(function (n) { return [n.ip, n.remoteAs, n.weight || 0, !!n.shutdown]; }).sort())", "return [n.ip, n.remoteAs, !!n.shutdown]; }).sort()) === JSON.stringify(want.nbrs.map(function (n) { return [n.ip, n.remoteAs, !!n.shutdown]; }).sort())"),
+ ("EN-08: the fix unsaved counts", "js/tickets/enterprise.js", "return EN08.nbrRight(sw, v) && EN08.nbrRight(sw.startup, v) && EN08.established(sim, v); },", "return EN08.nbrRight(sw, v) && EN08.established(sim, v); },"),
+ ("EN-08: Provider A's session in the summary proves it", "js/tickets/enterprise.js", 'return f.on === "edge" && new RegExp("^" + v.G.B.peer.replace', 'return f.on === "edge" && new RegExp("^" + v.G.A.peer.replace'),
+ ("EN-08: the contractor's neighbour planted in the running configuration only", "js/tickets/enterprise.js", '"configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"]).forEach(run);\n    sim.bump(); freeze(sim);\n    return { sim: sim, v: { kind: kind, plan: p, G: G,', '"configure terminal"].concat(lines, ["end", "exit"]).forEach(run);\n    sim.bump(); freeze(sim);\n    return { sim: sim, v: { kind: kind, plan: p, G: G,'),
+ ("EN-08: a session with the wrong AS comes up", "js/net/bgp.js", 'else if (nb.remoteAs !== P.as) { state = "Idle"; why = "wrong-as"; }', 'else if (false) { state = "Idle"; why = "wrong-as"; }'),
+ ("EN-08: a wrong option left without its reason", "js/tickets/enterprise.js", 'why: "A weight chooses between routes the router has; with no session to Provider B there\'s no route from B to choose: show ip bgp lists one default route." }', 'why: "" }'),
+]
+PAGE += [
+ ("EN-08: the records leave out the internet edge", "js/tickets/enterprise.js", '    p.bgp ? ["The internet edge (BGP)", ', '    false ? ["The internet edge (BGP)", '),
+]
+NODE += [
+ ("EN-09: a trace through Provider B proves it", "js/tickets/enterprise.js", "sim.d[f.dev].kind !== \"server\" && EN09.viaA(sim, v, f.dev, f.target); },", "sim.d[f.dev].kind !== \"server\"; },"),
+ ("EN-09: the fix unsaved counts", "js/tickets/enterprise.js", "return EN09.nbrRight(sw, v) && EN09.nbrRight(sw.startup, v) && EN09.viaA(sim, v); },", "return EN09.nbrRight(sw, v) && EN09.viaA(sim, v); },"),
+ ("EN-09: any weights that send traffic through A count", "js/tickets/enterprise.js", "return EN09.nbrRight(sw, v) && EN09.nbrRight(sw.startup, v) && EN09.viaA(sim, v); },", "return EN09.viaA(sim, v) && !(sw.bgp.nbrs || []).some(function (n) { return n.shutdown; }); },"),
+ ("EN-09: BGP ignores weight", "js/net/bgp.js", "if (a.weight !== b.weight) return a.weight > b.weight;", "if (false) return a.weight > b.weight;"),
+ ("EN-09: a wrong option left without its reason", "js/tickets/enterprise.js", 'why: "Translation follows the route: show ip route on the edge router sends the default to Provider B before anything is translated." }', 'why: "" }'),
 ]
 AAA = [
  ("the records' passwords faint on the enterprise card", "css/e4.css", ".office-recs dd { margin: 0; color: var(--ink);", ".office-recs dd { margin: 0; color: #9aa3b5;", "EN-01 the card with Rafiki's records"),

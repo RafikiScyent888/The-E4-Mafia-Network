@@ -17,6 +17,7 @@ import { Sim } from "../net/sim.js";
 import * as SV from "../net/svc.js";
 import { lxExec } from "../net/linux.js";
 import * as DH from "../net/dhcpd.js";
+import * as RT from "../net/rtcli.js";
 import * as MON from "../net/mon.js";
 import { snmpKey } from "../net/swcli.js";
 
@@ -71,9 +72,12 @@ export function enterpriseRecords(v, sim) {
     if (row[0] === "The edge router") return ["The edge router", p.edge.host + " · by SSH at " + (W ? W.out.edgeIp : gearAddr(p, "edge")) + ", its end of its link to the firewall · its console in the data room"];
     return row;
   }).concat([
-    W ? ["The firewall", W.host + " · by SSH from a desk PC at its inside address " + W.ins.ip] : null,
+    W ? ["The firewall", W.host + " · by SSH from a desk PC at its inside address " + W.ins.ip + " (the same login; enable password the enable secret) · outside " + W.out.ip + ", inside " + W.ins.ip + ", the screened subnet (dmz) " + W.dmz.ip + " · the outside list " + W.acl + ": HTTPS to the web server, and the branch's and the shop's networks"] : null,
+    W ? ["The website", W.web.site + " · the web server " + W.web.host + " at " + W.web.ip + " in the screened subnet · published at " + W.web.pub + " (HTTPS, port 443) by a static mapping on the edge router · from the internet: try it from the field laptop, out at a customer's site (curl -k by address: the certificate is for the site's name)"] : null,
     ["Time and logs", "every switch and router keeps its time from the file server (ntp server " + fs + ") and logs to it (logging host " + fs + ", at the default level, informational): the server writes each line into /var/log/syslog with the time it got it and the address it came from"],
     p.branch ? ["The branch (" + p.branch.name + ")", p.branch.host + " · by SSH at " + p.branch.lan.gw + " from a branch desk, or at " + p.branch.link.br + " · the leased line: HQ's edge router " + p.branch.hqPort + " " + p.branch.link.hq + ", the branch " + p.branch.brPort + " " + p.branch.link.br + ", mask " + p.branch.link.mask + " · the VPN to the edge router over the branch's internet fibre, the backup · OSPF, process 1, area 0, across both, the line preferred · branch PCs 1 and 2 on the branch switch, " + p.branch.lan.net + "/24, gateway " + p.branch.lan.gw] : null,
+    p.shop ? ["The repair shop (" + p.shop.name + ")", p.shop.host + " · by SSH at " + p.shop.lan.gw + " from the shop's counter PC, or at " + p.shop.link.shop + " · its own logins, from its old contractor's handover sheet: user " + p.shop.user + ", password " + p.shop.userPw + ", enable secret " + p.shop.secret + ", console password " + p.shop.console + " · EIGRP, autonomous system " + p.shop.as + ", joined to OSPF at the branch router, which redistributes each into the other (into EIGRP at the network team's seed metric) · the run through the wall: the branch " + p.shop.brPort + " " + p.shop.link.br + ", the shop " + p.shop.shopPort + " " + p.shop.link.shop + " · the counter PC on the shop's network " + p.shop.lan.net + "/24, its address from the shop router · the old VPN box (" + p.shop.lan.vpn + ") went back with the cancelled line"] : null,
+    p.bgp ? ["The internet edge (BGP)", "the edge router in AS " + p.bgp.as + " · Provider A, " + p.bgp.A.name + ": AS " + p.bgp.A.as + ", its end " + p.bgp.A.peer + ", ours " + p.bgp.A.ours + " on " + p.bgp.A.port + ", preferred (weight " + p.bgp.weight + ") · Provider B, " + p.bgp.B.name + ": AS " + p.bgp.B.as + ", its end " + p.bgp.B.peer + ", ours " + p.bgp.B.ours + " on " + p.bgp.B.port + ", the backup · our public block " + p.bgp.block.net + "/29 advertised to both · each provider sends a default route"] : null,
     p.mon ? ["Monitoring (SNMPv3)", "user " + p.mon.user + " in group " + p.mon.group + " (v3, encryption required) on every switch and router · authentication SHA, passphrase " + p.mon.authPw + " · privacy AES 128, passphrase " + p.mon.privPw + " · polled from the file server (snmpget, snmpwalk at authPriv); informs to the file server"] : null
   ].filter(Boolean));
 }
@@ -541,5 +545,278 @@ const EN06 = {
   }
 };
 
-export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06];
+/* ---------------------------------------------------------------- EN-07 */
+/* The repair shop's counter can't open the job sheets on the file server. The shop (EN-J4) runs its old contractor's EIGRP, joined to our
+   OSPF at the branch router, which redistributes each into the other; the shop router reaches the file server's network by what EIGRP
+   learned (external, distance 170). On Friday two people worked on it: the shop's old contractor "put back a route from his notes" on the
+   shop router, the static route to the old VPN box (gone with the cancelled line): at distance 1, or at 120 ("a backup route"), either way
+   beating EIGRP's 170; or our contractor tidied the branch router and typed its redistribution into EIGRP without the seed metric, so
+   nothing from OSPF goes into EIGRP at all. The fix: at its source, saved; then the counter reaching the file server. */
+const shopSrv = function (p) { return { net: p.srv.fsrv.ip.replace(/\.\d+$/, ".0"), mask: "255.255.255.0" }; };
+const EN07 = {
+  id: "EN-07", n: "07", level: 5, site: "shop", tier: "common", title: "The repair shop's counter can't open the job sheets", priority: 2, due: "2 h",
+  kinds: ["static", "floating", "metric"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, P = p.shop, r = rng(hash("EN-07:" + seed)), kind = r.pick(EN07.kinds), sn = shopSrv(p), fs = p.srv.fsrv.ip;
+    const eig0 = JSON.stringify(sim.d.brt.sw.eigrp), run = function (from, lines) { lines.forEach(function (l) { exec(sim, from, l); }); };
+    if (kind === "metric") run("bpc1", ["ssh " + p.user + "@" + p.branch.lan.gw, p.userPw, "enable", p.secret, "configure terminal", "router eigrp " + P.as, "no redistribute ospf 1", "redistribute ospf 1", "end", "copy running-config startup-config", "", "exit"]);
+    else run("spc1", ["ssh " + P.user + "@" + P.lan.gw, P.userPw, "enable", P.secret, "configure terminal", "ip route " + sn.net + " " + sn.mask + " " + P.lan.vpn + (kind === "floating" ? " 120" : ""), "end", "copy running-config startup-config", "", "exit"]);
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, shop: P.name, host: P.host, gw: P.lan.gw, vpn: P.lan.vpn, as: P.as, sn: sn, fs: fs, eig0: eig0, brGw: p.branch.lan.gw } };
+  },
+  brief(v) { return { quote: "Since Friday the counter at " + v.shop + " can't open the job sheets on the file server. On Friday afternoon two people worked on the routers: the shop's old contractor did something on the shop router (\"put back a route from my notes\"), and our contractor tidied the branch router next door. Both say what they did can't have done this." }; },
+  mason: "Two routing protocols meet at the branch router, and the shop router picks from what it knows. Read the shop router's table for the file server's address: where it sends it, and how it learned that.",
+  affected: function () { return "spc1"; },
+  options(v) {
+    const all = {
+      static: { id: "static", text: "The shop router has a static route to the file server's network again, to the old VPN box, and it beats what EIGRP learned" },
+      floating: { id: "floating", text: "The shop router's route to the old VPN box came back as a backup route, but at a distance still lower than EIGRP's external 170, so it wins" },
+      metric: { id: "metric", text: "The branch router's redistribution of OSPF into EIGRP has no seed metric, so nothing from HQ goes into EIGRP for the shop to learn" }
+    };
+    const why = {
+      static: v.kind === "metric" ? "show ip route on the shop router has no static route for the file server's network: it has no route to it at all." : "",
+      floating: v.kind === "metric" ? "show running-config | include ip route on the shop router: no route to the file server's network, at any distance." : "show ip route on the shop router: the static route's distance is 1, the default for a static route [1/0].",
+      metric: "show ip eigrp topology on the shop router lists the file server's network, learned from the branch router (D EX): the branch hands it over."
+    };
+    if (v.kind === "floating") why.static = "show ip route " + v.fs + " on the shop router: the static route is at distance 120 [120/0], not a static route's default of 1.";
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN07.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "run", text: "The run through the wall between the shop and the branch is down", why: "show ip eigrp neighbors on the shop router lists the branch router across the run, and the branch router's end answers a ping." },
+      { id: "nat", text: "HQ's edge router doesn't translate the shop's network any more", why: "The file server is inside: nothing between the shop and the file server is translated. Only traffic out to the internet goes through the edge router's translation." },
+      { id: "lease", text: "The counter PC lost its address over the weekend", why: "ipconfig on the counter PC: its lease from the shop router, its gateway the shop router, and it pings the shop router." }
+    ]);
+  },
+  rung1(v) { return "From the counter PC: tracert -d to the file server. Then SSH to the shop router (its own logins, on the card): show ip route " + v.fs + ", show ip route, show running-config | include ip route; and on the branch router, show running-config | section eigrp."; },
+  rung2() { return "Of two routes to the same network, a router keeps the one with the lower administrative distance (connected 0, static 1, EIGRP 90, OSPF 110, EIGRP external 170), whatever its metric; a static route can carry a distance of its own. And EIGRP takes nothing redistributed without a seed metric."; },
+  fixHints(v) { return ["show ip route for the file server's address on the shop router: which route it uses, and its distance in brackets.", "The records: the shop router reaches HQ by what EIGRP learns from the branch router; the old VPN box is gone.", "Put it right on the router where it went wrong, and save."]; },
+  staticOk(c, v) { return !(c.routes || []).some(function (t) { return t.net === v.sn.net && t.mask === v.sn.mask && (t.ad == null ? 1 : t.ad) <= 170; }); },
+  usesEigrp(sim, v) { const R = sim.rtView("srt"), rt = RT.lookup(R, v.fs, sim.rtLive("srt")); return !!rt && /^D/.test(rt.code); },
+  eigRight(c, v) { const a = c && c.eigrp, b = JSON.parse(v.eig0); return !!a && JSON.stringify(a.redist || null) === JSON.stringify(b.redist || null) && a.as === b.as; },
+  reach(sim, v) { const r = sim.route("spc1", v.fs); return !!r && !r.fail && !!(r.local || r.routed); },
+  exhibits(sim, v) { return !EN07.reach(sim, v); },
+  fixed(sim, v) { const s = sim.d.srt.sw, b = sim.d.brt.sw; return EN07.staticOk(s, v) && EN07.staticOk(s.startup, v) && EN07.eigRight(b, v) && EN07.eigRight(b.startup, v) && EN07.usesEigrp(sim, v) && EN07.reach(sim, v); },
+  partial(v, sim) {
+    const s = sim.d.srt.sw, b = sim.d.brt.sw;
+    if (!EN07.usesEigrp(sim, v)) return "The counter reaches the file server, but the shop router doesn't get there by what EIGRP learned: a route typed by hand won't follow the network when it changes.";
+    if (!EN07.eigRight(b, v)) return "The counter reaches the file server, but the branch router's redistribution isn't the records' one (OSPF into EIGRP at the network team's seed metric).";
+    if (!EN07.staticOk(s.startup, v) || !EN07.eigRight(b.startup, v)) return "The counter works again, but a saved configuration still has Friday's change: after a reload the job sheets go again.";
+    return "It works, but not the way the records have it.";
+  },
+  proves(f, sim, v) { return f.cmd === "ping" && f.dev === "spc1" && f.replies > 0 && f.ip === v.fs; },
+  proofText: "a ping from the shop's counter PC to the file server that gets replies",
+  evidence: [
+    { id: "trace", test: function (f, v) { return f.cmd === "tracert" && f.dev === "spc1" && f.ok === false; }, text: function (f, v) { return v.kind === "metric" ? "tracert from the counter PC: the shop router has no way on to the file server" : "tracert from the counter PC: past the shop router, nothing answers"; } },
+    { id: "route", test: function (f, v) { return f.on === "srt" && /Routing entry for|Gateway of last resort|% Network not in table/.test(devOut(f)); }, text: function (f, v) { return { static: "show ip route on the shop router: the file server's network by a static route via " + v.vpn + " [1/0]", floating: "show ip route on the shop router: the file server's network by a static route via " + v.vpn + " [120/0]", metric: "show ip route on the shop router: no route to the file server's network, and no D EX routes at all" }[v.kind]; } },
+    { id: "brcfg", test: function (f, v) { return f.on === "brt" && /router eigrp/.test(devOut(f)); }, text: function (f, v) { return v.kind === "metric" ? "the branch router's EIGRP: redistribute ospf 1, with no metric" : "the branch router's EIGRP: redistribute ospf 1 with the seed metric"; } }
+  ],
+  summary(v) {
+    return v.kind === "metric"
+      ? { cause: "On Friday our contractor retyped the branch router's redistribution as redistribute ospf 1 with no metric, and saved it. EIGRP takes nothing redistributed without a seed metric, so the shop router learned nothing from HQ: no route to the file server's network, and no way out.", fix: "On the branch router: router eigrp " + v.as + ", redistribute ospf 1 metric with the network team's seed (bandwidth, delay, reliability, load, MTU), saved. The shop router learns HQ's networks again (D EX)." }
+      : { cause: "On Friday the shop's old contractor put back ip route " + v.sn.net + " " + v.sn.mask + " " + v.vpn + (v.kind === "floating" ? " 120" : "") + " on the shop router, from his notes, and saved it: a static route at distance " + (v.kind === "floating" ? "120" : "1") + " beats what EIGRP learned from outside (170), and its next hop, the old VPN box, went back with the cancelled line.", fix: "On the shop router (its own logins): no ip route " + v.sn.net + " " + v.sn.mask + " " + v.vpn + (v.kind === "floating" ? " 120" : "") + ", saved. show ip route " + v.fs + ": D EX, from the branch router." };
+  }
+};
+
+/* ---------------------------------------------------------------- EN-08 */
+/* Provider A takes its line down for maintenance tonight; will the internet stay up? The edge router has two BGP sessions (EN-J5): A,
+   preferred by weight, and B, the backup. The backup's session hasn't been up since Friday, so tonight everyone would be cut off. On
+   Friday B asked for the session to be shut during their own maintenance window, and a contractor did it at our end; when he "opened it
+   again" he retyped the neighbour from memory: the session left shut, or B's AS number typed wrong (refused with a notification), or B's
+   address typed wrong (nothing answers there). The fix: the neighbour as the records have it, saved; then the session established. */
+const EN08 = {
+  id: "EN-08", n: "08", level: 5, site: "ispB", tier: "common", title: "Provider A's maintenance tonight: will the internet stay up?", priority: 1, due: "4 h",
+  kinds: ["shut", "as", "ip"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, G = p.bgp, r = rng(hash("EN-08:" + seed)), kind = r.pick(EN08.kinds);
+    const badAs = G.B.as + 1, badIp = G.B.net.replace(/\.\d+$/, function (m) { return "." + (+m.slice(1) - 3); });
+    const bgp0 = JSON.stringify(sim.d.edge.sw.bgp), at = p.fw.out.edgeIp;
+    const lines = kind === "shut" ? ["router bgp " + G.as, "neighbor " + G.B.peer + " shutdown"]
+      : kind === "as" ? ["router bgp " + G.as, "no neighbor " + G.B.peer, "neighbor " + G.B.peer + " remote-as " + badAs]
+      : ["router bgp " + G.as, "no neighbor " + G.B.peer, "neighbor " + badIp + " remote-as " + G.B.as];
+    const run = function (l) { exec(sim, "sd1", l); };
+    ["ssh " + p.user + "@" + at, p.userPw, "enable", p.secret, "configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"]).forEach(run);
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, G: G, at: at, badAs: badAs, badIp: badIp, bgp0: bgp0 } };
+  },
+  brief(v) { return { quote: "Provider A (" + v.G.A.name + ") is taking our line down for maintenance tonight from ten till two. We pay Provider B (" + v.G.B.name + ") to carry us when A is down: check it will, before tonight. B shut our session on Friday for their own maintenance, and asked us to shut our end too; our contractor did, and says he opened it again afterwards." }; },
+  mason: "A backup you haven't tested isn't a backup. Ask the edge router how each BGP session is, then compare what it's told about Provider B with the records.",
+  affected: function () { return "sd1"; },
+  options(v) {
+    const all = {
+      shut: { id: "shut", text: "Our end of the session with Provider B is still shut down from Friday" },
+      as: { id: "as", text: "Provider B's AS number was retyped wrong at our end, so B refuses the session" },
+      ip: { id: "ip", text: "Provider B's address was retyped wrong at our end, so we ask for the session where nothing answers" }
+    };
+    const why = {
+      shut: "show ip bgp summary on the edge router doesn't say Idle (Admin) for Provider B: the session isn't shut.",
+      as: v.kind === "ip" ? "The neighbour our end is set up for carries B's AS from the records; it's the address that's not B's." : "show ip bgp summary lists Provider B with its AS from the records, " + v.G.B.as + ".",
+      ip: "show ip bgp summary lists Provider B at its address from the records, " + v.G.B.peer + "."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN08.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "line", text: "Provider B's line is down", why: "show interfaces " + v.G.B.port + " on the edge router is up, line protocol up, and B's end, " + v.G.B.peer + ", answers a ping from the edge router." },
+      { id: "ouras", text: "Our own AS number was typed wrong in the tidy-up", why: "show ip bgp summary: local AS number " + v.G.as + ", the records', and Provider A's session is established with it." },
+      { id: "weight", text: "Provider A's weight stops the edge router using Provider B", why: "A weight chooses between routes the router has; with no session to Provider B there's no route from B to choose: show ip bgp lists one default route." }
+    ]);
+  },
+  rung1(v) { return "SSH to the edge router (its address on the card): show ip bgp summary, and Provider B's line in it; then show running-config | section bgp, against the records."; },
+  rung2() { return "A BGP session is established only when both ends are set up for each other: the right address, each other's AS number, and neither end shut. Idle (Admin) is shut; Idle is refused; Active is asking where nothing answers."; },
+  fixHints(v) { return ["show ip bgp summary on the edge router: Provider B's state.", "The records: Provider B's AS number and its end's address.", "Put the neighbour right as the records have it, and save."]; },
+  nbrRight(c, v) { const b = c && c.bgp; if (!b) return false; const want = JSON.parse(v.bgp0); return JSON.stringify((b.nbrs || []).map(function (n) { return [n.ip, n.remoteAs, n.weight || 0, !!n.shutdown]; }).sort()) === JSON.stringify(want.nbrs.map(function (n) { return [n.ip, n.remoteAs, n.weight || 0, !!n.shutdown]; }).sort()) && b.as === want.as; },
+  established(sim, v) { const R = sim.bgpOf ? sim.bgpOf("edge") : null; return !!R && R.sessions.some(function (x) { return x.ip === v.G.B.peer && x.state === "Established"; }); },
+  exhibits(sim, v) { return !EN08.established(sim, v); },
+  fixed(sim, v) { const sw = sim.d.edge.sw; return EN08.nbrRight(sw, v) && EN08.nbrRight(sw.startup, v) && EN08.established(sim, v); },
+  partial(v, sim) {
+    const sw = sim.d.edge.sw;
+    if (!EN08.nbrRight(sw, v)) return "Provider B's session is up, but the edge router's BGP isn't as the records have it: the two providers' neighbours, A preferred, and nothing else.";
+    if (!EN08.nbrRight(sw.startup, v)) return "The session is up, but the edge router's saved configuration still has Friday's neighbour: after a reload, no backup again.";
+    return "It works, but not the way the records have it.";
+  },
+  /* show ip bgp summary on the edge router with Provider B's session established (a prefix count where the state would be) */
+  proves(f, sim, v) { const o = devOut(f); return f.on === "edge" && new RegExp("^" + v.G.B.peer.replace(/\./g, "\\.") + "\\s+4\\s+" + v.G.B.as + "\\s.*\\s\\d+\\s*$", "m").test(o) && EN08.established(sim, v); },
+  proofText: "show ip bgp summary on the edge router, Provider B's session established",
+  evidence: [
+    { id: "sum", test: function (f, v) { return f.on === "edge" && /State\/PfxRcd/.test(devOut(f)) && !EN08.proves(f, null, v); }, text: function (f, v) { return { shut: "show ip bgp summary on the edge router: Provider B's session Idle (Admin)", as: "show ip bgp summary on the edge router: Provider B's session Idle, its AS given as " + v.badAs, ip: "show ip bgp summary on the edge router: a neighbour at " + v.badIp + ", Active" }[v.kind]; } },
+    { id: "one", test: function (f, v) { return f.on === "edge" && /Network\s+Next Hop/.test(devOut(f)) && devOut(f).indexOf(v.G.B.peer) < 0; }, text: function () { return "show ip bgp on the edge router: one default route, Provider A's"; } },
+    { id: "cfg", test: function (f, v) { return f.on === "edge" && /router bgp/.test(devOut(f)); }, text: function (f, v) { return { shut: "the edge router's BGP: neighbor " + v.G.B.peer + " shutdown", as: "the edge router's BGP: neighbor " + v.G.B.peer + " remote-as " + v.badAs, ip: "the edge router's BGP: neighbor " + v.badIp + " remote-as " + v.G.B.as }[v.kind]; } }
+  ],
+  summary(v) {
+    const how = { shut: "left the session with Provider B shut (neighbor " + v.G.B.peer + " shutdown)", as: "retyped Provider B's neighbour with AS " + v.badAs + " for " + v.G.B.as + ": B's OPEN carries its real AS, so our end refused it", ip: "retyped Provider B's neighbour at " + v.badIp + " for " + v.G.B.peer + ": nothing answers BGP there" };
+    return { cause: "On Friday our contractor " + how[v.kind] + ", and saved it. Provider A carried everything, so nobody noticed: tonight, with A down, the internet would have gone with it.", fix: "On the edge router: router bgp " + v.G.as + ", " + { shut: "no neighbor " + v.G.B.peer + " shutdown", as: "neighbor " + v.G.B.peer + " remote-as " + v.G.B.as, ip: "no neighbor " + v.badIp + ", neighbor " + v.G.B.peer + " remote-as " + v.G.B.as }[v.kind] + ", saved. show ip bgp summary: Provider B established, its default route a valid backup." };
+  }
+};
+
+/* ---------------------------------------------------------------- EN-09 */
+/* Provider B's bill: all our traffic has left through the backup since Friday. The edge router prefers Provider A by weight (200 on A's
+   neighbour, EN-J5); with equal weights the tie goes on down BGP's list to the lower router ID, Provider B's. On Friday a contractor
+   "tested the failover": he took A's weight off and never put it back, or moved it to B's neighbour, or gave B a weight above A's (300).
+   Saved each time. The internet works, through the provider that bills by the gigabyte. The fix: the weights as the records have them,
+   saved; then a trace out through Provider A. */
+const EN09 = {
+  id: "EN-09", n: "09", level: 5, site: "ispA", tier: "common", title: "Provider B's bill tripled: everything leaves through the backup", priority: 2, due: "1 day",
+  kinds: ["removed", "moved", "higher"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, G = p.bgp, r = rng(hash("EN-09:" + seed)), kind = r.pick(EN09.kinds), at = p.fw.out.edgeIp, bgp0 = JSON.stringify(sim.d.edge.sw.bgp);
+    const lines = ["router bgp " + G.as].concat(kind === "removed" ? ["no neighbor " + G.A.peer + " weight " + G.weight] : kind === "moved" ? ["no neighbor " + G.A.peer + " weight " + G.weight, "neighbor " + G.B.peer + " weight " + G.weight] : ["neighbor " + G.B.peer + " weight 300"]);
+    const run = function (l) { exec(sim, "sd1", l); };
+    ["ssh " + p.user + "@" + at, p.userPw, "enable", p.secret, "configure terminal"].concat(lines, ["end", "clear ip bgp *", "copy running-config startup-config", "", "exit"]).forEach(run);
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, G: G, at: at, bgp0: bgp0 } };
+  },
+  brief(v) { return { quote: "Provider B's (" + v.G.B.name + ") bill for November is three times last month's, and they say all our traffic has gone through them since Friday evening. B is our backup, paid by the gigabyte; A carries us at a flat rate. Nothing's down. On Friday our contractor tested that we'd fail over to B, and says he put everything back afterwards." }; },
+  mason: "Two providers, two default routes, and the router keeps one. Find out which it keeps now, then why: BGP goes down its list in order until something differs.",
+  affected: function () { return "sd1"; },
+  options(v) {
+    const all = {
+      removed: { id: "removed", text: "Provider A's weight was taken off, so the two routes tie on weight and the tie goes to Provider B" },
+      moved: { id: "moved", text: "The weight that makes Provider A preferred was moved to Provider B's neighbour" },
+      higher: { id: "higher", text: "Provider B's neighbour was given a weight higher than Provider A's" }
+    };
+    const why = {
+      removed: "show ip bgp on the edge router still lists a weight on one of the two default routes: they don't tie on weight.",
+      moved: v.kind === "removed" ? "Neither provider's route carries the weight now: show ip bgp lists both default routes at weight 0." : "show ip bgp: Provider A's route still carries its weight of " + v.G.weight + "; B's carries a higher one.",
+      higher: v.kind === "removed" ? "Neither provider's route carries a weight: show ip bgp lists both default routes at weight 0." : "Provider A's route carries no weight at all now: show ip bgp lists it at 0, and B's at " + v.G.weight + ", the weight A used to have."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN09.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "adown", text: "Provider A's session went down, so the edge router fell back to B", why: "show ip bgp summary on the edge router: Provider A's session is established and sends its default route." },
+      { id: "ospf", text: "The edge router's default route into OSPF now comes from Provider B's line", why: "OSPF hands on whatever default the edge router itself uses: the choice between the providers is made in the edge router's BGP, not in OSPF." },
+      { id: "nat", text: "The edge router's translation sends everything out of Provider B's port", why: "Translation follows the route: show ip route on the edge router sends the default to Provider B before anything is translated." }
+    ]);
+  },
+  rung1(v) { return "From a desk: tracert -d to an internet address, and which provider's address comes after the edge router. Then SSH to the edge router: show ip bgp (the Weight column), and show running-config | section bgp, against the records."; },
+  rung2() { return "BGP keeps one best path, chosen in order: the highest weight, then the highest local preference, the shortest AS path, and on down the list, the last tie going to the lower router ID. Weight is local to the router and set per neighbour."; },
+  fixHints(v) { return ["show ip bgp on the edge router: which default route is best (>), and the weights.", "The records: Provider A preferred by its weight; Provider B the backup.", "Put the weights back as the records have them, and save."]; },
+  nbrRight(c, v) { return EN08.nbrRight(c, v); },
+  viaA(sim, v, dev, ip) { const r = sim.route(dev || "sd1", ip || "8.8.8.8"); return !!r && !r.fail && (r.hops || []).indexOf(v.G.A.peer) >= 0; },
+  exhibits(sim, v) { return !EN09.viaA(sim, v) && EN08.established(sim, Object.assign({}, v, { G: v.G })); },
+  fixed(sim, v) { const sw = sim.d.edge.sw; return EN09.nbrRight(sw, v) && EN09.nbrRight(sw.startup, v) && EN09.viaA(sim, v); },
+  partial(v, sim) {
+    const sw = sim.d.edge.sw;
+    if (!EN09.nbrRight(sw, v)) return "Traffic leaves through Provider A again, but the edge router's weights aren't as the records have them: " + v.G.weight + " on A's neighbour, none on B's.";
+    if (!EN09.nbrRight(sw.startup, v)) return "Traffic leaves through Provider A again, but the edge router's saved configuration still has Friday's weights: after a reload it's all back on B.";
+    return "It works, but not the way the records have it.";
+  },
+  /* a trace from a desk to the internet out through Provider A */
+  proves(f, sim, v) { return f.cmd === "tracert" && f.ok === true && sim.d[f.dev] && sim.d[f.dev].kind !== "server" && EN09.viaA(sim, v, f.dev, f.target); },
+  proofText: "a trace from a desk to the internet, out through Provider A",
+  evidence: [
+    { id: "trace", test: function (f, v, sim) { return f.cmd === "tracert" && f.ok === true && !EN09.viaA(sim, v, f.dev, f.target); }, text: function (f, v) { return "tracert from a desk to the internet: out through Provider B (" + v.G.B.peer + ")"; } },
+    { id: "best", test: function (f, v) { return f.on === "edge" && /Network\s+Next Hop/.test(devOut(f)); }, text: function (f, v) { return { removed: "show ip bgp on the edge router: both default routes at weight 0, B's best", moved: "show ip bgp on the edge router: B's default route at weight " + v.G.weight + ", best; A's at 0", higher: "show ip bgp on the edge router: B's default route at weight 300, best; A's at " + v.G.weight }[v.kind]; } },
+    { id: "cfg", test: function (f, v) { return f.on === "edge" && /router bgp/.test(devOut(f)); }, text: function (f, v) { return { removed: "the edge router's BGP: no weight on either neighbour", moved: "the edge router's BGP: neighbor " + v.G.B.peer + " weight " + v.G.weight, higher: "the edge router's BGP: neighbor " + v.G.B.peer + " weight 300" }[v.kind]; } }
+  ],
+  summary(v) {
+    const how = { removed: "took Provider A's weight off (no neighbor " + v.G.A.peer + " weight " + v.G.weight + ") and never put it back: with the weights tied, BGP went on down its list to the lower router ID, Provider B's", moved: "moved the weight to Provider B's neighbour", higher: "gave Provider B's neighbour weight 300, above A's " + v.G.weight };
+    return { cause: "On Friday our contractor, testing the failover, " + how[v.kind] + ", and saved it. BGP kept B's default route as the best, so everything left through the provider that bills by the gigabyte.", fix: "On the edge router: router bgp " + v.G.as + ", " + { removed: "neighbor " + v.G.A.peer + " weight " + v.G.weight, moved: "no neighbor " + v.G.B.peer + " weight " + v.G.weight + ", neighbor " + v.G.A.peer + " weight " + v.G.weight, higher: "no neighbor " + v.G.B.peer + " weight 300" }[v.kind] + ", saved (and clear ip bgp * so the new weights are used). tracert from a desk: out through Provider A." };
+  }
+};
+
+/* ---------------------------------------------------------------- EN-10 */
+/* The website is down for customers since Friday's change window, and fine from the office. The website (EN-J6): the web server in the
+   screened subnet, published at the block's last public address by a static mapping on the edge router (HTTPS only), let in by the
+   firewall's outside list. On Friday two people changed things: the firewall's list was "tidied" (its HTTPS line retyped as http, port
+   80), or the list was bound to the dmz interface instead of the outside one, or the edge router's mapping was retyped for port 80. From
+   inside, a desk reaches the web server at its own address and sees nothing wrong. The fix: at its source, saved; then curl from outside. */
+/* the firewall's lists and where each is bound (an interface's aclIn), as one key */
+const fwKey = function (c) { const A = c.acls || {}; return JSON.stringify({ acls: Object.keys(A).sort().map(function (k) { return k + "=" + (A[k].lines || []).map(function (e) { return JSON.stringify(e); }).sort().join("|"); }), bound: Object.keys(c.ifs || {}).sort().map(function (n) { return n + ":" + (c.ifs[n].aclIn || ""); }) }); };   /* the lines in any order: none of the records' lines overlaps another for what comes in from outside */
+const EN10 = {
+  id: "EN-10", n: "10", level: 5, site: "dc", tier: "common", title: "The website is down for customers, and fine from the office", priority: 1, due: "1 h",
+  kinds: ["acl", "group", "nat"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, W = p.fw, r = rng(hash("EN-10:" + seed)), kind = r.pick(EN10.kinds);
+    const fw0 = fwKey(sim.d.fw.sw), nat0 = JSON.stringify(sim.d.edge.sw.statics || []);
+    const run = function (l) { exec(sim, "sd1", l); };
+    if (kind === "nat") ["ssh " + p.user + "@" + W.out.edgeIp, p.userPw, "enable", p.secret, "configure terminal", "no ip nat inside source static tcp " + W.web.ip + " 443 " + W.web.pub + " 443", "ip nat inside source static tcp " + W.web.ip + " 80 " + W.web.pub + " 80", "end", "copy running-config startup-config", "", "exit"].forEach(run);
+    else ["ssh " + p.user + "@" + W.ins.ip, p.userPw, "enable", p.secret, "configure terminal"].concat(kind === "acl"
+      ? ["no access-list " + W.acl + " extended permit tcp any host " + W.web.ip + " eq https", "access-list " + W.acl + " extended permit tcp any host " + W.web.ip + " eq http"]
+      : ["no access-group " + W.acl + " in interface outside", "access-group " + W.acl + " in interface dmz"], ["end", "write memory", "exit"]).forEach(run);
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, W: W, fw0: fw0, nat0: nat0 } };
+  },
+  brief(v) { return { quote: "Customers have been ringing since Saturday: " + v.W.web.site + " won't load. From the office it's fine. Friday evening was our change window: our contractor tidied the firewall's rules, and the provider's engineer was in looking at the edge router. Both say they changed nothing to do with the website." }; },
+  mason: "Fine from inside, broken from outside: the difference is the way in. Test from where the customers are, then follow their path in, one box at a time.",
+  affected: function () { return "rlap"; },
+  options(v) {
+    const all = {
+      acl: { id: "acl", text: "The firewall's outside list now lets in port 80 to the web server, not HTTPS" },
+      group: { id: "group", text: "The firewall's outside list is bound to the wrong interface, so nothing coming in from outside meets it" },
+      nat: { id: "nat", text: "The edge router's mapping for the website's public address now sends port 80, not HTTPS, to the web server" }
+    };
+    const why = {
+      acl: "show access-list on the firewall: the outside list's first line still lets in tcp to the web server eq https.",
+      group: "show running-config access-group on the firewall: the outside list is bound in on the outside interface.",
+      nat: "show ip nat translations on the edge router: the website's public address maps tcp 443 to the web server's 443."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN10.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "web", text: "The web server's own HTTPS service stopped", why: "curl from a desk to the web server's own address gets the site: it's serving." },
+      { id: "dns", text: "The website's name no longer points at its public address", why: "curl from the field laptop straight to the public address fails as well: the name isn't in the way." },
+      { id: "isp", text: "Provider A is blocking HTTPS to our block", why: "Traffic to our block crosses the edge router (show ip nat translations, the firewall's counters): it reaches us and stops inside our own boxes." }
+    ]);
+  },
+  rung1(v) { return "From the field laptop: curl -k -I https://" + v.W.web.pub + ". From a desk: curl -k -I https://" + v.W.web.ip + " (-k: the certificate is for the site's name, not an address). Then the way in: the edge router's show ip nat translations, the firewall's show access-list and show running-config access-group, and its packet-tracer."; },
+  rung2() { return "From the internet a request goes to the public address, is mapped on the edge router to the server's own address and port, and must be let in by the list bound in on the firewall's outside interface. Each step matches the port as well as the address."; },
+  fixHints(v) { return ["Where it stops on the way in: packet-tracer input outside on the firewall says which phase drops it.", "The records: HTTPS, port 443, mapped on the edge router and let in from outside.", "Put it right on the box where it went wrong, and save."]; },
+  fwRight(c, v) { return !!c && fwKey(c) === v.fw0; },
+  natRight(c, v) { return !!c && JSON.stringify(c.statics || []) === v.nat0; },
+  outsideOk(sim, v) { const r = sim.fromInternet(v.W.web.pub, 443); return !!r && r.ok; },
+  exhibits(sim, v) { return !EN10.outsideOk(sim, v); },
+  fixed(sim, v) { const f = sim.d.fw.sw, e = sim.d.edge.sw; return EN10.fwRight(f, v) && EN10.fwRight(f.startup, v) && EN10.natRight(e, v) && EN10.natRight(e.startup, v) && EN10.outsideOk(sim, v); },
+  partial(v, sim) {
+    const f = sim.d.fw.sw, e = sim.d.edge.sw;
+    if (!EN10.fwRight(f, v)) return "The website loads from outside, but the firewall's rules aren't as the records have them: HTTPS to the web server, from outside, and nothing more.";
+    if (!EN10.natRight(e, v)) return "The website loads from outside, but the edge router's mapping isn't the records' one: HTTPS on the block's last address, to the web server's 443.";
+    return "The website loads, but a saved configuration still has Friday's change: after a reload it's down again.";
+  },
+  /* curl to the public address from outside (the field laptop), answered */
+  proves(f, sim, v) { return f.cmd === "curl" && f.dev === "rlap" && f.ok === true && f.host === v.W.web.pub; },
+  proofText: "curl from the field laptop to the website's public address, answered",
+  evidence: [
+    { id: "out", test: function (f, v) { return f.cmd === "curl" && f.dev === "rlap" && f.ok === false && f.host === v.W.web.pub; }, text: function () { return "curl from the field laptop to the website's public address: couldn't connect"; } },
+    { id: "in", test: function (f, v) { return f.cmd === "curl" && f.dev !== "rlap" && f.ok === true && f.host === v.W.web.ip; }, text: function () { return "curl from a desk to the web server's own address: the site"; } },
+    { id: "fw", test: function (f, v) { return f.on === "fw" && (/access-list|access-group|Phase/.test(devOut(f))); }, text: function (f, v) { return { acl: "the firewall's outside list: tcp to the web server eq http (80), no HTTPS", group: "the firewall: the outside list bound in on the dmz interface, nothing on outside", nat: "the firewall's outside list: HTTPS to the web server, as the records have it" }[v.kind]; } },
+    { id: "nat", test: function (f, v) { return f.on === "edge" && /static|Inside global|tcp /.test(devOut(f)) && devOut(f).indexOf(v.W.web.pub) >= 0; }, text: function (f, v) { return v.kind === "nat" ? "the edge router's mapping: the website's public address, port 80" : "the edge router's mapping: the website's public address, port 443"; } }
+  ],
+  summary(v) {
+    const how = { acl: "our contractor retyped the firewall's outside list's first line as tcp to the web server eq http: HTTPS from the internet met no line that let it in, and the list's implicit deny dropped it", group: "our contractor bound the outside list in on the dmz interface: the outside interface had no list, and a firewall lets nothing in from a lower security level without one", nat: "the edge router's mapping was retyped for port 80: HTTPS to the public address matched no mapping, so nothing sent it on to the web server" };
+    return { cause: "On Friday " + how[v.kind] + ". It was saved. From inside, desks reach the web server at its own address, so nobody in the office noticed.", fix: { acl: "On the firewall: no access-list " + v.W.acl + " extended permit tcp any host " + v.W.web.ip + " eq http, access-list " + v.W.acl + " extended permit tcp any host " + v.W.web.ip + " eq https, write memory.", group: "On the firewall: no access-group " + v.W.acl + " in interface dmz, access-group " + v.W.acl + " in interface outside, write memory.", nat: "On the edge router: no ip nat inside source static tcp " + v.W.web.ip + " 80 " + v.W.web.pub + " 80, ip nat inside source static tcp " + v.W.web.ip + " 443 " + v.W.web.pub + " 443, saved." }[v.kind] + " curl from the field laptop: the site." };
+  }
+};
+
+export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08, EN09, EN10];
 export const ENTERPRISE_COMING = [];

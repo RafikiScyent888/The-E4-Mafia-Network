@@ -88,6 +88,60 @@ at runtime.
 - Check a model by putting the owner's photo beside a render from the same
   angle and distance; a wide render hides missing detail.
 
+## Level 5, the enterprise's tickets (built 2 December 2026, on `save/level5-tickets`, not live)
+
+The owner, 2 December 2026: "Keep building, start Level 5's tickets." Network+ V9 objectives read that day, unchanged. The plan approved on
+24 November 2026: fifteen tickets, faults in each work order's area, smallest first. Worktree `/home/user/e4-ent`, branched from EN-J10
+(`save/level5-en10`). They go live after EN-J1 to EN-J10, one at a time, each after its own checks on a tree merged with `main`.
+
+- **`js/tickets/enterprise.js`.** Each ticket starts from the enterprise as EN-J10 left it (`settled(seed)`: EN-J10's start and solve,
+  about ten seconds in Node). It depends only on the campus number, so it's kept per seed for the page or the test run (`KEPT`, the network
+  and the simulation's own counts: `n`, `ver`, `turns`, `arp`), and each ticket gets a fresh copy. A test holds a copy identical to a fresh
+  build, and two tickets' copies apart. The fault is typed at the gear over SSH, as the person who made it did (`onGear` from the service
+  desk PC; the branch's from a branch desk), or written into a server's file and the service restarted (`lxExec`), then saved.
+- **`entAddr(p, id)`:** where the enterprise's gear is reached by SSH. Found building EN-02: core switch 2's link to the edge router was
+  retired with the firewall (EN-J6), so the campus records' address for it (`gearAddr`) times out; it's reached at its end of its link to
+  core switch 1. The records test SSHes to all ten switches at the records' addresses.
+- **`enterpriseRecords`:** the campus's records with the gear as the enterprise reaches it (the edge router at its end of the firewall's
+  link), and rows for the firewall, time and logs, the branch, the repair shop (its own logins from its old contractor's sheet), the
+  internet edge (BGP) and monitoring (SNMPv3, with both passphrases).
+- **The desk:** the queue (Tier 5 · Enterprise, "More tickets on the way" while fewer than 15 are built), the shelf, the map (each ticket
+  carries `site`: hq, branch, shop (shown under the branches), ispA, ispB; a Level 5 site with none says so), the title ("Site: ... ·
+  Level 5: Enterprise"), the card ("enterprise network"), the devices (`ENTERPRISE_DEVICES`, 48). `levels.js` counts the tickets.
+- **The tickets so far** (each with `kinds`, three variants; the right option carries the board's id, "right"):
+  - **EN-01** one switch silent in the network's log since Friday: its log host the retired server's address, or its trap level at
+    warnings (a configuration change is a notification). Only access switches and the Annex access switch: a distribution or core switch
+    logs from whichever of its addresses faces the server, so grepping for its records address would mislead even on a healthy network.
+    The SNMP informs from it still arrive (snmptrapd writes them into the same log): a near miss's reason.
+  - **EN-02** a switch's log lines dated 1 March 1993: its time server mistyped (.100), or chrony's tidied allow lines leaving out the
+    Annex's management network (the Annex access switch refused). chrony running on a file that says otherwise is its own partial.
+  - **EN-03** the monitoring server can't read one switch: its SNMPv3 user made again with a passphrase's case slipped, without privacy,
+    or in a group the switch doesn't have ("MONITOR"). Each gives its own snmpget error.
+  - **EN-04** the security team's capture of the service desk PC holds the wrong thing: the mirror's source the help desk's port, one
+    direction only, or its copy sent to a spare port. Fixed only once the capture is taken again.
+  - **EN-05** the branch's calls break up and the leased line carries nothing: found while building, the branch has two OSPF paths (the
+    line, and EN-J7's VPN at cost 1000), so breaking the line's adjacency moves its traffic onto the VPN over its internet fibre. The line
+    passive, in area 1, or at cost 2000. OSPF settings compared regardless of the order typed (`ospfKey`).
+  - **EN-06** both branch desks without a network on Monday: the relay to the backup server's address, the branch's subnet gone from
+    the DHCP server's file, or its gateway option .254. Both desks must ask again.
+  - **EN-07** the repair shop's counter can't open the job sheets: the old VPN box's static route back at distance 1 or 120, or the
+    branch router's redistribution into EIGRP without its seed metric. A floating route above 170 also counts as fixed.
+  - **EN-08** Provider A's maintenance tonight: Provider B's BGP session left shut, its AS mistyped (Idle), or its address mistyped
+    (Active). Proof: show ip bgp summary with B established.
+  - **EN-09** Provider B's bill tripled: A's weight taken off (the tie goes to B's lower router ID), moved to B, or B given 300.
+- **Fixed with it, for every level:** the campus records' backup VLAN row read "gateway undefined" on every live campus ticket card (the
+  VLAN isn't routed); the drive now fails any ticket card that reads undefined, and a campus test holds the row (goes live after CP-15).
+- **Checks:** `tests/enterprise-tickets.test.js` (per ticket: the fault in real output on every variant, the board, the fix at its source
+  and the student's own proof, the tempting wrong fixes and Mason's word, the ladder, replay, hints naming nothing); the drive's
+  `ONLY=tickets-enterprise` (each ticket through the page on every variant, every login and address read off the card) and
+  `ONLY=enterprise-desk` (the lock, the queue, card, records, devices, shelf, map); the contrast states named "enterprise tickets:" and the
+  Level 5 queue's "levels:" state; `tools/plants-enterprise-tickets.py` (page, Node and contrast plants; every anchor checked to match its
+  file once). Unit tests: EN-01 to EN-06 pass in full on their trees (EN-07 to EN-09's runs in progress at this note); the drive, the
+  contrast states and the plants are written, not yet run (they wait for CP-15's checks to finish: no browser check beside them).
+- **Still to build:** EN-10 (the website unreachable: the firewall's outside list or static NAT), EN-11 (ICMP inspection removed), EN-12
+  (the branch VPN: key or transform set), EN-13 (remote access: split tunnel), EN-14 (the cloud: route table or security group), EN-15 (the
+  fabric: an MTU mismatch, EXSTART).
+
 ## SAVE POINT (26 November 2026): the weekly limit reached
 
 The owner, 26 November 2026: "create a save point because we are at the weekly limite". Everything below is committed and pushed to its

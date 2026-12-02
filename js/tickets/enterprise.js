@@ -19,7 +19,7 @@ import { lxExec } from "../net/linux.js";
 import * as DH from "../net/dhcpd.js";
 import * as RT from "../net/rtcli.js";
 import * as MON from "../net/mon.js";
-import { snmpKey } from "../net/swcli.js";
+import { snmpKey, l3Route } from "../net/swcli.js";
 
 const EJ10 = ENTERPRISE_JOBS.find(function (d) { return d.id === "EN-J10"; });
 /* the enterprise as EN-J10 left it. It takes the ten work orders replayed (about ten seconds), and depends only on the campus number, so
@@ -78,6 +78,8 @@ export function enterpriseRecords(v, sim) {
     p.branch ? ["The branch (" + p.branch.name + ")", p.branch.host + " · by SSH at " + p.branch.lan.gw + " from a branch desk, or at " + p.branch.link.br + " · the leased line: HQ's edge router " + p.branch.hqPort + " " + p.branch.link.hq + ", the branch " + p.branch.brPort + " " + p.branch.link.br + ", mask " + p.branch.link.mask + " · the VPN to the edge router over the branch's internet fibre, the backup · OSPF, process 1, area 0, across both, the line preferred · branch PCs 1 and 2 on the branch switch, " + p.branch.lan.net + "/24, gateway " + p.branch.lan.gw] : null,
     p.cloud && sim && sim.net.cloud && sim.net.cloud.vpcs[p.cloud.vpc] ? (function (P) { const ip = function (n) { const i = inst14(sim, n); return i ? i : { ip: "?", pub: null }; }, w = ip(P.web), d = ip(P.db);
       return ["The cloud (the ticket system)", "Rafiki's account with " + P.provider + " (" + P.region + "), driven with cloudctl on the file server (SSH as " + p.srv.user + ") · the VPC " + P.vpc + " on " + P.cidr + ": " + P.pub.name + " " + P.pub.cidr + " (the web front's) and " + P.priv.name + " " + P.priv.cidr + " (the database's) · route tables: " + P.rtPub + " for " + P.pub.name + " (the internet, 0.0.0.0/0, to the internet gateway " + P.igw + "; the campus, " + P.campus + ", to the VPN gateway " + P.vgw + ") and " + P.rtPriv + " for " + P.priv.name + " (the campus to " + P.vgw + " only: no way to the internet) · security groups: " + P.sgWeb + " (HTTPS from anywhere; SSH from the campus) and " + P.sgDb + " (the database's port, " + P.dbPort + ", from " + P.sgWeb + " only; SSH from the campus) · the servers " + P.web + " (" + w.ip + ", public " + (w.pub || "none") + ") and " + P.db + " (" + d.ip + ", no public address): SSH with the network team's key only, never a password · the VPN " + P.vpn + " to the edge router's Tunnel1"]; })(p.cloud) : null,
+    p.dc && sim && sim.d.spine1 && !sim.d.spine1.boxed ? (function (P) { const sw = ["spine1", "spine2", "leaf1", "leaf2", "leaf3"];
+      return ["The data hall (spine and leaf)", "in HQ's basement · by SSH from a desk PC: " + sw.map(function (id) { return P.sw[id].host + " " + dcAddr(p, id); }).join(" · ") + " (each leaf at its servers' gateway, each spine at its end of its link to leaf switch 1) · each leaf's port " + P.up[0] + " to spine switch 1 and port " + P.up[1] + " to spine switch 2; each spine's ports 1, 2 and 3 to leaf switches 1, 2 and 3 · every fabric link routed on a /30 of " + P.fabric.block + "/24, in OSPF area " + P.area + ", at the default MTU (1500) at both ends and OSPF's own cost: two equal paths from every leaf, so either spine can be taken out · the border: leaf switch 1's port " + P.border.bp + " to core switch 1's port " + P.border.ap + " · the VM hosts: " + P.srv.map(function (S) { return S.name + " " + S.ip + " on leaf switch " + S.leaf.slice(4) + " (gateway " + S.gw + ")"; }).join(", ")]; })(p.dc) : null,
     p.ra ? ["Remote access (the field laptops)", "the secure client to " + p.ra.pub + ", group " + p.ra.alias + " · technicians " + p.ra.techs.map(function (t) { return t.user + " (password " + t.pw + ")"; }).join(", ") + " · on the firewall: the pool " + p.ra.pool + ", " + p.ra.start + " to " + p.ra.end + " (" + p.ra.net + "/24, a network of its own) · group policy " + p.ra.gp + ": split tunnel, only the campus's block (" + p.fw.campus + "/16, the list " + p.ra.split + ") through the tunnel, everything else straight out · tunnel group " + p.ra.tg] : null,
     p.vpn ? ["The branch's VPN", "IPsec between the edge router (" + p.vpn.hqSrc + ", " + p.vpn.hqPub + ") and the branch router (" + p.vpn.C.port + ", " + p.vpn.C.ours + " on the branch's own fibre) · " + p.vpn.tunIf + ": " + p.vpn.tun.hq + " at HQ, " + p.vpn.tun.br + " at the branch, mask " + p.vpn.tun.mask + ", in OSPF as the leased line's backup · IKE policy " + p.vpn.policy + ": AES 256, SHA-256, pre-shared key " + p.vpn.key + ", group " + p.vpn.group + " · transform set " + p.vpn.ts + ": esp-aes 256, esp-sha256-hmac, in profile " + p.vpn.prof + " · the branch reaches HQ's public address by a host route out its fibre, so the tunnel never rides the leased line"] : null,
     p.shop ? ["The repair shop (" + p.shop.name + ")", p.shop.host + " · by SSH at " + p.shop.lan.gw + " from the shop's counter PC, or at " + p.shop.link.shop + " · its own logins, from its old contractor's handover sheet: user " + p.shop.user + ", password " + p.shop.userPw + ", enable secret " + p.shop.secret + ", console password " + p.shop.console + " · EIGRP, autonomous system " + p.shop.as + ", joined to OSPF at the branch router, which redistributes each into the other (into EIGRP at the network team's seed metric) · the run through the wall: the branch " + p.shop.brPort + " " + p.shop.link.br + ", the shop " + p.shop.shopPort + " " + p.shop.link.shop + " · the counter PC on the shop's network " + p.shop.lan.net + "/24, its address from the shop router · the old VPN box (" + p.shop.lan.vpn + ") went back with the cancelled line"] : null,
@@ -1036,7 +1038,7 @@ const cloudKey = function (C) {
   return JSON.stringify({ rt: rt, sg: sg, sn: sn });
 };
 const EN14 = {
-  id: "EN-14", n: "14", level: 5, site: "hq", tier: "common", title: "The network team can't get into the cloud database since the agency's handover", priority: 2, due: "4 h",
+  id: "EN-14", n: "14", level: 5, site: "cloud", tier: "common", title: "The network team can't get into the cloud database since the agency's handover", priority: 2, due: "4 h",
   kinds: ["route", "target", "sg"],
   build(seed) {
     const B = settled(seed), sim = B.sim, p = B.plan, P = p.cloud, r = rng(hash("EN-14:" + seed)), kind = r.pick(EN14.kinds), C = sim.net.cloud, c0 = cloudKey(C);
@@ -1092,5 +1094,76 @@ const EN14 = {
   }
 };
 
-export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08, EN09, EN10, EN11, EN12, EN13, EN14];
+/* ---------------------------------------------------------------- EN-15 */
+/* A spine's update cut a VM host off. EN-J10's data hall: every leaf joined to both spines, every link routed and in OSPF, two equal paths
+   per leaf, so either spine can go for its update and the hall carries on. On Saturday night one spine was restarted for its software update
+   and the VM host on leaf 2 or 3 went dark for the twenty minutes it took: that leaf had only the one path, through the spine that went.
+   On Friday a contractor was in the hall getting the fabric ready for the VM hosts' storage traffic: an IP MTU of 9000 on the leaf's port to
+   the other spine, or on that spine's port to the leaf (the two ends disagree: OSPF stops at EXSTART), or an OSPF cost on the leaf's port
+   (both neighbours FULL, one path dearer: the near miss for contrast). The fix: the fabric as the records have it, saved; then the leaf's
+   routing table shows both paths. */
+const dcAddr = function (p, id) { const P = p.dc; if (/^leaf/.test(id)) return P.srv.find(function (S) { return S.leaf === id; }).gw; return P.links.find(function (L) { return L.a === id && L.b === "leaf1"; }).ia; };
+const dcSay15 = function (id) { return id.replace(/^spine(\d)$/, "spine switch $1").replace(/^leaf(\d)$/, "leaf switch $1"); };
+const fabricOk = function (sim, P, startup) {   /* every fabric port (both ends of every link, the border) at the default MTU and OSPF's own cost */
+  return P.links.concat([P.border]).every(function (L) { return [[L.a, L.ap], [L.b, L.bp]].every(function (e) { const w = sim.d[e[0]] && sim.d[e[0]].sw; if (!w) return true; const c = startup ? w.startup : w; const q = c && c.ports && c.ports["GigabitEthernet0/" + e[1]]; return !q || ((q.mtu || 1500) === 1500 && !q.ospfCost); }); });
+};
+const EN15 = {
+  id: "EN-15", n: "15", level: 5, site: "dc", tier: "common", title: "A spine's update cut off a VM host: the fabric was meant to carry on", priority: 1, due: "1 h",
+  kinds: ["leaf", "spine", "cost"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, P = p.dc, r = rng(hash("EN-15:" + seed)), kind = r.pick(EN15.kinds), leaf = r.pick(["leaf2", "leaf3"]), spine = r.pick(["spine1", "spine2"]), other = spine === "spine1" ? "spine2" : "spine1";
+    const L = P.links.find(function (x) { return x.a === spine && x.b === leaf; }), on = kind === "spine" ? spine : leaf, port = "GigabitEthernet0/" + (kind === "spine" ? L.ap : L.bp);
+    ["ssh " + p.user + "@" + dcAddr(p, on), p.userPw, "enable", p.secret, "configure terminal", "interface " + port, kind === "cost" ? "ip ospf cost 100" : "ip mtu 9000", "end", "copy running-config startup-config", "", "exit"].forEach(function (l) { exec(sim, "sd1", l); });
+    sim.bump(); freeze(sim);
+    const S = P.srv.find(function (x) { return x.leaf === leaf; }), F = P.srv.find(function (x) { return x.leaf !== leaf && x.leaf !== "leaf1"; }) || P.srv.find(function (x) { return x.leaf !== leaf; });
+    return { sim: sim, v: { kind: kind, plan: p, P: P, leaf: leaf, spine: spine, other: other, on: on, port: port, leafPort: "GigabitEthernet0/" + L.bp, spinePort: "GigabitEthernet0/" + L.ap, host: S.host, hostName: "VM host " + S.host.slice(2), hostIp: S.ip, far: F.ip, farNet: F.net, leafAddr: dcAddr(p, leaf), spineAddr: dcAddr(p, spine) } };
+  },
+  brief(v) { return { quote: "Saturday night " + dcSay15(v.other) + " was restarted for its software update, as planned: the whole point of two spines is that the hall carries on through the other one. But " + v.hostName + " went dark for the twenty minutes it took, and the hosting customer noticed. Everything's back now. A contractor was in the hall on Friday afternoon, getting the fabric ready for the VM hosts' storage traffic." }; },
+  mason: "Two spines are only a spare if the leaf really uses both. Ask the leaf how many ways it has to the other leaves, then ask it why not two.",
+  affected: function (v) { return v.leaf; },
+  vias(sim, v) { const r = l3Route(sim.l3View(v.leaf), v.far, sim.learned(v.leaf)); if (!r || r.code !== "O") return []; const h = (r.paths || [{ nh: r.nh }]).map(function (k) { return k.nh; }); return DCS15.filter(function (s) { return v.P.links.some(function (L) { return L.a === s && L.b === v.leaf && h.indexOf(L.ia) >= 0; }); }); },
+  two(sim, v) { return EN15.vias(sim, v).length === 2; },
+  exhibits(sim, v) { const u = EN15.vias(sim, v); return u.length === 1 && u[0] === v.other; },
+  fixed(sim, v) { return fabricOk(sim, v.P, false) && fabricOk(sim, v.P, true) && EN15.two(sim, v); },
+  partial(v, sim) {
+    if (!fabricOk(sim, v.P, false)) return "Both paths are back, but the fabric isn't as the records have it: every fabric link at the default MTU, 1500, at both ends, and OSPF's own cost. Jumbo frames for storage belong on every hop of the storage path or none.";
+    return "Both paths are back, but the saved configuration still has Friday's change: after the next update's restart it's back to one path.";
+  },
+  options(v) {
+    const Sl = dcSay15(v.leaf), Ss = dcSay15(v.spine), all = {
+      leaf: { id: "leaf", text: Cap15(Sl) + "'s port to " + Ss + " was set to an IP MTU of 9000: the link's two ends disagree, so OSPF never gets past EXSTART there" },
+      spine: { id: "spine", text: Cap15(Ss) + "'s port to " + Sl + " was set to an IP MTU of 9000: the link's two ends disagree, so OSPF never gets past EXSTART there" },
+      cost: { id: "cost", text: Cap15(Sl) + "'s port to " + Ss + " was given an OSPF cost: the path through " + Ss + " is dearer, so only " + dcSay15(v.other) + "'s is used" }
+    };
+    const why = {
+      leaf: "show ip interface " + v.leafPort + " on " + Sl + ": MTU is 1500, the default.",
+      spine: "show ip interface " + v.spinePort + " on " + Ss + ": MTU is 1500, the default.",
+      cost: v.kind === "cost" ? "" : "show ip ospf neighbor on " + Sl + ": " + Ss + " isn't FULL. A cost changes which path wins, not whether two neighbours finish forming."
+    };
+    if (v.kind === "cost") { why.leaf = "show ip ospf neighbor on " + Sl + ": both spines FULL. Two ends that disagree on the MTU never get past EXSTART."; why.spine = why.leaf; }
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN15.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "cable", text: "The cable between " + Sl + " and " + Ss + " is faulty: that link is down", why: "show ip interface brief on " + Sl + ": its port to " + Ss + " is up/up, and show ip ospf neighbor lists " + Ss + " on it: they hear each other." },
+      { id: "ospf", text: "The link between " + Sl + " and " + Ss + " was left out of OSPF", why: "show ip ospf neighbor on " + Sl + " lists " + Ss + " on that port: both ends run OSPF on the link, in the same area." },
+      { id: "host", text: v.hostName + " is cabled to one leaf only, so it has no second way out", why: "Every VM host has one port, on its own leaf, by design: it's the leaf's two uplinks, one to each spine, that should have kept it reachable." }
+    ]);
+  },
+  rung1(v) { return "On " + dcSay15(v.leaf) + ": show ip route (how many next hops to the other leaves' servers?) and show ip ospf neighbor (each spine's state). Then both ends of the link it doesn't use: show ip interface and show running-config on each."; },
+  rung2() { return "OSPF neighbours become FULL only once they agree: two ends of a link that disagree on its MTU stop at EXSTART, each refusing database descriptions it couldn't take. Neighbours that are FULL but not both used have unequal costs."; },
+  fixHints(v) { return ["Which spine does " + dcSay15(v.leaf) + " not use, and what state is it in with that spine?", "Compare the two ends of that link, setting by setting.", "Put the fabric back as the records have it and save. Then the leaf's routing table: two next hops to the other leaves' servers."]; },
+  proves(f, sim, v) { return f.on === v.leaf && new RegExp("^O\\s+" + v.farNet.replace(/\./g, "\\.") + "/24 \\[110/(\\d+)\\] via [\\d.]+, \\S+\\n\\s+\\[110/\\1\\] via ", "m").test(devOut(f)) && EN15.two(sim, v); },
+  proofText: "show ip route on the leaf: the other leaves' servers by two equal paths, one through each spine",
+  evidence: [
+    { id: "route", test: function (f, v, sim) { const o = f.on === v.leaf ? devOut(f) : ""; return new RegExp("^O\\s+" + v.farNet.replace(/\./g, "\\.") + "/24 \\[110/\\d+\\] via [\\d.]+, \\S+$", "m").test(o) && !EN15.two(sim, v); }, text: function (f, v) { return "show ip route on " + dcSay15(v.leaf) + ": one path to the other leaves' servers, through " + dcSay15(v.other) + " only"; } },
+    { id: "nbr", test: function (f, v) { return f.on === v.leaf && /Neighbor ID/.test(devOut(f)); }, text: function (f, v) { return v.kind === "cost" ? "show ip ospf neighbor on " + dcSay15(v.leaf) + ": both spines FULL" : "show ip ospf neighbor on " + dcSay15(v.leaf) + ": " + dcSay15(v.spine) + " stuck in EXSTART, " + dcSay15(v.other) + " FULL"; } },
+    { id: "cfg", test: function (f, v) { const o = f.on === v.on ? devOut(f) : ""; return v.kind === "cost" ? /ip ospf cost 100/.test(o) || /Cost: 100\b/.test(o) : /MTU is 9000 bytes|ip mtu 9000/.test(o); }, text: function (f, v) { return { leaf: dcSay15(v.leaf) + "'s port to " + dcSay15(v.spine) + ": MTU 9000, the other end 1500", spine: dcSay15(v.spine) + "'s port to " + dcSay15(v.leaf) + ": MTU 9000, the other end 1500", cost: dcSay15(v.leaf) + "'s port to " + dcSay15(v.spine) + ": ip ospf cost 100" }[v.kind]; } }
+  ],
+  summary(v) {
+    const Sl = dcSay15(v.leaf), Ss = dcSay15(v.spine), So = dcSay15(v.other), how = { leaf: "set " + Sl + "'s port to " + Ss + " (" + v.leafPort + ") to an IP MTU of 9000, ready for jumbo frames, and left " + Ss + "'s end at 1500: the two ends never agreed, so OSPF stopped at EXSTART on that link", spine: "set " + Ss + "'s port to " + Sl + " (" + v.spinePort + ") to an IP MTU of 9000 and left the leaf's end at 1500: the two ends never agreed, so OSPF stopped at EXSTART on that link", cost: "gave " + Sl + "'s port to " + Ss + " (" + v.leafPort + ") an OSPF cost of 100: both neighbours stayed FULL, but the path through " + Ss + " was dearer, so OSPF used only " + So + "'s" };
+    return { cause: "On Friday the contractor " + how[v.kind] + ". He saved it. " + Cap15(Sl) + " had one way to the rest of the hall, through " + So + ", so when " + So + " restarted on Saturday night, " + v.hostName + " was cut off.", fix: { leaf: "On " + Sl + ": interface " + v.leafPort + ", no ip mtu", spine: "On " + Ss + ": interface " + v.spinePort + ", no ip mtu", cost: "On " + Sl + ": interface " + v.leafPort + ", no ip ospf cost" }[v.kind] + "; save. Then show ip route on " + Sl + ": two equal paths, one through each spine." };
+  }
+};
+const DCS15 = ["spine1", "spine2"];
+const Cap15 = function (t) { return t.charAt(0).toUpperCase() + t.slice(1); };
+
+export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08, EN09, EN10, EN11, EN12, EN13, EN14, EN15];
 export const ENTERPRISE_COMING = [];

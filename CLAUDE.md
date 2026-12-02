@@ -138,9 +138,49 @@ The owner, 2 December 2026: "Keep building, start Level 5's tickets." Network+ V
   Level 5 queue's "levels:" state; `tools/plants-enterprise-tickets.py` (page, Node and contrast plants; every anchor checked to match its
   file once). Unit tests: EN-01 to EN-06 pass in full on their trees (EN-07 to EN-09's runs in progress at this note); the drive, the
   contrast states and the plants are written, not yet run (they wait for CP-15's checks to finish: no browser check beside them).
-- **Still to build:** EN-10 (the website unreachable: the firewall's outside list or static NAT), EN-11 (ICMP inspection removed), EN-12
-  (the branch VPN: key or transform set), EN-13 (remote access: split tunnel), EN-14 (the cloud: route table or security group), EN-15 (the
-  fabric: an MTU mismatch, EXSTART).
+- **EN-10 to EN-15, built 2 December 2026:**
+  - **EN-10** the website unreachable from outside: the firewall's outside list, its binding, or the edge router's static mapping.
+  - **EN-11** pings out of HQ fail (traffic still works): ICMP inspection taken out, or a list on the inside interface. Its proof now needs the
+    ping to work from the desk that sent it (`pingOk`), so Mason's "not saved" shows.
+  - **EN-12** the branch's VPN down: its key typed reversed, its transform set AES 128, or its host route gone. Proof: OSPF FULL on Tunnel0.
+  - **EN-13** the field technicians' VPN connects but the file server doesn't open: the split list narrowed to the desks' networks, its mask
+    /24, or the pool made on the service desk's network. The laptop has to connect again to take the fix. The ticket engine now takes the
+    secure client's connect and disconnect (`engine.js`); tunnelling everything works and is Mason's "isn't as the records have it".
+  - **EN-14** (site "cloud") the network team can't SSH to the cloud database (timeout) while the web front and the site work: the private
+    subnet's table lost its campus route, sent it to the internet gateway, or the database's group lets SSH in only from the web front's
+    group. cloudctl's changes take effect at once: no "unsaved" state. The records gained "The cloud (the ticket system)".
+  - **EN-15** (site "dc") a spine's update cut a VM host off: on leaf 2 or 3, an IP MTU of 9000 on its port to one spine, or on that spine's
+    port to it (EXSTART), or an OSPF cost on the leaf's port (both FULL, one dearer: the contrast). Proof: `show ip route` on the leaf with two
+    equal paths. The records gained "The data hall (spine and leaf)". The layer 3 switch gained `show ip interface <name>` (address, MTU;
+    "Internet protocol processing disabled" on a layer 2 port), with a test.
+  - With them, found and fixed on EN-J8's branch (merged forward): `no access-list NAME standard permit ...` refused; `show access-list`
+    calling a standard line extended; a ping over the field laptop's tunnel with no reply crashing the page (an ARP write on a laptop that
+    keeps none); EN-J8's drive filling the secure client's form in `.win` (the window is `#win`). And EN-J7's 43 Node plants are all caught
+    after its wrong-ways test was strengthened.
+
+## SAVE POINT (2 December 2026, night): all fifteen Level 5 tickets built
+
+The owner, 2 December 2026: "Stop", then "Make a save point". Where everything stands:
+
+- **This branch (`save/level5-tickets`, worktree `/home/user/e4-ent`):** EN-01 to EN-15 all built, so `ENTERPRISE_COMING` is empty and the
+  queue's "more tickets on the way" goes once `levels.js` is checked for Level 5 complete (not yet done: check the levels test and the done
+  box's words, as Level 3 and 4 were).
+  - Unit tests run on copies, each passing: EN-01 to EN-06 earlier; EN-07 to EN-09 (re-run them: an earlier run had EN-07 failing, before
+    later fixes); EN-10 to EN-12 21 of 21; EN-13 7 of 7; EN-14 7 of 7; EN-15 8 of 8 (with the switch's new `show ip interface` test).
+  - Written, not run (they wait for CP-15's checks: no browser check beside them): the drive plans EN-01 to EN-15 (`ONLY=tickets-enterprise`,
+    `ONLY=enterprise-desk`), the contrast states for EN-01 to EN-12, the plants for EN-01 to EN-12.
+  - Still to write: EN-13 to EN-15's contrast states (`tools/aaa-states.json`, "enterprise tickets: EN-13" ...) and plants
+    (`tools/plants-enterprise-tickets.py`), and Level 5 complete in `levels.js` with its test.
+  - Then run, each on a copy: all enterprise ticket tests; the full `npm test` (this branch changes shared code: engine.js, cmd.js,
+    fwcli.js, swcli.js); the drive; the contrast states; the plants. They go live after EN-J1 to EN-J10, one at a time.
+- **Found, to fix on EN-J10's branch:** its test "the gear's own view" types `show ip route <network>`, which the switch doesn't support, and
+  then asserts a path is absent, so it passes on "% Invalid input". Use `show ip route` and match the one remaining path.
+- **EN-J7** (`save/level5-en7` 5292401, pushed): all 43 Node plants caught. **EN-J8** (`save/level5-en8` 849e3e7, pushed): the three fixes
+  above and the drive's `#win`; its tests 8 of 8 on the final tree, EN-J6's 5 of 5 with the firewall fix. **EN-J9 and EN-J10:** EN-J8's fixes
+  merged in locally (af235b4, 2b8ff43) but **not pushed**: their tests on the merged EN-J10 tree were running at the save point
+  (scratchpad `en10m/t.log`). If they're lost, merge `save/level5-en8` into each again; EN-J8's drive fix (849e3e7) still to merge into both.
+- **CP-15:** its full drive in 33 sections (`stg/chain2f.sh`): 32 passed, the campus section running at the save point; then `orch6.sh`
+  runs its models, contrast states and page plants and takes it live (Level 4 complete). Then the campus cards' "gateway undefined" fix.
 
 ## SAVE POINT (26 November 2026): the weekly limit reached
 

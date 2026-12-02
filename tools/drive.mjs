@@ -1503,7 +1503,79 @@ Object.assign(PLAN, {
       await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.brAddr, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"])) await type(p, l);
     },
     proof: async (p) => { const v = await T(p, () => window.__e4.T.v), ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.brAddr, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show ip ospf neighbor", "exit"]) await type(p, l); }
-  }
+  },
+  /* EN-13: the field technicians' VPN; the firewall by SSH at its inside address, the laptop's Secure client tab, everything off the card */
+  "EN-13": (function () {
+    const ra = async (p) => { const r = await rec(p, "Remote access (the field laptops)"), m = r.match(/^the secure client to (\S+), group (\S+) · technicians (\S+) \(password (\S+)\)/), b = r.match(/only the campus's block \((\d+\.\d+\.\d+\.\d+)\/16, the list (\S+)\)/), pl = r.match(/the pool (\S+), (\d+\.\d+\.\d+\.\d+) to (\d+\.\d+\.\d+\.\d+)/);
+      check(!!m && !!b && !!pl, "EN-13: Rafiki's records give the secure client's gateway, group and login, the split list and the pool (" + r.slice(0, 90) + ")"); return { pub: m && m[1], group: m && m[2], user: m && m[3], pw: m && m[4], campus: b && b[1], list: b && b[2], pool: pl && pl[1], start: pl && pl[2], end: pl && pl[3] }; };
+    const fwIn = async (p, lines) => { const fw = await rec(p, "The firewall"), fip = (fw.match(/inside address (\d+\.\d+\.\d+\.\d+)/) || [])[1], ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + fip, m[2], "enable", (sec.match(/^(\S+)/) || [])[1]].concat(lines, ["exit"])) await type(p, l); };
+    const reconnect = async (p, R) => { await dev(p, "rlap"); await tab(p, "Secure client"); if (await p.$("#vpnOff")) { await p.click("#vpnOff"); await p.waitForTimeout(60); }
+      for (const k of [["server", R.pub], ["group", R.group], ["user", R.user], ["pass", R.pw]]) await p.fill('#win form.devform input[name="' + k[0] + '"]', k[1]);
+      await p.click('#win form.devform button[type="submit"]'); await p.waitForTimeout(80); check(/Connected/.test(await p.$eval("#win", (n) => n.textContent)), "EN-13: the Secure client tab says Connected"); };
+    return {
+      look: async (p, v) => {
+        const R = await ra(p); check(R.campus === v.W.campus && R.list === v.R.split, "EN-13: the card's split list is the records' (" + R.campus + ")");
+        await dev(p, "rlap"); await tab(p, "Command Prompt"); await type(p, "ipconfig"); await type(p, "tracert -d " + v.fs); const o = (await term(p)).split("ipconfig").pop();
+        check(/Ethernet adapter Secure Client:/.test(o) && (v.kind === "pool" ? o.indexOf(v.W.out.ip) >= 0 : /192\.168\.20\.1/.test(o)), "EN-13 " + v.kind + ": the laptop connected; its trace to the file server " + (v.kind === "pool" ? "into the tunnel" : "straight out"));
+        await fwIn(p, ["show access-list " + R.list, "show running-config ip local pool"]);
+        const f = (await term(p)).split("show access-list").pop(); check(v.kind === "pool" ? f.indexOf(v.svNet.replace(/0$/, "200")) >= 0 : /255\.255\.255\.0/.test(f), "EN-13 " + v.kind + ": the firewall's list and pool, read over SSH");
+      },
+      wrong: async (p, v) => { await reconnect(p, await ra(p)); },
+      fix: async (p, v) => {
+        const R = await ra(p), lines = v.kind === "split" ? v.desks.map((n) => "no access-list " + R.list + " standard permit " + n + " 255.255.255.0").concat(["access-list " + R.list + " standard permit " + R.campus + " 255.255.0.0"])
+          : v.kind === "mask" ? ["no access-list " + R.list + " standard permit " + R.campus + " 255.255.255.0", "access-list " + R.list + " standard permit " + R.campus + " 255.255.0.0"]
+          : ["no ip local pool " + R.pool, "ip local pool " + R.pool + " " + R.start + "-" + R.end + " mask 255.255.255.0"];
+        await fwIn(p, ["configure terminal"].concat(lines, ["end", "write memory"])); await reconnect(p, R);
+      },
+      proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, "rlap"); await tab(p, "Command Prompt"); await type(p, "ping " + v.fs); }
+    };
+  })(),
+  /* EN-14: the cloud database; cloudctl on the file server, SSH from the service desk PC, everything off the card */
+  "EN-14": (function () {
+    const cl = async (p) => { const r = await rec(p, "The cloud (the ticket system)"), g = (re) => (r.match(re) || [])[1];
+      const C = { campus: g(/the campus, (\d+\.\d+\.\d+\.\d+\/16), to the VPN gateway/), vgw: g(/to the VPN gateway (\S+)\)/), rtPriv: g(/\) and (\S+) for \S+ \(the campus to/), rtPub: g(/route tables: (\S+) for/), privSub: g(/\) and \S+ for (\S+) \(the campus to/), sgDb: g(/\) and (\S+) \(the database's port/), sgWeb: g(/security groups: (\S+) \(HTTPS/), web: g(/the servers \S+ \((\d+\.\d+\.\d+\.\d+), public/), db: g(/\) and \S+ \((\d+\.\d+\.\d+\.\d+), no public address/) };
+      check(Object.values(C).every(Boolean), "EN-14: Rafiki's records give the cloud's tables, groups, gateway and the servers' addresses (" + JSON.stringify(C).slice(0, 120) + ")"); return C; };
+    return {
+      look: async (p, v) => {
+        const C = await cl(p); check(C.db === v.dbIp && C.vgw === v.P.vgw, "EN-14: the card's database address and VPN gateway are the cloud's");
+        await dev(p, "sd1"); await tab(p, "Command Prompt"); await type(p, "ssh ubuntu@" + C.db); await type(p, "ssh ubuntu@" + C.web);
+        const o = (await term(p)).split("ssh ubuntu@" + C.db).pop(); check(/Connection timed out/.test(o) && /Permission denied \(publickey\)/.test(o), "EN-14 " + v.kind + ": the database times out, the web front answers");
+        await entSrvLogin(p); await type(p, "cloudctl rtb show " + C.rtPriv); await type(p, "cloudctl sg show " + C.sgDb); await type(p, "exit");
+        const c = (await term(p)).split("cloudctl rtb show").pop(); check(v.kind === "sg" ? new RegExp("tcp\\s+22\\s+" + C.sgWeb).test(c) : v.kind === "target" ? new RegExp(v.P.igw).test(c) : !new RegExp(C.campus.replace(/\./g, "\\.") + "\\s").test(c.split("Security group")[0]), "EN-14 " + v.kind + ": cloudctl shows it");
+      },
+      wrong: async (p, v) => { const C = await cl(p); await entSrvLogin(p);
+        await type(p, v.kind === "sg" ? "cloudctl sg rule add " + C.sgDb + " --proto tcp --port 22 --source 0.0.0.0/0" : "cloudctl rtb associate " + C.rtPub + " --subnet " + C.privSub); await type(p, "exit"); },
+      afterWrong: async (p) => { check(/isn't as the records have it/.test(await p.$eval("#board", (n) => n.textContent)), "EN-14: Mason says the cloud isn't as the records have it"); },
+      fix: async (p, v) => {
+        const C = await cl(p); await entSrvLogin(p);
+        if (v.kind === "sg") { await type(p, "cloudctl sg show " + C.sgDb); const n = ((await term(p)).split("cloudctl sg show").pop().match(new RegExp("^(\\d+)\\s+tcp\\s+22\\s+" + C.sgWeb + "$", "m")) || [])[1]; check(!!n, "EN-14: the web front's SSH rule's number read off cloudctl"); await type(p, "cloudctl sg rule del " + C.sgDb + " " + n); await type(p, "cloudctl sg rule add " + C.sgDb + " --proto tcp --port 22 --source " + C.campus); }
+        else { if (v.kind === "target") await type(p, "cloudctl rtb route del " + C.rtPriv + " --dest " + C.campus); await type(p, "cloudctl rtb route add " + C.rtPriv + " --dest " + C.campus + " --target " + C.vgw); }
+        await type(p, "exit");
+      },
+      proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, "sd1"); await tab(p, "Command Prompt"); await type(p, "ssh ubuntu@" + v.dbIp); }
+    };
+  })(),
+  /* EN-15: the data hall; each switch by SSH at the address the records give, ports from the records' layout */
+  "EN-15": (function () {
+    const hall = async (p) => { const r = await rec(p, "The data hall (spine and leaf)"), at = {}; for (const m of r.matchAll(/RIT-(SPINE\d|LEAF\d) (\d+\.\d+\.\d+\.\d+)/g)) at[m[1].toLowerCase()] = m[2];
+      const up = r.match(/each leaf's port (\d+) to spine switch 1 and port (\d+) to spine switch 2/); check(Object.keys(at).length === 5 && !!up, "EN-15: Rafiki's records give each fabric switch's address and the uplinks' ports"); return { at: at, up: up ? [up[1], up[2]] : [] }; };
+    const onSw = async (p, addr, lines) => { const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + addr, m[2], "enable", (sec.match(/^(\S+)/) || [])[1]].concat(lines, ["exit"])) await type(p, l); };
+    const ports = (H, v) => ({ leaf: "gi0/" + H.up[v.spine === "spine1" ? 0 : 1], spine: "gi0/" + v.leaf.slice(4) });
+    return {
+      look: async (p, v) => {
+        const H = await hall(p), P = ports(H, v); check(H.at[v.leaf] === v.leafAddr && H.at[v.spine] === v.spineAddr, "EN-15: the card's addresses for the leaf and the spine");
+        await onSw(p, H.at[v.leaf], ["show ip route", "show ip ospf neighbor", "show ip interface " + P.leaf]);
+        const o = (await term(p)).split("show ip route").pop(); check(new RegExp(v.farNet.replace(/\./g, "\\.") + "/24 \\[110/\\d+\\] via [\\d.]+, \\S+\\n(?!\\s+\\[110)").test(o) && (v.kind === "cost" ? (o.match(/FULL\//g) || []).length === 2 : /EXSTART/.test(o)), "EN-15 " + v.kind + ": over SSH, the leaf's one path and its neighbours");
+        await onSw(p, H.at[v.spine], ["show ip interface " + P.spine]); check(new RegExp("MTU is " + (v.kind === "spine" ? 9000 : 1500) + " bytes").test((await term(p)).split("show ip interface " + P.spine).pop()), "EN-15 " + v.kind + ": the spine's end of the link");
+      },
+      wrong: async (p, v) => { const H = await hall(p); await onSw(p, H.at[v.leaf], ["reload", ""]); },
+      fix: async (p, v) => { const H = await hall(p), P = ports(H, v), on = v.kind === "spine" ? "spine" : "leaf";
+        await onSw(p, H.at[v[on]], ["configure terminal", "interface " + P[on], v.kind === "cost" ? "no ip ospf cost" : "no ip mtu", "end", "copy running-config startup-config", ""]); },
+      proof: async (p) => { const v = await T(p, () => window.__e4.T.v), ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.leafAddr, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show ip route", "exit"]) await type(p, l); }
+    };
+  })()
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {
   if (!HOME_TICKETS.concat(OFFICE_TICKETS, BUSINESS_TICKETS, CAMPUS_TICKETS, ENTERPRISE_TICKETS).some((d) => d.id === id)) { check(false, id + ": isn't among the built tickets"); continue; }

@@ -1268,3 +1268,104 @@ test("EN-14: the brief and every hint never name the right answer, a password, o
     }
   }
 });
+
+/* ------------------------------------------------------------------ EN-15 */
+const EN15 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-15");
+const onDc = (T, addr, lines, save) => { const p = T.v.plan, f = on("sd1"); return [f("ssh " + p.user + "@" + addr), f(p.userPw), f("enable"), f(p.secret)].concat(lines.map(f), save ? [f("copy running-config startup-config"), f("")] : [], [f("exit")]); };
+const rt15 = (T) => onDc(T, T.v.leafAddr, ["show ip route"]);
+const fix15 = (T, save) => onDc(T, T.v.kind === "spine" ? T.v.spineAddr : T.v.leafAddr, ["configure terminal", "interface " + T.v.port, T.v.kind === "cost" ? "no ip ospf cost" : "no ip mtu", "end"], save !== false);
+const two15 = (o, v) => new RegExp("^O\\s+" + esc13(v.farNet) + "/24 \\[110/(\\d+)\\] via [\\d.]+, \\S+\\n\\s+\\[110/\\1\\] via ", "m").test(o);
+
+test("the layer 3 switch answers show ip interface for one interface: a routed port's address and MTU; a layer 2 port does no IP; brief as before", () => {
+  const T = E.open(EN15, seeds[0]), v = T.v;
+  const [a, b, c, d, e] = ["show ip interface " + v.leafPort, "show ip interface gi0/5", "show ip interface brief", "show ip interface vlan 1", "show ip interface gi0/99"].map((l) => out(T, onDc(T, v.leafAddr, [l])));
+  assert.match(a, new RegExp("^" + v.leafPort + " is up, line protocol is up$", "m")); assert.match(a, /^  Internet address is [\d.]+\/30$/m); assert.match(a, /^  MTU is \d+ bytes$/m);
+  assert.match(b, /^GigabitEthernet0\/5 is administratively down, line protocol is down\n  Internet protocol processing disabled$/m);
+  assert.match(c, /^Interface\s+IP-Address\s+OK\? Method Status\s+Protocol$/m); assert.match(d, /^Vlan1 is /m); assert.match(e, /% Invalid input/);
+});
+
+test("EN-15: the fault shows: the leaf has one path to the rest of the hall; a neighbour stuck in EXSTART, or both FULL with one dearer; the link's ends say why", () => {
+  for (const s of seedsOf(EN15)) {
+    const T = E.open(EN15, s), v = T.v;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN15.exhibits(T.sim, v));
+    const rt = out(T, rt15(T)); assert.ok(!two15(rt, v), s + " one path"); assert.match(rt, new RegExp("^O\\s+" + esc13(v.farNet) + "/24 \\[110/\\d+\\] via [\\d.]+, \\S+$", "m"), s);
+    const nb = out(T, onDc(T, v.leafAddr, ["show ip ospf neighbor"]));
+    if (v.kind === "cost") assert.equal((nb.match(/FULL\//g) || []).length, 2, s + " both FULL"); else { assert.match(nb, new RegExp("EXSTART/\\S+\\s+\\S+\\s+\\S+\\s+" + v.leafPort + "$", "m"), s + " EXSTART on the link"); assert.equal((nb.match(/FULL\//g) || []).length, 1, s); }
+    const lf = out(T, onDc(T, v.leafAddr, ["show ip interface " + v.leafPort, "show running-config"])), sp = out(T, onDc(T, v.spineAddr, ["show ip interface " + v.spinePort]));
+    assert.match(lf, new RegExp("MTU is " + (v.kind === "leaf" ? 9000 : 1500) + " bytes"), s + " the leaf's end"); assert.match(sp, new RegExp("MTU is " + (v.kind === "spine" ? 9000 : 1500) + " bytes"), s + " the spine's end");
+    if (v.kind === "cost") assert.match(lf, /^ ip ospf cost 100$/m, s + " the cost in the leaf's configuration");
+    assert.match(out(T, [on("sd1")("ping " + v.hostIp)]), /Reply from \S+: bytes=/, s + " the VM host reachable now, through the other spine");
+    const ev = T.evidence.map((e) => e.id); for (const id of ["route", "nbr"].concat(v.kind === "spine" ? [] : ["cfg"])) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+    if (v.kind === "spine") { out(T, onDc(T, v.spineAddr, ["show ip interface " + v.spinePort])); assert.ok(T.evidence.some((e) => e.id === "cfg"), s + " cfg from the spine"); }
+    const rec = enterpriseRecords(v, T.sim).find((r) => r[0] === "The data hall (spine and leaf)"); assert.ok(rec, s + " the card has the data hall's row");
+    for (const x of [v.leafAddr, v.spineAddr, "default MTU (1500)", "OSPF's own cost"]) assert.ok(rec[1].indexOf(x) >= 0, s + " the data hall's row names " + x);
+  }
+});
+
+test("EN-15: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN15)) {
+    const T = E.open(EN15, s), o = EN15.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-15: the fabric as the records have it, saved, fixes it; the leaf's routing table with two equal paths proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN15)) {
+    const T = E.open(EN15, s), v = T.v;
+    out(T, rt15(T)); assert.equal(T.proven, false, s + " one path proves nothing");
+    out(T, fix15(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false);
+    out(T, onDc(T, v.leafAddr, ["show ip ospf neighbor"])); assert.equal(T.proven, false, s + " the neighbours prove nothing");
+    assert.ok(two15(out(T, rt15(T)), v), s + " two paths"); assert.equal(T.proven, true, s + " it proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN15.summary(v).cause.length > 60 && EN15.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-15: the tempting wrong fixes don't: the leaf reloaded, OSPF cleared; the other end matched to 9000, or the fix unsaved, works and isn't the fix", () => {
+  for (const s of seedsOf(EN15)) {
+    const T = E.open(EN15, s), v = T.v;
+    out(T, onDc(T, v.leafAddr, ["clear ip ospf process", "y", "reload", ""])); assert.equal(T.fixed, false, s + " cleared and reloaded"); assert.ok(EN15.exhibits(T.sim, v), s + " still one path");
+    const U = E.open(EN15, s); out(U, fix15(U, false)); assert.equal(U.fixed, false, s + " not saved"); out(U, rt15(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    if (v.kind !== "cost") {   /* the other end raised to 9000 to match: the neighbours finish, both paths come back, and the fabric isn't the records' */
+      const X = E.open(EN15, s), oth = v.kind === "leaf" ? [v.spineAddr, v.spinePort] : [v.leafAddr, v.leafPort];
+      out(X, onDc(X, oth[0], ["configure terminal", "interface " + oth[1], "ip mtu 9000", "end"], true)); assert.equal(X.fixed, false, s + " both ends at 9000");
+      assert.ok(two15(out(X, rt15(X)), v), s + " two paths"); assert.equal(X.proven, false); assert.match(X.partial || "", /isn't as the records have it/, s + " Mason: as the records have it");
+    } else {   /* the same cost put on the other uplink too: equal again, and not the records' */
+      const Y = E.open(EN15, s), o2 = v.leafPort.replace(/\d+$/, (n) => (n === v.P.up[0] ? v.P.up[1] : v.P.up[0]));
+      out(Y, onDc(Y, v.leafAddr, ["configure terminal", "interface " + o2, "ip ospf cost 100", "end"], true)); assert.equal(Y.fixed, false, s + " both uplinks at cost 100");
+      assert.ok(two15(out(Y, rt15(Y)), v), s + " two paths"); assert.equal(Y.proven, false); assert.match(Y.partial || "", /isn't as the records have it/, s);
+    }
+  }
+});
+
+test("EN-15: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN15, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-15: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN15, 1)) {
+    const T = E.open(EN15, s);
+    for (const a of rt15(T).concat(fix15(T), rt15(T))) E.act(T, a);
+    assert.equal(T.fixed, true);
+    const R = E.restore(EN15, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-15: the brief and every hint never name the right answer, a password, or the fix's command", () => {
+  for (const s of seedsOf(EN15)) {
+    const T = E.open(EN15, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN15.rung1(T.v, T.sim), EN15.rung2(T.v, T.sim), ...EN15.fixHints(T.v, T.sim), EN15.brief(T.v, T.sim).quote, EN15.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password: " + x);
+      for (const cmd of ["ip mtu", "no ip", "ospf cost", "9000", "cost 100", T.v.port.toLowerCase(), T.v.leafPort.toLowerCase(), T.v.spinePort.toLowerCase()]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});

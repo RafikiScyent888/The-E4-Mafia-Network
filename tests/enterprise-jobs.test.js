@@ -835,6 +835,27 @@ test("EN-J8: the firewall's view (the session, the client's host route, the pool
   assert.match(K({ pass: "wrong" }).msg, /^Login failed\.$/); assert.match(K({ server: p.bgp.block.first }).msg, /didn't answer/); assert.match(K({ group: "NOPE" }).msg, /No address available/); assert.equal(K({ server: "https://" + R.pub + "/" }).ok, true);
 });
 
+test("EN-J8: a split-tunnel line typed wrong is taken out on its own, as typed (no access-list NAME standard permit ...); the right one stays", () => {
+  const s = seeds[0], J = B.open(EJ8, s); run(J, EJ8.solve(J.v)); const p = J.v.plan, R = p.ra, W = p.fw, esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const wrong = "access-list " + R.split + " standard permit " + W.campus + " 255.255.255.0", right = "access-list " + R.split + " standard permit " + W.campus + " 255.255.0.0";
+  const [a1, a2, a3, a4, , r1, sh] = sshOn(J, W.ins.ip, ["configure terminal", wrong, "no " + wrong, "no " + wrong, "end", "show running-config access-list", "show access-list " + R.split]);
+  assert.match(sh, new RegExp("^access-list " + R.split + " line 1 standard permit " + esc(W.campus) + " 255\\.255\\.0\\.0 \\(hitcnt=", "m"), "show access-list calls it standard, as typed");
+  assert.equal(a2, "", "the wrong line taken"); assert.equal(a3, "", "and taken out, without a complaint");
+  assert.match(a4, /ERROR: Specified access-list entry does not exist/, "a line not there says so");
+  assert.match(r1, new RegExp("^" + esc(right) + "$", "m"), "the right line stays"); assert.doesNotMatch(r1, new RegExp(esc(wrong)), "the wrong one is gone");
+  assert.deepEqual(J.sim.d.fw.sw.acls[R.split].lines.map((e) => e.src.wild), ["0.0.255.255"]);
+});
+
+test("EN-J8: the VPN's pool made on a desk network: the field laptop connects, its pings to the file server go out through the tunnel and time out (the replies go to the desk VLAN); nothing breaks", () => {
+  const s = seeds[0], J = B.open(EJ8, s); run(J, EJ8.solve(J.v)); const p = J.v.plan, R = p.ra, W = p.fw, sv = p.vlans.svc.net.replace(/\.0$/, ""), t = R.techs[0];
+  sshOn(J, W.ins.ip, ["configure terminal", "no ip local pool " + R.pool, "ip local pool " + R.pool + " " + sv + ".200-" + sv + ".240 mask 255.255.255.0", "end"]);
+  B.act(J, { t: "vpndisconnect", dev: "rlap" }); const c = (B.act(J, { t: "vpnconnect", dev: "rlap", server: R.pub, group: R.alias, user: t.user, pass: t.pw }) || {}).result || {};
+  assert.equal(c.ok, true, "it connects"); assert.equal(J.sim.d.rlap.vpn.ip, sv + ".200", "from the desk network's addresses");
+  const pg = (B.act(J, { t: "cmd", dev: "rlap", line: "ping -n 2 " + p.srv.fsrv.ip }) || {}).out || "";
+  assert.equal((pg.match(/Request timed out\./g) || []).length, 2, pg); assert.doesNotMatch(pg, /Reply from/);
+  const tr = (B.act(J, { t: "cmd", dev: "rlap", line: "tracert -d " + p.srv.fsrv.ip }) || {}).out || ""; assert.match(tr, new RegExp("^\\s+1\\s.*\\s" + W.out.ip.replace(/\./g, "\\.") + "$", "m"), "into the tunnel: the firewall first");
+});
+
 test("EN-J8: the tempting wrong ways each fail their own line for their own cause", () => {
   const s = seeds[0], o = () => B.open(EJ8, s), p = o().v.plan, R = p.ra, W = p.fw, G = p.bgp, K = G.block, w = (f) => { const J = o(); return run(J, solve8(J, f)); };
   const st = "ip nat inside source static tcp " + W.out.ip + " 443 " + R.pub + " 443", pl = "ip nat pool " + G.pool + " " + K.first + " " + R.poolEnd + " netmask " + K.mask;

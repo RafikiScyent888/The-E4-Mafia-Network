@@ -149,6 +149,23 @@ NODE += [
 PAGE += [
  ("EN-10: the records leave out the website", "js/tickets/enterprise.js", '    W ? ["The website", ', '    false ? ["The website", '),
 ]
+NODE += [
+ ("EN-11: ICMP let in from anywhere counts", "js/tickets/enterprise.js", "fwRight(c, v) { return !!c && fwKey(c) === v.fw0 && JSON.stringify((c.inspect || []).slice().sort()) === v.insp0; },", "fwRight(c, v) { return !!c && JSON.stringify((c.inspect || []).slice().sort()) === v.insp0; },"),
+ ("EN-11: the fix unsaved counts", "js/tickets/enterprise.js", "return EN11.fwRight(f, v) && EN11.fwRight(f.startup, v) && EN11.pingOk(sim); },", "return EN11.fwRight(f, v) && EN11.pingOk(sim); },"),
+ ("EN-11: a branch desk's ping proves it", "js/tickets/enterprise.js", 'f.ip === "8.8.8.8" && ["bpc1", "bpc2", "spc1", "rlap"].indexOf(f.dev) < 0 && !!sim.d[f.dev] && sim.d[f.dev].kind !== "server" && EN11.pingOk(sim, f.dev); },', 'f.ip === "8.8.8.8" && !!sim.d[f.dev] && sim.d[f.dev].kind !== "server"; },'),
+ ("EN-11: the firewall lets untracked replies back in", "js/net/fwcli.js", 'if (p.proto === "icmp" && (r.inspect || []).indexOf("icmp") >= 0) return { ok: true, why: "inspect" };', 'if (p.proto === "icmp") return { ok: true, why: "inspect" };'),
+ ("EN-11: a wrong option left without its reason", "js/tickets/enterprise.js", 'why: "A ping straight to an address (8.8.8.8) fails as well, and the desks browse by name without trouble." }', 'why: "" }'),
+]
+NODE += [
+ ("EN-12: the edge router changed to match counts", "js/tickets/enterprise.js", "return vpnKey(sw) === v.vpn0 && vpnKey(sw.startup) === v.vpn0 && EN12.tunUp(sim); },", "return EN12.tunUp(sim); },"),
+ ("EN-12: the fix unsaved counts", "js/tickets/enterprise.js", "return vpnKey(sw) === v.vpn0 && vpnKey(sw.startup) === v.vpn0 && EN12.tunUp(sim); },", "return vpnKey(sw) === v.vpn0 && EN12.tunUp(sim); },"),
+ ("EN-12: the leased line's neighbour proves it", "js/tickets/enterprise.js", '&& /FULL\\/\\S+\\s+\\S+\\s+\\S+\\s+Tunnel0/.test(o) && EN12.tunUp(sim); },', '&& /FULL/.test(o) && EN12.tunUp(sim); },'),
+ ("EN-12: a tunnel with different keys at each end comes up", "js/net/sim.js", 'if (ka !== kb) { out.why = "ike-key"; out.ike = "MM_KEY_EXCH"; return; }', 'if (false) { out.why = "ike-key"; out.ike = "MM_KEY_EXCH"; return; }'),
+ ("EN-12: a wrong option left without its reason", "js/tickets/enterprise.js", "why: \"show interfaces \" + v.V.C.port + \" on the branch router is up, and its provider's end answers a ping from it.\" }", "why: \"\" }"),
+]
+PAGE += [
+ ("EN-12: the records leave out the branch's VPN", "js/tickets/enterprise.js", '    p.vpn ? ["The branch\'s VPN", ', '    false ? ["The branch\'s VPN", '),
+]
 AAA = [
  ("the records' passwords faint on the enterprise card", "css/e4.css", ".office-recs dd { margin: 0; color: var(--ink);", ".office-recs dd { margin: 0; color: #9aa3b5;", "EN-01 the card with Rafiki's records"),
 ]

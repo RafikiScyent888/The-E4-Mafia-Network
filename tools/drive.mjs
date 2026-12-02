@@ -1468,6 +1468,41 @@ Object.assign(PLAN, {
       for (const l of ["ssh " + m[1] + "@" + W.ins.ip, m[2], "enable", s2, "configure terminal"].concat(lines, ["end", "write memory", "exit"])) await type(p, l);
     },
     proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, "rlap"); await tab(p, "Command Prompt"); await type(p, "curl -k -I https://" + v.W.web.pub); }
+  },
+  "EN-11": {
+    look: async (p, v) => {
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); await type(p, "ping 8.8.8.8"); check(!/Reply from \S+: bytes=/.test((await term(p)).split("ping 8.8.8.8").pop()), "EN-11: the service desk PC's ping to the internet gets no replies");
+      await dev(p, "bpc1"); await tab(p, "Command Prompt"); await type(p, "ping 8.8.8.8"); check(/Reply from 8\.8\.8\.8: bytes=/.test((await term(p)).split("ping 8.8.8.8").pop()), "EN-11: a branch desk's ping gets replies");
+      const fw = await rec(p, "The firewall"), fip = (fw.match(/inside address (\d+\.\d+\.\d+\.\d+)/) || [])[1], ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      check(/inspects ICMP/.test(fw), "EN-11: Rafiki's records say the firewall inspects ICMP");
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + fip, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show running-config policy-map", "show running-config access-group"]) await type(p, l);
+      const o = (await term(p)).split("show running-config policy-map").pop(); await type(p, "exit");
+      check(v.kind === "inspect" ? !/inspect icmp/.test(o) : /access-group INSIDE-IN in interface inside/.test(o), "EN-11 " + v.kind + ": the firewall's policy and bindings, read over SSH");
+    },
+    wrong: async (p, v) => { const fw = await rec(p, "The firewall"), fip = (fw.match(/inside address (\d+\.\d+\.\d+\.\d+)/) || [])[1], ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + fip, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "reload", ""]) await type(p, l); },
+    fix: async (p, v) => {
+      const fw = await rec(p, "The firewall"), fip = (fw.match(/inside address (\d+\.\d+\.\d+\.\d+)/) || [])[1], ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      const lines = v.kind === "inspect" ? ["policy-map global_policy", "class inspection_default", "inspect icmp", "exit", "exit"] : ["no access-group INSIDE-IN in interface inside", "no access-list INSIDE-IN"];
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + fip, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal"].concat(lines, ["end", "write memory", "exit"])) await type(p, l);
+    },
+    proof: async (p) => { await dev(p, "fin"); await tab(p, "Command Prompt"); await type(p, "ping 8.8.8.8"); }
+  },
+  "EN-12": {
+    look: async (p, v) => {
+      const vr = await rec(p, "The branch's VPN"), key = (vr.match(/pre-shared key (\S+),/) || [])[1];
+      check(key === v.V.key, "EN-12: Rafiki's records give the VPN's key, policy and transform set");
+      const br = await rec(p, "The branch (" + v.br + ")"), at = (br.match(/or at (\d+\.\d+\.\d+\.\d+)/) || [])[1], ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show interfaces Tunnel0", "show crypto isakmp sa", "show ip ospf neighbor"]) await type(p, l);
+      const o = (await term(p)).split("show interfaces Tunnel0").pop(); await type(p, "exit");
+      check(/line protocol is down/.test(o) && (v.kind === "key" ? /MM_KEY_EXCH/.test(o) : v.kind === "transform" ? /QM_IDLE/.test(o) : true), "EN-12 " + v.kind + ": over SSH by the leased line, the branch router's tunnel down and how far it got");
+    },
+    wrong: async (p, v) => { const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.brAddr, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "clear crypto isakmp", "exit"]) await type(p, l); },
+    fix: async (p, v) => {
+      const V = v.V, vr = await rec(p, "The branch's VPN"), key = (vr.match(/pre-shared key (\S+),/) || [])[1], ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      const lines = v.kind === "key" ? ["no crypto isakmp key " + v.badKey + " address " + V.hqPub, "crypto isakmp key " + key + " address " + V.hqPub] : v.kind === "transform" ? ["crypto ipsec transform-set " + V.ts + " esp-aes 256 esp-sha256-hmac", "mode tunnel", "exit"] : ["ip route " + V.hqPub + " 255.255.255.255 " + V.C.peer];
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.brAddr, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"])) await type(p, l);
+    },
+    proof: async (p) => { const v = await T(p, () => window.__e4.T.v), ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.brAddr, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show ip ospf neighbor", "exit"]) await type(p, l); }
   }
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {

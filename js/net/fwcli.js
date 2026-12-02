@@ -114,6 +114,12 @@ export function fwAceText(e) {
   if (e.std) return e.action + " " + specText(e.src);
   return [e.action, e.proto, specText(e.src)].concat(e.sport ? [portText(e.sport)] : [], [specText(e.dst)], e.port ? [portText(e.port)] : [], e.icmp ? [e.icmp] : []).join(" ");
 }
+/* a standard line (permit|deny and the addresses), for a split tunnel's networks */
+const stdAce = function (w) {
+  const act = (w[0] || "").toLowerCase(); if (act !== "permit" && act !== "deny") return null;
+  const sp = addrSpec(w, 1); if (!sp || 1 + sp.used !== w.length) return null;
+  return { action: act, proto: "ip", src: sp.spec, dst: { ip: "0.0.0.0", wild: "255.255.255.255" }, std: true };
+};
 function aclCmd(S, a, off) {
   const name = a[0]; if (!name) return inc;
   if (off) {
@@ -122,7 +128,7 @@ function aclCmd(S, a, off) {
     const rest = a.slice(1), words = /^extended$/i.test(rest[0]) ? rest.slice(1) : /^line$/i.test(rest[0]) ? rest.slice(2).concat([]) : rest;
     if (/^line$/i.test(rest[0])) { const k = +rest[1] - 1, L = S.sw.acls[name].lines.filter(function (e) { return !e.remark; }); if (!(k >= 0 && k < L.length)) return ["ERROR: line " + rest[1] + " doesn't exist in access-list " + name]; S.sw.acls[name].lines.splice(S.sw.acls[name].lines.indexOf(L[k]), 1); return []; }
     if (/^remark$/i.test(rest[0])) { const t = rest.slice(1).join(" "); S.sw.acls[name].lines = S.sw.acls[name].lines.filter(function (e) { return !(e.remark && e.remark === t); }); return []; }
-    const e = parseFwAce(words); if (!e) return bad;
+    const e = /^standard$/i.test(rest[0]) ? stdAce(rest.slice(1)) : parseFwAce(words); if (!e) return bad;   /* a standard line is taken out as it was typed, as an extended one is */
     const txt = fwAceText(e), L = S.sw.acls[name].lines, k = L.findIndex(function (x) { return !x.remark && fwAceText(x) === txt; });
     if (k < 0) return ["ERROR: Specified access-list entry does not exist"];
     L.splice(k, 1); return [];
@@ -136,7 +142,7 @@ function aclCmd(S, a, off) {
   if (/^standard$/i.test(words[0] || "")) {   /* a standard list: addresses only, for a split tunnel's networks (Level 5, work order 8) */
     const act = (words[1] || "").toLowerCase(); if (act !== "permit" && act !== "deny") return words[1] ? bad : inc;
     const sp = addrSpec(words, 2); if (!sp) return words.length < 3 ? inc : bad; if (2 + sp.used !== words.length) return bad;
-    const e = { action: act, proto: "ip", src: sp.spec, dst: { ip: "0.0.0.0", wild: "255.255.255.255" }, std: true };
+    const e = stdAce(words.slice(1));
     if (A.lines.some(function (x) { return !x.remark && fwAceText(x) === fwAceText(e); })) return ["WARNING: <" + name + "> found duplicate element"];
     A.lines.push(e); return [];
   }
@@ -386,7 +392,7 @@ function fwAcls(r, only, live) {
   Object.keys(r.acls).filter(function (k) { return !only || k === only; }).forEach(function (k) {
     const A = r.acls[k], real = A.lines.filter(function (e) { return !e.remark; });
     L.push("access-list " + k + "; " + real.length + " elements; name hash: 0x" + hashish(k).slice(0, 8));
-    let n = 0; A.lines.forEach(function (e, i) { if (e.remark) { L.push("access-list " + k + " line " + (n + 1) + " remark " + e.remark); return; } n++; L.push("access-list " + k + " line " + n + " extended " + fwAceText(e).replace(/^(permit|deny) /, "$1 ") + " (hitcnt=" + ((hits[k] && hits[k][i]) || 0) + ") 0x" + hashish(k + i).slice(0, 8)); });
+    let n = 0; A.lines.forEach(function (e, i) { if (e.remark) { L.push("access-list " + k + " line " + (n + 1) + " remark " + e.remark); return; } n++; L.push("access-list " + k + " line " + n + (e.std ? " standard " : " extended ") + fwAceText(e).replace(/^(permit|deny) /, "$1 ") + " (hitcnt=" + ((hits[k] && hits[k][i]) || 0) + ") 0x" + hashish(k + i).slice(0, 8)); });
   });
   return L;
 }

@@ -76,6 +76,10 @@ export function enterpriseRecords(v, sim) {
     W ? ["The website", W.web.site + " · the web server " + W.web.host + " at " + W.web.ip + " in the screened subnet · published at " + W.web.pub + " (HTTPS, port 443) by a static mapping on the edge router · from the internet: try it from the field laptop, out at a customer's site (curl -k by address: the certificate is for the site's name)"] : null,
     ["Time and logs", "every switch and router keeps its time from the file server (ntp server " + fs + ") and logs to it (logging host " + fs + ", at the default level, informational): the server writes each line into /var/log/syslog with the time it got it and the address it came from"],
     p.branch ? ["The branch (" + p.branch.name + ")", p.branch.host + " · by SSH at " + p.branch.lan.gw + " from a branch desk, or at " + p.branch.link.br + " · the leased line: HQ's edge router " + p.branch.hqPort + " " + p.branch.link.hq + ", the branch " + p.branch.brPort + " " + p.branch.link.br + ", mask " + p.branch.link.mask + " · the VPN to the edge router over the branch's internet fibre, the backup · OSPF, process 1, area 0, across both, the line preferred · branch PCs 1 and 2 on the branch switch, " + p.branch.lan.net + "/24, gateway " + p.branch.lan.gw] : null,
+    p.cloud && sim && sim.net.cloud && sim.net.cloud.vpcs[p.cloud.vpc] ? (function (P) { const ip = function (n) { const i = inst14(sim, n); return i ? i : { ip: "?", pub: null }; }, w = ip(P.web), d = ip(P.db);
+      return ["The cloud (the ticket system)", "Rafiki's account with " + P.provider + " (" + P.region + "), driven with cloudctl on the file server (SSH as " + p.srv.user + ") · the VPC " + P.vpc + " on " + P.cidr + ": " + P.pub.name + " " + P.pub.cidr + " (the web front's) and " + P.priv.name + " " + P.priv.cidr + " (the database's) · route tables: " + P.rtPub + " for " + P.pub.name + " (the internet, 0.0.0.0/0, to the internet gateway " + P.igw + "; the campus, " + P.campus + ", to the VPN gateway " + P.vgw + ") and " + P.rtPriv + " for " + P.priv.name + " (the campus to " + P.vgw + " only: no way to the internet) · security groups: " + P.sgWeb + " (HTTPS from anywhere; SSH from the campus) and " + P.sgDb + " (the database's port, " + P.dbPort + ", from " + P.sgWeb + " only; SSH from the campus) · the servers " + P.web + " (" + w.ip + ", public " + (w.pub || "none") + ") and " + P.db + " (" + d.ip + ", no public address): SSH with the network team's key only, never a password · the VPN " + P.vpn + " to the edge router's Tunnel1"]; })(p.cloud) : null,
+    p.ra ? ["Remote access (the field laptops)", "the secure client to " + p.ra.pub + ", group " + p.ra.alias + " · technicians " + p.ra.techs.map(function (t) { return t.user + " (password " + t.pw + ")"; }).join(", ") + " · on the firewall: the pool " + p.ra.pool + ", " + p.ra.start + " to " + p.ra.end + " (" + p.ra.net + "/24, a network of its own) · group policy " + p.ra.gp + ": split tunnel, only the campus's block (" + p.fw.campus + "/16, the list " + p.ra.split + ") through the tunnel, everything else straight out · tunnel group " + p.ra.tg] : null,
+    p.vpn ? ["The branch's VPN", "IPsec between the edge router (" + p.vpn.hqSrc + ", " + p.vpn.hqPub + ") and the branch router (" + p.vpn.C.port + ", " + p.vpn.C.ours + " on the branch's own fibre) · " + p.vpn.tunIf + ": " + p.vpn.tun.hq + " at HQ, " + p.vpn.tun.br + " at the branch, mask " + p.vpn.tun.mask + ", in OSPF as the leased line's backup · IKE policy " + p.vpn.policy + ": AES 256, SHA-256, pre-shared key " + p.vpn.key + ", group " + p.vpn.group + " · transform set " + p.vpn.ts + ": esp-aes 256, esp-sha256-hmac, in profile " + p.vpn.prof + " · the branch reaches HQ's public address by a host route out its fibre, so the tunnel never rides the leased line"] : null,
     p.shop ? ["The repair shop (" + p.shop.name + ")", p.shop.host + " · by SSH at " + p.shop.lan.gw + " from the shop's counter PC, or at " + p.shop.link.shop + " · its own logins, from its old contractor's handover sheet: user " + p.shop.user + ", password " + p.shop.userPw + ", enable secret " + p.shop.secret + ", console password " + p.shop.console + " · EIGRP, autonomous system " + p.shop.as + ", joined to OSPF at the branch router, which redistributes each into the other (into EIGRP at the network team's seed metric) · the run through the wall: the branch " + p.shop.brPort + " " + p.shop.link.br + ", the shop " + p.shop.shopPort + " " + p.shop.link.shop + " · the counter PC on the shop's network " + p.shop.lan.net + "/24, its address from the shop router · the old VPN box (" + p.shop.lan.vpn + ") went back with the cancelled line"] : null,
     p.bgp ? ["The internet edge (BGP)", "the edge router in AS " + p.bgp.as + " · Provider A, " + p.bgp.A.name + ": AS " + p.bgp.A.as + ", its end " + p.bgp.A.peer + ", ours " + p.bgp.A.ours + " on " + p.bgp.A.port + ", preferred (weight " + p.bgp.weight + ") · Provider B, " + p.bgp.B.name + ": AS " + p.bgp.B.as + ", its end " + p.bgp.B.peer + ", ours " + p.bgp.B.ours + " on " + p.bgp.B.port + ", the backup · our public block " + p.bgp.block.net + "/29 advertised to both · each provider sends a default route"] : null,
     p.mon ? ["Monitoring (SNMPv3)", "user " + p.mon.user + " in group " + p.mon.group + " (v3, encryption required) on every switch and router · authentication SHA, passphrase " + p.mon.authPw + " · privacy AES 128, passphrase " + p.mon.privPw + " · polled from the file server (snmpget, snmpwalk at authPriv); informs to the file server"] : null
@@ -793,7 +797,7 @@ const EN10 = {
   rung2() { return "From the internet a request goes to the public address, is mapped on the edge router to the server's own address and port, and must be let in by the list bound in on the firewall's outside interface. Each step matches the port as well as the address."; },
   fixHints(v) { return ["Where it stops on the way in: packet-tracer input outside on the firewall says which phase drops it.", "The records: HTTPS, port 443, mapped on the edge router and let in from outside.", "Put it right on the box where it went wrong, and save."]; },
   fwRight(c, v) { return !!c && fwKey(c) === v.fw0; },
-  natRight(c, v) { return !!c && JSON.stringify(c.statics || []) === v.nat0; },
+  natRight(c, v) { const k = function (L) { return JSON.stringify((L || []).map(function (x) { return JSON.stringify(x); }).sort()); }; return !!c && k(c.statics) === k(JSON.parse(v.nat0)); },   /* the mappings in any order (the remote-access VPN's is beside the website's) */
   outsideOk(sim, v) { const r = sim.fromInternet(v.W.web.pub, 443); return !!r && r.ok; },
   exhibits(sim, v) { return !EN10.outsideOk(sim, v); },
   fixed(sim, v) { const f = sim.d.fw.sw, e = sim.d.edge.sw; return EN10.fwRight(f, v) && EN10.fwRight(f.startup, v) && EN10.natRight(e, v) && EN10.natRight(e.startup, v) && EN10.outsideOk(sim, v); },
@@ -859,7 +863,7 @@ const EN11 = {
   rung2() { return "A firewall lets a reply back in only if it's tracking the conversation: TCP and UDP it tracks by itself, ICMP only if its policy inspects it; anything untracked coming in from outside is judged by the outside list. And a list bound in on an interface judges everything arriving there, first match."; },
   fixHints() { return ["Where HQ's pings stop: tracert -d from a desk, and the firewall's packet-tracer.", "The records: the global policy inspects ICMP; no list on the inside or dmz interfaces.", "Put the firewall back as the records have it, and save (write memory)."]; },
   fwRight(c, v) { return !!c && fwKey(c) === v.fw0 && JSON.stringify((c.inspect || []).slice().sort()) === v.insp0; },
-  pingOk(sim, dev) { const r = sim.route(dev || "sd1", "8.8.8.8", "icmp"); return !!r && !r.fail; },
+  pingOk(sim, dev) { const r = sim.route(dev || "sd1", "8.8.8.8", { proto: "icmp" }); return !!r && !r.fail; },
   exhibits(sim, v) { return !EN11.pingOk(sim) && EN11.pingOk(sim, "bpc1"); },
   fixed(sim, v) { const f = sim.d.fw.sw; return EN11.fwRight(f, v) && EN11.fwRight(f.startup, v) && EN11.pingOk(sim); },
   partial(v, sim) {
@@ -867,7 +871,7 @@ const EN11 = {
     if (!EN11.fwRight(f, v)) return "HQ's pings get their replies, but the firewall isn't as the records have it: ICMP's replies let back in by inspecting it, no list on the inside interface, and nothing opened from outside.";
     return "Pings work, but the firewall's saved configuration still has Friday's change: after a reload they stop again.";
   },
-  proves(f, sim, v) { return f.cmd === "ping" && f.replies > 0 && !!f.ip && f.ip === "8.8.8.8" && ["bpc1", "bpc2", "spc1", "rlap"].indexOf(f.dev) < 0 && !!sim.d[f.dev] && sim.d[f.dev].kind !== "server" && EN11.fixed(sim, v); },
+  proves(f, sim, v) { return f.cmd === "ping" && f.replies > 0 && !!f.ip && f.ip === "8.8.8.8" && ["bpc1", "bpc2", "spc1", "rlap"].indexOf(f.dev) < 0 && !!sim.d[f.dev] && sim.d[f.dev].kind !== "server" && EN11.pingOk(sim, f.dev); },
   proofText: "a ping from a desk at HQ to the internet that gets replies",
   evidence: [
     { id: "hq", test: function (f) { return f.cmd === "ping" && f.ip === "8.8.8.8" && !(f.replies > 0) && ["bpc1", "bpc2", "spc1", "rlap"].indexOf(f.dev) < 0; }, text: function () { return "ping from a desk at HQ to the internet: no replies"; } },
@@ -881,5 +885,212 @@ const EN11 = {
   }
 };
 
-export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08, EN09, EN10, EN11];
+/* ---------------------------------------------------------------- EN-12 */
+/* The leased line's provider works on it tonight: will the branch stay connected? The branch's backup is the VPN over its own fibre
+   (EN-J7), in OSPF beside the line. Since Friday the tunnel hasn't come up, so tonight the branch would be cut off. On Friday a
+   contractor "tidied" the branch router's VPN: the pre-shared key changed at the branch alone (the audit asked for a new key: he changed
+   one end), or the transform set retyped with AES 128 "to make it faster", or the host route to HQ's public address taken out as "a
+   route nobody needs" (without it the tunnel's way to HQ would be the leased line, which it must never ride). The fix: the branch router's
+   VPN as the records have it, saved; then the tunnel up and OSPF a neighbour across it. */
+const vpnKey = function (c) { const T = (c.ifs || {}).Tunnel0 || {}; return JSON.stringify({ isakmp: c.isakmp || null, ts: c.transformSets || null, prof: c.ipsecProfiles || null, routes: (c.routes || []).map(function (r) { return r.net + "/" + r.mask + ">" + (r.nh || r.iface) + (r.ad ? "@" + r.ad : ""); }).sort(), tun: [T.ip, T.mask, T.src, T.dst, T.mode, T.prot, !!T.shutdown] }); };
+const EN12 = {
+  id: "EN-12", n: "12", level: 5, site: "branch", tier: "common", title: "The leased line goes down tonight: is the branch's backup there?", priority: 1, due: "4 h",
+  kinds: ["key", "transform", "route"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, V = p.vpn, r = rng(hash("EN-12:" + seed)), kind = r.pick(EN12.kinds), vpn0 = vpnKey(sim.d.brt.sw), badKey = V.key.split("").reverse().join("");
+    const lines = kind === "key" ? ["no crypto isakmp key " + V.key + " address " + V.hqPub, "crypto isakmp key " + badKey + " address " + V.hqPub]
+      : kind === "transform" ? ["crypto ipsec transform-set " + V.ts + " esp-aes 128 esp-sha256-hmac", "mode tunnel", "exit"]
+      : ["no ip route " + V.hqPub + " 255.255.255.255 " + V.C.peer];
+    const run = function (l) { exec(sim, "sd1", l); };
+    ["ssh " + p.user + "@" + p.branch.link.br, p.userPw, "enable", p.secret, "configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"]).forEach(run);
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, V: V, br: p.branch.name, brAddr: p.branch.link.br, vpn0: vpn0, badKey: badKey } };
+  },
+  brief(v) { return { quote: "The leased line's provider is working on our fibre to the " + v.br + " branch tonight, from midnight to four. The branch's VPN over its own fibre is meant to carry it when the line's down: check it will. On Friday our contractor tidied the branch router's VPN settings after the security audit, and says it all still works." }; },
+  mason: "A backup is only there if it's up before you need it. Ask both routers about the tunnel: whether it's up, how far the two ends got with each other, and what each end was told.",
+  affected: function () { return "sd1"; },
+  options(v) {
+    const all = {
+      key: { id: "key", text: "The two ends of the VPN no longer have the same pre-shared key, so IKE never gets past authenticating" },
+      transform: { id: "transform", text: "The branch's transform set no longer matches the edge router's, so IKE completes but no IPsec SA is agreed" },
+      route: { id: "route", text: "The branch router lost its host route to HQ's public address, so its tunnel has no way to HQ but the leased line, and won't use it" }
+    };
+    const why = {
+      key: "show crypto isakmp sa on the edge router: the IKE SA with the branch is QM_IDLE (authenticated): the keys match.",
+      transform: v.kind === "route" ? "The branch router never sends anything for the tunnel at all: show crypto isakmp sa lists nothing to negotiate a transform set with." : "show crypto ipsec transform-set on both routers: esp-aes 256 esp-sha256-hmac at each end.",
+      route: "show ip route " + v.V.hqPub + " on the branch router: the host route out its fibre is there."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN12.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "fibre", text: "The branch's own fibre line is down", why: "show interfaces " + v.V.C.port + " on the branch router is up, and its provider's end answers a ping from it." },
+      { id: "ospf", text: "OSPF isn't running on the tunnel at the branch", why: "show ip protocols on the branch router lists the tunnel's network in area 0, as the records have it: OSPF would use it if the tunnel came up." },
+      { id: "cost", text: "The tunnel's OSPF cost is too high for it ever to be used", why: "A higher cost keeps the tunnel as the backup, which is what it's for: with the line down it would be the only way, whatever its cost. It's down, not dear." }
+    ]);
+  },
+  rung1(v) { return "SSH to the branch router (by the leased line, at " + v.brAddr + "): show interfaces Tunnel0, show crypto isakmp sa, show crypto ipsec sa, show ip ospf neighbor; then the same on the edge router, and each one's VPN settings against the records."; },
+  rung2() { return "A site-to-site VPN comes up in stages: each end must reach the other's public address by a way out to the internet; IKE authenticates with the same pre-shared key at both ends; then IPsec needs a transform set both ends offer. How far it gets says which stage failed."; },
+  fixHints(v) { return ["How far the tunnel gets: show crypto isakmp sa and show crypto ipsec sa on each end.", "The records: the key, the policy and the transform set, the same at both ends; the branch's host route to HQ's public address.", "Put the branch router back as the records have it, and save."]; },
+  tunUp(sim) { const t = (sim.tunnels().brt || {}).Tunnel0; return !!t && !!t.up; },
+  exhibits(sim, v) { return !EN12.tunUp(sim); },
+  fixed(sim, v) { const sw = sim.d.brt.sw; return vpnKey(sw) === v.vpn0 && vpnKey(sw.startup) === v.vpn0 && EN12.tunUp(sim); },
+  partial(v, sim) {
+    const sw = sim.d.brt.sw;
+    if (vpnKey(sw) !== v.vpn0) return "The tunnel's up, but the branch router's VPN isn't as the records have it: the same key, policy and transform set at both ends, and the host route out the fibre.";
+    return "The tunnel's up, but the branch router's saved configuration still has Friday's change: after a reload the branch has no backup again.";
+  },
+  /* OSPF a neighbour across the tunnel, seen on either router */
+  proves(f, sim, v) { const o = devOut(f); return (f.on === "brt" || f.on === "edge") && /FULL\/\S+\s+\S+\s+\S+\s+Tunnel0/.test(o) && EN12.tunUp(sim); },
+  proofText: "show ip ospf neighbor on either router: FULL across the tunnel",
+  evidence: [
+    { id: "tun", test: function (f, v) { return (f.on === "brt" || f.on === "edge") && /Tunnel0 is \S+, line protocol is down/.test(devOut(f)); }, text: function () { return "show interfaces Tunnel0: line protocol is down"; } },
+    { id: "ike", test: function (f, v) { return (f.on === "brt" || f.on === "edge") && /dst\s+src\s+state/.test(devOut(f)); }, text: function (f, v) { return { key: "show crypto isakmp sa: stuck at MM_KEY_EXCH, never authenticated", transform: "show crypto isakmp sa: QM_IDLE (authenticated), but no IPsec SA", route: "show crypto isakmp sa on the edge router: nothing from the branch" }[v.kind]; } },
+    { id: "nbr", test: function (f, v) { return (f.on === "brt" || f.on === "edge") && /Neighbor ID\s+Pri\s+State/.test(devOut(f)) && !/Tunnel0/.test(devOut(f)); }, text: function () { return "show ip ospf neighbor: across the leased line only"; } }
+  ],
+  summary(v) {
+    const how = { key: "changed the branch router's pre-shared key to " + v.badKey + " and left the edge router's as it was: IKE's authentication never matched", transform: "retyped the branch's transform set with esp-aes 128: IKE completed, but the two ends had no transform set in common for IPsec", route: "took out the branch router's host route to HQ's public address: the tunnel's way to HQ became the leased line (the OSPF default), and a tunnel goes out only by its provider" };
+    return { cause: "On Friday the contractor " + how[v.kind] + ". He saved it. The leased line carried everything, so nobody noticed the backup was gone: tonight the branch would have been cut off.", fix: { key: "On the branch router: no crypto isakmp key " + v.badKey + " address " + v.V.hqPub + ", crypto isakmp key <the records' key> address " + v.V.hqPub, transform: "On the branch router: crypto ipsec transform-set " + v.V.ts + " esp-aes 256 esp-sha256-hmac", route: "On the branch router: ip route " + v.V.hqPub + " 255.255.255.255 " + v.V.C.peer }[v.kind] + ", saved. show ip ospf neighbor: FULL across the tunnel as well as the line." };
+  }
+};
+
+/* ---------------------------------------------------------------- EN-13 */
+/* The field technicians' VPN connects, but the file server's job sheets won't open. Remote access (EN-J8): the secure client gets an
+   address from the firewall's own pool and a split tunnel, the campus's block through the tunnel and everything else straight out; the
+   laptop takes the list as it connects. On Friday a contractor "tightened" it: the split list narrowed to the desks' networks only (the
+   servers' left out), or retyped with a /24 mask, so the file server's address goes straight out to the internet; or he made the pool
+   again on the service desk's network, where the campus delivers the replies to the service desk VLAN instead of back to the firewall.
+   On Monday the technicians connected at their customers. The fix: the firewall as the records have it, saved, the laptop connecting
+   again; then the file server reached over the tunnel. */
+const raKey = function (c, R) { const A = (c.acls || {})[R.split]; return JSON.stringify({ ra: c.ra || null, split: A ? A.lines.map(function (e) { return JSON.stringify(e); }).sort() : null }); };
+const EN13 = {
+  id: "EN-13", n: "13", level: 5, site: "hq", tier: "common", title: "The field technicians' VPN connects, and the job sheets won't open", priority: 2, due: "2 h",
+  kinds: ["split", "mask", "pool"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, R = p.ra, W = p.fw, r = rng(hash("EN-13:" + seed)), kind = r.pick(EN13.kinds), ra0 = raKey(sim.d.fw.sw, R);
+    const b2 = W.campus.split(".").slice(0, 2).join("."), V = p.vlans, desks = [V.svc, V.bench, V.office].map(function (x) { return x.net; });
+    const sv = V.svc.net.replace(/\.0$/, ""), lines = kind === "split" ? ["no access-list " + R.split + " standard permit " + W.campus + " 255.255.0.0"].concat(desks.map(function (n) { return "access-list " + R.split + " standard permit " + n + " 255.255.255.0"; }))
+      : kind === "mask" ? ["no access-list " + R.split + " standard permit " + W.campus + " 255.255.0.0", "access-list " + R.split + " standard permit " + W.campus + " 255.255.255.0"]
+      : ["no ip local pool " + R.pool, "ip local pool " + R.pool + " " + sv + ".200-" + sv + ".240 mask 255.255.255.0"];
+    const run = function (l) { exec(sim, "sd1", l); };
+    ["ssh " + p.user + "@" + W.ins.ip, p.userPw, "enable", p.secret, "configure terminal"].concat(lines, ["end", "write memory", "exit"]).forEach(run);
+    /* Monday morning: the technician connects at a customer's */
+    const t = R.techs[0]; sim.apply({ t: "vpndisconnect", dev: "rlap" }); sim.apply({ t: "vpnconnect", dev: "rlap", server: R.pub, group: R.alias, user: t.user, pass: t.pw });
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, R: R, W: W, fs: p.srv.fsrv.ip, ra0: ra0, desks: desks, svNet: V.svc.net, tech: t } };
+  },
+  brief(v) { return { quote: "Both field technicians say the same this morning: the VPN connects at the customer's, but the job sheets on the file server won't open, and email and the web work fine. On Friday our contractor tidied the firewall's remote access settings: he says he only made them tidier and safer." }; },
+  mason: "A remote client's traffic takes the tunnel only for the networks its list names, and comes back only if HQ knows the way to its address. Check both: where the laptop sends the file server's address, and where HQ sends the laptop's.",
+  affected: function () { return "rlap"; },
+  options(v) {
+    const all = {
+      split: { id: "split", text: "The split-tunnel list now names only the desks' networks, so the file server's address goes straight out to the internet, not through the tunnel" },
+      mask: { id: "mask", text: "The split-tunnel list's mask was typed as /24, so only one small network goes through the tunnel and the file server's doesn't" },
+      pool: { id: "pool", text: "The VPN's pool is on the service desk's network now, so HQ sends the replies to the laptop's address to the service desk VLAN, not back to the firewall" }
+    };
+    const why = {
+      split: "show access-list " + v.R.split + " on the firewall has one line for the campus's whole block, not one per desk network.",
+      mask: "show access-list " + v.R.split + " on the firewall: the campus's block with mask 255.255.0.0, as the records have it.",
+      pool: "ipconfig on the field laptop: its Secure Client address is in the VPN's own network (" + v.R.net + "/24), which nothing else at HQ uses."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN13.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "down", text: "The VPN isn't really up: the client only shows it connected", why: "show vpn-sessiondb anyconnect on the firewall lists the technician's session, with its address from the pool." },
+      { id: "files", text: "The file server's share is down", why: "The desks at HQ open the job sheets: the service desk PC reaches the file server." },
+      { id: "home", text: "The customer's network blocks the VPN", why: "The client connects, and the internet and email work through the customer's network: it's what's sent through the tunnel that's wrong." }
+    ]);
+  },
+  rung1(v) { return "On the field laptop: ipconfig (the Secure Client address), route print or tracert -d " + v.fs + " (does it take the tunnel?). On the firewall: show vpn-sessiondb anyconnect, show access-list " + v.R.split + ", show running-config ip local pool, against the records."; },
+  rung2() { return "With a split tunnel the client sends through the tunnel only what its list names, from the address the pool gave it; HQ gets the replies back to it only if that address is reached through the firewall, a network of its own."; },
+  fixHints(v) { return ["Where the laptop sends the file server's address: tracert -d from it.", "The records: the campus's whole block through the tunnel; the pool a network of its own.", "Put the firewall back as the records have it, save, then connect the laptop again: it takes its settings as it connects."]; },
+  reach(sim, v) { const x = sim.d.rlap.vpn, r = sim.route("rlap", v.fs); return !!x && x.up && !!r && !r.fail && (r.local || r.routed) && !r.internet; },
+  exhibits(sim, v) { return !!sim.d.rlap.vpn && sim.d.rlap.vpn.up && !EN13.reach(sim, v); },
+  fixed(sim, v) { const f = sim.d.fw.sw; return raKey(f, v.R) === v.ra0 && raKey(f.startup, v.R) === v.ra0 && EN13.reach(sim, v); },
+  partial(v, sim) {
+    const f = sim.d.fw.sw;
+    if (raKey(f, v.R) !== v.ra0) return "The laptop reaches the file server, but the firewall's remote access isn't as the records have it: the campus's whole block through the tunnel, from a pool of its own.";
+    return "It works, but the firewall's saved configuration still has Friday's change: after a reload the technicians are back where they were.";
+  },
+  proves(f, sim, v) { return (f.cmd === "ping" || f.cmd === "tracert") && f.dev === "rlap" && (f.replies > 0 || f.ok === true) && (f.ip === v.fs || f.target === v.fs) && EN13.reach(sim, v); },
+  proofText: "a ping or trace from the field laptop to the file server, over the tunnel",
+  evidence: [
+    { id: "lap", test: function (f, v) { return f.cmd === "ipconfig" && f.dev === "rlap"; }, text: function (f, v) { return v.kind === "pool" ? "ipconfig on the field laptop: its Secure Client address on the service desk's network" : "ipconfig on the field laptop: its Secure Client address from the VPN's pool"; } },
+    { id: "trace", test: function (f, v, sim) { return f.cmd === "tracert" && f.dev === "rlap" && f.target === v.fs && !EN13.reach(sim, v); }, text: function (f, v) { return v.kind === "pool" ? "tracert from the field laptop to the file server: into the tunnel, and no replies" : "tracert from the field laptop to the file server: straight out to the internet, not into the tunnel"; } },
+    { id: "fw", test: function (f, v) { const o = f.on === "fw" ? devOut(f) : ""; return v.kind === "pool" ? o.indexOf(v.svNet.replace(/\.0$/, ".200")) >= 0 : new RegExp("access-list " + v.R.split + "\\b.*permit \\S+ 255\\.255\\.255\\.0").test(o); }, text: function (f, v) { return { split: "the firewall's split list: a line per desk network, none for the servers'", mask: "the firewall's split list: the campus's block with mask 255.255.255.0", pool: "the firewall's pool: on the service desk's network" }[v.kind]; } }
+  ],
+  summary(v) {
+    const how = { split: "replaced the split-tunnel list's one line for the campus's block with a line for each desk network: the file server's network wasn't among them, so the laptop sent its address straight out to the internet", mask: "retyped the split-tunnel list's line with mask 255.255.255.0: only " + v.W.campus + "/24 went through the tunnel", pool: "made the VPN's pool again on the service desk's network: HQ delivered the replies to the laptop's address to the service desk VLAN, where nobody has it, instead of back to the firewall" };
+    return { cause: "On Friday the contractor " + how[v.kind] + ". He saved it. The client takes its settings as it connects, so on Monday both technicians got them.", fix: { split: "On the firewall: the desks' lines out of " + v.R.split + ", access-list " + v.R.split + " standard permit " + v.W.campus + " 255.255.0.0", mask: "On the firewall: no access-list " + v.R.split + " standard permit " + v.W.campus + " 255.255.255.0, access-list " + v.R.split + " standard permit " + v.W.campus + " 255.255.0.0", pool: "On the firewall: no ip local pool " + v.R.pool + ", ip local pool " + v.R.pool + " " + v.R.start + "-" + v.R.end + " mask " + v.R.mask }[v.kind] + "; write memory. Then the laptop disconnected and connected again: tracert to the file server goes through the tunnel." };
+  }
+};
+
+/* ---------------------------------------------------------------- EN-14 */
+/* The network team can't get into the cloud database since Friday. EN-J9's VPC: a public subnet for the web front, a private one for the
+   database, each subnet's route table sending the campus back through the VPN gateway, each group letting SSH in from the campus. On Friday
+   the agency that built the servers "tidied up the cloud" before handing it over: the private subnet's table lost its route to the campus,
+   or had it pointed at the internet gateway ("one gateway is simpler"), or the database's group was changed to let SSH in only from the web
+   front's group ("use the web front as a jump host"). The site still works and the web front still answers SSH through the same tunnel;
+   the database times out. The fix: the cloud as the records have it (cloudctl changes take effect at once: nothing to save), then SSH. */
+const cVals14 = function (o) { return Object.keys(o || {}).map(function (k) { return o[k]; }); };
+const inst14 = function (sim, name) { return cVals14((sim.net.cloud || {}).insts).find(function (i) { return i.name === name && i.state === "running"; }) || null; };
+const cloudKey = function (C) {
+  const rt = cVals14(C.rtbs).map(function (t) { return [t.name, t.vpc, !!t.main, (t.assoc || []).slice().sort(), t.routes.map(function (r) { return r.dest + ">" + r.target; }).sort()]; }).sort();
+  const sg = cVals14(C.sgs).map(function (g) { return [g.name, g.vpc, g.rules.map(function (r) { return JSON.stringify([r.proto, r.from == null ? null : r.from, r.to == null ? null : r.to, r.source || null, r.sg || null]); }).sort()]; }).sort();
+  const sn = cVals14(C.subnets).map(function (x) { return [x.name, x.vpc, x.cidr]; }).sort();
+  return JSON.stringify({ rt: rt, sg: sg, sn: sn });
+};
+const EN14 = {
+  id: "EN-14", n: "14", level: 5, site: "hq", tier: "common", title: "The network team can't get into the cloud database since the agency's handover", priority: 2, due: "4 h",
+  kinds: ["route", "target", "sg"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, P = p.cloud, r = rng(hash("EN-14:" + seed)), kind = r.pick(EN14.kinds), C = sim.net.cloud, c0 = cloudKey(C);
+    const G = C.sgs[P.sgDb], k = G.rules.findIndex(function (q) { return q.proto === "tcp" && q.from === 22 && q.source === P.campus; }) + 1;
+    const lines = kind === "route" ? ["rtb route del " + P.rtPriv + " --dest " + P.campus]
+      : kind === "target" ? ["rtb route del " + P.rtPriv + " --dest " + P.campus, "rtb route add " + P.rtPriv + " --dest " + P.campus + " --target " + P.igw]
+      : ["sg rule del " + P.sgDb + " " + k, "sg rule add " + P.sgDb + " --proto tcp --port 22 --source " + P.sgWeb];
+    const root = { via: "ssh", mode: "shell", user: p.srv.user, root: false, tries: 0, sudoOk: true };
+    lines.forEach(function (l) { lxExec(sim, "fsrv", root, "cloudctl " + l); });
+    sim.bump(); freeze(sim);
+    const w = inst14(sim, P.web), d = inst14(sim, P.db);
+    return { sim: sim, v: { kind: kind, plan: p, P: P, c0: c0, fs: p.srv.fsrv.ip, webIp: w.ip, webPub: w.pub, dbIp: d.ip } };
+  },
+  brief(v) { return { quote: "My network team can't get into the ticket system's database server since Friday: SSH just times out. The site's fine, customers are booking jobs, and they can still get into the web front. The agency that built the servers was in on Friday, tidying up the cloud before they handed it over to us." }; },
+  mason: "Two servers, one tunnel, one answers and one doesn't. Whatever's wrong is something the two don't share: the database's subnet, its route table, its security group.",
+  affected: function () { return "sd1"; },
+  tc(sim, ip, port, dev) { return sim.route(dev || "sd1", ip, { proto: "tcp", port: port, sport: 50000 + port }); },
+  reach(sim, v) { const r = EN14.tc(sim, v.dbIp, 22); return !r.fail && !!r.cloudDev; },
+  rest(sim, v) { const a = EN14.tc(sim, v.webPub, 443), b = EN14.tc(sim, v.webIp, 22); return !a.fail && !!a.cloudDev && !b.fail && !!b.cloudDev; },
+  exhibits(sim, v) { return !EN14.reach(sim, v) && EN14.rest(sim, v); },
+  fixed(sim, v) { return cloudKey(sim.net.cloud) === v.c0 && EN14.reach(sim, v) && EN14.rest(sim, v); },
+  partial(v, sim) { return "The network team gets in, but the cloud isn't as the records have it: each subnet's own route table sending the campus back through the VPN gateway (the private one with no way to the internet), and each group letting in only what the records name."; },
+  options(v) {
+    const P = v.P, all = {
+      route: { id: "route", text: "The private subnet's route table lost its route to the campus: the database's replies have no way back through the VPN gateway" },
+      target: { id: "target", text: "The private subnet's route table sends the campus to the internet gateway, not the VPN gateway: the database's replies go the wrong way" },
+      sg: { id: "sg", text: "The database's security group lets SSH in only from the web front's group now, not from the campus" }
+    };
+    const why = {
+      route: "cloudctl rtb show " + P.rtPriv + " on the file server: there's a route for the campus's block in it.",
+      target: "cloudctl rtb show " + P.rtPriv + " on the file server: nothing in it goes to the internet gateway.",
+      sg: "cloudctl sg show " + P.sgDb + " on the file server: SSH from the campus's block is still let in."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN14.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "tunnel", text: "The edge router's tunnel to the cloud is down", why: "SSH to the web front's private address answers through the same tunnel (Permission denied (publickey)), and show crypto isakmp sa on the edge router says QM_IDLE." },
+      { id: "stopped", text: "The agency stopped the database server when they handed over", why: "cloudctl instance list on the file server: the database is running, and the site, which reads from it, works." },
+      { id: "key", text: "The network team's SSH key was taken off the database server", why: "A server that wants another key still answers: Permission denied (publickey). This one doesn't answer at all: Connection timed out." }
+    ]);
+  },
+  rung1(v) { return "From the service desk PC: ssh to each server's private address (which one answers?). On the file server: cloudctl rtb show " + v.P.rtPriv + " and cloudctl sg show " + v.P.sgDb + ", against the records and against the web front's."; },
+  rung2() { return "A cloud server is reached only if its security group lets the traffic in, and answered only if its own subnet's route table sends the reply back the way it came: for the campus, through the VPN gateway."; },
+  fixHints(v) { return ["The web front answers through the same tunnel: what's different about the database's subnet and group?", "The records: each subnet's route table, each group's rules.", "Put the cloud back as the records have it. cloudctl's changes take effect at once: there's nothing to save. Then try SSH again."]; },
+  proves(f, sim, v) { return f.cmd === "ssh" && f.answered === true && f.cloud === v.P.db && f.host === v.dbIp && !!sim.d[f.dev] && sim.d[f.dev].kind !== "server" && EN14.reach(sim, v); },
+  proofText: "SSH from a campus PC to the database's private address answering (Permission denied (publickey))",
+  evidence: [
+    { id: "db", test: function (f, v) { return f.cmd === "ssh" && f.host === v.dbIp && f.why === "timeout"; }, text: function () { return "ssh to the database's private address: Connection timed out"; } },
+    { id: "web", test: function (f, v) { return f.cmd === "ssh" && f.host === v.webIp && f.answered === true; }, text: function () { return "ssh to the web front's private address: it answers (Permission denied (publickey)), through the same tunnel"; } },
+    { id: "cloud", test: function (f, v) { const o = srvOut(f); return v.kind === "sg" ? o.indexOf("Security group " + v.P.sgDb) >= 0 : o.indexOf("Route table " + v.P.rtPriv) >= 0; }, text: function (f, v) { return { route: "cloudctl rtb show " + v.P.rtPriv + ": only the VPC's own block, no route for the campus", target: "cloudctl rtb show " + v.P.rtPriv + ": the campus sent to the internet gateway", sg: "cloudctl sg show " + v.P.sgDb + ": SSH from the web front's group only" }[v.kind]; } }
+  ],
+  summary(v) {
+    const P = v.P, how = { route: "deleted the private subnet's route for the campus (" + P.campus + ") from " + P.rtPriv + ": the database got the network team's SSH through the tunnel, and its reply had no way back", target: "pointed " + P.rtPriv + "'s route for the campus at the internet gateway (\"one gateway is simpler\"): the database's replies to the campus went out to the internet, where a private address goes nowhere", sg: "changed " + P.sgDb + " to let SSH in only from " + P.sgWeb + " (\"use the web front as a jump host\"): the campus's SSH was dropped at the database's door" };
+    return { cause: "On Friday the agency " + how[v.kind] + ". The web front's subnet and group were untouched, so it and the site carried on.", fix: { route: "cloudctl rtb route add " + P.rtPriv + " --dest " + P.campus + " --target " + P.vgw, target: "cloudctl rtb route del " + P.rtPriv + " --dest " + P.campus + ", then cloudctl rtb route add " + P.rtPriv + " --dest " + P.campus + " --target " + P.vgw, sg: "cloudctl sg rule del " + P.sgDb + " <the web front's rule's number>, then cloudctl sg rule add " + P.sgDb + " --proto tcp --port 22 --source " + P.campus }[v.kind] + ", on the file server. Then ssh from the service desk PC to the database's private address: Permission denied (publickey), it answers." };
+  }
+};
+
+export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08, EN09, EN10, EN11, EN12, EN13, EN14];
 export const ENTERPRISE_COMING = [];

@@ -922,3 +922,349 @@ test("EN-10: the brief and every hint never name the right answer, a password or
     }
   }
 });
+
+const EN11 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-11");
+const fix11b = (T, save) => onFw(T, ["configure terminal"].concat(T.v.kind === "inspect" ? ["policy-map global_policy", "class inspection_default", "inspect icmp", "exit", "exit"] : ["no access-group INSIDE-IN in interface inside", "no access-list INSIDE-IN"], ["end"]), save !== false);
+const ping11 = (dev) => [on(dev || "sd1")("ping -n 2 8.8.8.8")];
+
+test("EN-11: the fault shows: HQ's pings to the internet time out, a branch desk's get replies, web pages work; the firewall says why", () => {
+  for (const s of seedsOf(EN11)) {
+    const T = E.open(EN11, s), v = T.v;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN11.exhibits(T.sim, v));
+    assert.doesNotMatch(out(T, ping11()), /Reply from \S+: bytes=/, s + " HQ: no replies"); assert.match(out(T, ping11("bpc1")), /Reply from 8\.8\.8\.8: bytes=/, s + " the branch: replies");
+    const f = out(T, onFw(T, ["show running-config policy-map", "show running-config access-group", "show access-list", "packet-tracer input inside icmp " + T.sim.addr("sd1").ip + " 8 0 8.8.8.8"]));
+    if (v.kind === "inspect") assert.ok(!/inspect icmp/.test(f), s + " no inspect icmp"); else assert.match(f, /access-group INSIDE-IN in interface inside/, s + " the inside list bound");
+    const ev = T.evidence.map((e) => e.id); for (const id of ["hq", "branch", "fw"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-11: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN11)) {
+    const T = E.open(EN11, s), o = EN11.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-11: the firewall as the records have it, saved, fixes it; a ping from a desk at HQ to the internet proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN11)) {
+    const T = E.open(EN11, s), v = T.v;
+    out(T, ping11()); assert.equal(T.proven, false, s + " a failed ping proves nothing");
+    out(T, fix11b(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false);
+    out(T, ping11("bpc1")); assert.equal(T.proven, false, s + " a branch desk's ping proves nothing");
+    out(T, ping11("fin")); assert.equal(T.proven, true, s + " an HQ desk's ping proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN11.summary(v).cause.length > 60 && EN11.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-11: the tempting wrong fixes don't: the firewall reloaded; ICMP let in from anywhere on the outside list, or the fix unsaved, works today and isn't the fix", () => {
+  for (const s of seedsOf(EN11)) {
+    const T = E.open(EN11, s), v = T.v, W = v.W;
+    out(T, onFw(T, ["reload", ""])); assert.equal(T.fixed, false, s + " reloaded"); assert.ok(EN11.exhibits(T.sim, v));
+    const U = E.open(EN11, s); out(U, fix11b(U, false)); assert.equal(U.fixed, false, s + " not saved"); out(U, ping11()); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    if (v.kind === "inspect") { const X = E.open(EN11, s); out(X, onFw(X, ["configure terminal", "access-list " + W.acl + " extended permit icmp any any", "end"], true)); assert.equal(X.fixed, false, s + " ICMP let in from anywhere"); out(X, ping11()); assert.equal(X.proven, false); assert.match(X.partial || "", /nothing opened from outside/, s + " Mason: as the records have it"); }
+  }
+});
+
+test("EN-11: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN11, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-11: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN11, 1)) {
+    const T = E.open(EN11, s);
+    for (const a of ping11().concat(fix11b(T), ping11())) E.act(T, a);
+    const R = E.restore(EN11, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-11: the brief and every hint never name the right answer, a password or the fix's command", () => {
+  for (const s of seedsOf(EN11)) {
+    const T = E.open(EN11, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN11.rung1(T.v, T.sim), EN11.rung2(T.v, T.sim), ...EN11.fixHints(T.v, T.sim), EN11.brief(T.v, T.sim).quote, EN11.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password: " + x);
+      for (const cmd of ["inspect icmp", "inside-in", "no access-group", "deny icmp"]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});
+
+const EN12 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-12");
+const onBr12 = (T, lines, save) => { const p = T.v.plan, f = on("sd1"); return [f("ssh " + p.user + "@" + T.v.brAddr), f(p.userPw), f("enable"), f(p.secret)].concat(lines.map(f), save ? [f("copy running-config startup-config"), f("")] : [], [f("exit")]); };
+const fix12 = (T, save) => { const V = T.v.V; return onBr12(T, ["configure terminal"].concat(T.v.kind === "key" ? ["no crypto isakmp key " + T.v.badKey + " address " + V.hqPub, "crypto isakmp key " + V.key + " address " + V.hqPub] : T.v.kind === "transform" ? ["crypto ipsec transform-set " + V.ts + " esp-aes 256 esp-sha256-hmac", "mode tunnel", "exit"] : ["ip route " + V.hqPub + " 255.255.255.255 " + V.C.peer], ["end"]), save !== false); };
+const nbr12 = (T) => onBr12(T, ["show ip ospf neighbor"]);
+
+test("EN-12: the fault shows: the branch's tunnel down, how far it gets says why; OSPF across the line only", () => {
+  for (const s of seedsOf(EN12)) {
+    const T = E.open(EN12, s), v = T.v;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN12.exhibits(T.sim, v));
+    const o = out(T, onBr12(T, ["show interfaces Tunnel0", "show crypto isakmp sa", "show crypto ipsec sa", "show ip ospf neighbor", "show ip route " + v.V.hqPub]));
+    assert.match(o, /Tunnel0 is \S+, line protocol is down/, s + " the tunnel down");
+    if (v.kind === "key") assert.match(o, /MM_KEY_EXCH/, s + " IKE never authenticated"); if (v.kind === "transform") assert.match(o, /QM_IDLE/, s + " IKE up, no IPsec");
+    assert.ok(!/FULL\/\S+\s+\S+\s+\S+\s+Tunnel0/.test(o), s + " no neighbour on the tunnel");
+    const ev = T.evidence.map((e) => e.id); for (const id of ["tun", "ike", "nbr"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-12: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN12)) {
+    const T = E.open(EN12, s), o = EN12.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-12: the branch router's VPN as the records have it, saved, fixes it; OSPF FULL across the tunnel proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN12)) {
+    const T = E.open(EN12, s), v = T.v;
+    out(T, nbr12(T)); assert.equal(T.proven, false, s + " the neighbours before the fix prove nothing");
+    out(T, fix12(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false);
+    out(T, onBr12(T, ["show crypto isakmp sa"])); assert.equal(T.proven, false, s + " the IKE SA proves nothing");
+    assert.match(out(T, nbr12(T)), /FULL\/\S+\s+\S+\s+\S+\s+Tunnel0/, s + " a neighbour across the tunnel"); assert.equal(T.proven, true, s + " it proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN12.summary(v).cause.length > 60 && EN12.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-12: the tempting wrong fixes don't: the branch router reloaded, the SAs cleared; the fix unsaved, or the edge router's end changed to match, isn't the fix", () => {
+  for (const s of seedsOf(EN12)) {
+    const T = E.open(EN12, s), v = T.v, V = v.V;
+    out(T, onBr12(T, ["clear crypto isakmp", "reload", ""])); assert.equal(T.fixed, false, s + " cleared and reloaded"); assert.ok(EN12.exhibits(T.sim, v));
+    const U = E.open(EN12, s); out(U, fix12(U, false)); assert.equal(U.fixed, false, s + " not saved"); out(U, nbr12(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    if (v.kind === "key") {   /* the edge router given the branch's new key instead: the tunnel comes up, and the records' key is gone from both */
+      const W = E.open(EN12, s), p = W.v.plan; out(W, ["ssh " + p.user + "@" + p.fw.out.edgeIp, p.userPw, "enable", p.secret, "configure terminal", "no crypto isakmp key " + V.key + " address " + V.C.ours, "crypto isakmp key " + v.badKey + " address " + V.C.ours, "end", "copy running-config startup-config", "", "exit"].map(on("sd1")));
+      assert.equal(W.fixed, false, s + " the edge router changed to match"); out(W, nbr12(W)); assert.equal(W.proven, false); assert.match(W.partial || "", /isn't as the records have it/, s + " Mason: as the records have it");
+    }
+  }
+});
+
+test("EN-12: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN12, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-12: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN12, 1)) {
+    const T = E.open(EN12, s);
+    for (const a of nbr12(T).concat(fix12(T), nbr12(T))) E.act(T, a);
+    const R = E.restore(EN12, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-12: the brief and every hint never name the right answer, a password or key, or the fix's command", () => {
+  for (const s of seedsOf(EN12)) {
+    const T = E.open(EN12, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN12.rung1(T.v, T.sim), EN12.rung2(T.v, T.sim), ...EN12.fixHints(T.v, T.sim), EN12.brief(T.v, T.sim).quote, EN12.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw, T.v.V.key, T.v.badKey].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password or key: " + x);
+      for (const cmd of ["crypto isakmp key", "transform-set ", "esp-aes 128", "ip route "]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});
+
+/* ------------------------------------------------------------------ EN-13 */
+const EN13 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-13");
+const esc13 = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/* the technician's secure client: disconnect, then connect again (it takes its settings as it connects) */
+const conn13 = (T) => { const R = T.v.R, t = T.v.tech; return [{ t: "vpndisconnect", dev: "rlap" }, { t: "vpnconnect", dev: "rlap", server: R.pub, group: R.alias, user: t.user, pass: t.pw }]; };
+const fixLines13 = (v) => v.kind === "split" ? v.desks.map((n) => "no access-list " + v.R.split + " standard permit " + n + " 255.255.255.0").concat(["access-list " + v.R.split + " standard permit " + v.W.campus + " 255.255.0.0"])
+  : v.kind === "mask" ? ["no access-list " + v.R.split + " standard permit " + v.W.campus + " 255.255.255.0", "access-list " + v.R.split + " standard permit " + v.W.campus + " 255.255.0.0"]
+  : ["no ip local pool " + v.R.pool, "ip local pool " + v.R.pool + " " + v.R.start + "-" + v.R.end + " mask " + v.R.mask];
+const fix13 = (T, save) => onFw(T, ["configure terminal"].concat(fixLines13(T.v), ["end"]), save !== false);
+const ping13 = (T) => [on("rlap")("ping " + T.v.fs)];
+
+test("EN-13: the fault shows: the secure client connected, the file server's address straight out to the internet or its replies lost; the firewall says why", () => {
+  for (const s of seedsOf(EN13)) {
+    const T = E.open(EN13, s), v = T.v, x = T.sim.d.rlap.vpn;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN13.exhibits(T.sim, v));
+    const ip = out(T, [on("rlap")("ipconfig")]); assert.match(ip, /Ethernet adapter Secure Client:/, s + " connected"); assert.match(ip, new RegExp("IPv4 Address[ .]+: " + esc13(x.ip)), s);
+    const tr = out(T, [on("rlap")("tracert -d " + v.fs)]);
+    if (v.kind === "pool") { assert.match(tr, new RegExp("^\\s+1\\s.*\\s" + esc13(v.W.out.ip) + "$", "m"), s + " into the tunnel: the firewall first"); assert.ok(x.ip.startsWith(v.svNet.replace(/0$/, "")), s + " an address on the service desk's network (" + x.ip + ")"); }
+    else { assert.match(tr, /^\s+1\s.*\s192\.168\.20\.1$/m, s + " straight out: the customer's router first"); assert.ok(x.ip.startsWith(v.R.net.replace(/0$/, "")), s + " an address from the VPN's own pool"); }
+    assert.doesNotMatch(out(T, ping13(T)), /Reply from \S+: bytes=/, s + " no replies");
+    assert.match(out(T, [on("sd1")("ping " + v.fs)]), /Reply from \S+: bytes=/, s + " HQ's desks reach the file server");
+    const fw = out(T, onFw(T, ["show access-list " + v.R.split, "show running-config ip local pool", "show vpn-sessiondb ssl-client"]));
+    assert.match(fw, new RegExp("Username     : " + esc13(v.tech.user)), s + " the firewall has the session");
+    if (v.kind === "split") for (const n of v.desks) assert.match(fw, new RegExp("standard permit " + esc13(n) + " 255\\.255\\.255\\.0"), s + " a line per desk network");
+    if (v.kind === "mask") assert.match(fw, new RegExp("standard permit " + esc13(v.W.campus) + " 255\\.255\\.255\\.0"), s + " the /24 mask");
+    if (v.kind === "pool") assert.match(fw, new RegExp("^ip local pool " + v.R.pool + " " + esc13(v.svNet.replace(/0$/, "")) + "200-", "m"), s + " the pool on the service desk's network");
+    if (v.kind !== "split") assert.doesNotMatch(fw, new RegExp("standard permit " + esc13(v.desks[0]) + " "), s);
+    const ev = T.evidence.map((e) => e.id); for (const id of ["lap", "trace", "fw"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-13: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN13)) {
+    const T = E.open(EN13, s), o = EN13.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-13: the firewall as the records have it, saved, and the laptop connecting again fixes it; a ping from the laptop to the file server proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN13)) {
+    const T = E.open(EN13, s), v = T.v;
+    out(T, ping13(T)); assert.equal(T.proven, false, s + " a ping before the fix proves nothing");
+    out(T, fix13(T)); assert.equal(T.fixed, false, s + " the firewall put right, the laptop still on its old settings (" + v.kind + ")");
+    out(T, conn13(T)); assert.equal(T.fixed, true, s + " fixed once the laptop connects again"); assert.equal(T.proven, false);
+    out(T, [on("rlap")("ipconfig")]); assert.equal(T.proven, false, s + " ipconfig proves nothing");
+    assert.match(out(T, ping13(T)), /Reply from \S+: bytes=/, s + " replies"); assert.equal(T.proven, true, s + " it proves it");
+    assert.match(out(T, [on("rlap")("tracert -d " + v.fs)]), new RegExp("^\\s+1\\s.*\\s" + esc13(v.W.out.ip) + "$", "m"), s + " through the tunnel");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN13.summary(v).cause.length > 60 && EN13.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-13: the tempting wrong fixes don't: the laptop reconnected, the firewall reloaded; everything sent through the tunnel, or the fix unsaved, works today and isn't the fix", () => {
+  for (const s of seedsOf(EN13)) {
+    const T = E.open(EN13, s), v = T.v;
+    out(T, conn13(T)); assert.equal(T.fixed, false, s + " only reconnected"); assert.ok(EN13.exhibits(T.sim, v));
+    out(T, onFw(T, ["reload", ""]).concat(conn13(T))); assert.equal(T.fixed, false, s + " reloaded"); assert.ok(EN13.exhibits(T.sim, v));
+    const U = E.open(EN13, s); out(U, fix13(U, false).concat(conn13(U))); assert.equal(U.fixed, false, s + " not saved"); out(U, ping13(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    if (v.kind !== "pool") {   /* the whole tunnel: it works, and every customer's web traffic now goes the long way round through HQ */
+      const X = E.open(EN13, s); out(X, onFw(X, ["configure terminal", "group-policy " + v.R.gp + " attributes", "split-tunnel-policy tunnelall", "exit", "end"], true).concat(conn13(X)));
+      assert.equal(X.fixed, false, s + " everything through the tunnel"); out(X, ping13(X)); assert.equal(X.proven, false); assert.match(X.partial || "", /isn't as the records have it/, s + " Mason: as the records have it");
+    }
+    if (v.kind === "split") {   /* the servers' network added beside the desks': it works, and the list still isn't the campus's block */
+      const Y = E.open(EN13, s), sn = v.fs.replace(/\.\d+$/, ".0"); out(Y, onFw(Y, ["configure terminal", "access-list " + v.R.split + " standard permit " + sn + " 255.255.255.0", "end"], true).concat(conn13(Y)));
+      assert.equal(Y.fixed, false, s + " the servers' network added"); out(Y, ping13(Y)); assert.equal(Y.proven, false); assert.match(Y.partial || "", /isn't as the records have it/, s);
+    }
+  }
+});
+
+test("EN-13: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN13, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-13: a saved ticket replays exactly, the secure client's disconnect and connect with it", () => {
+  for (const s of seedsOf(EN13, 1)) {
+    const T = E.open(EN13, s);
+    for (const a of ping13(T).concat(fix13(T), conn13(T), ping13(T))) E.act(T, a);
+    assert.equal(T.fixed, true);
+    const R = E.restore(EN13, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net)); assert.equal(JSON.stringify(R.sim.d.rlap.vpn), JSON.stringify(T.sim.d.rlap.vpn));
+  }
+});
+
+test("EN-13: the brief and every hint never name the right answer, a password, or the fix's command", () => {
+  for (const s of seedsOf(EN13)) {
+    const T = E.open(EN13, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan, R = T.v.R;
+    const texts = [EN13.rung1(T.v, T.sim), EN13.rung2(T.v, T.sim), ...EN13.fixHints(T.v, T.sim), EN13.brief(T.v, T.sim).quote, EN13.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw].concat(R.techs.map((t) => t.pw)).map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password: " + x);
+      for (const cmd of ["standard permit", "255.255.0.0", "255.255.255.0", "ip local pool " + R.pool.toLowerCase() + " ", "split-tunnel-policy", R.start, T.v.W.campus + "/16"]) assert.ok(x.indexOf(cmd.toLowerCase()) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});
+
+/* ------------------------------------------------------------------ EN-14 */
+const EN14 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-14");
+const dbSsh = (T) => [on("sd1")("ssh ubuntu@" + T.v.dbIp)];
+const fix14 = (T) => { const P = T.v.P, f = on("sd1");
+  if (T.v.kind === "route") return srv(T, ["cloudctl rtb route add " + P.rtPriv + " --dest " + P.campus + " --target " + P.vgw]);
+  if (T.v.kind === "target") return srv(T, ["cloudctl rtb route del " + P.rtPriv + " --dest " + P.campus, "cloudctl rtb route add " + P.rtPriv + " --dest " + P.campus + " --target " + P.vgw]);
+  const n = T.sim.net.cloud.sgs[P.sgDb].rules.findIndex((r) => r.from === 22) + 1; return srv(T, ["cloudctl sg rule del " + P.sgDb + " " + n, "cloudctl sg rule add " + P.sgDb + " --proto tcp --port 22 --source " + P.campus]); };
+
+test("EN-14: the fault shows: the database times out over SSH while the web front answers through the same tunnel and the site works; cloudctl says why", () => {
+  for (const s of seedsOf(EN14)) {
+    const T = E.open(EN14, s), v = T.v, P = v.P;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN14.exhibits(T.sim, v));
+    assert.match(out(T, dbSsh(T)), /port 22: Connection timed out/, s + " the database times out");
+    assert.match(out(T, [on("sd1")("ssh ubuntu@" + v.webIp)]), /Permission denied \(publickey\)/, s + " the web front answers");
+    assert.match(out(T, [on("sd1")("curl -kI https://" + v.webPub)]), /HTTP\/\S+ 200/, s + " the site works");
+    const o = out(T, srv(T, ["cloudctl rtb show " + P.rtPriv, "cloudctl sg show " + P.sgDb, "cloudctl instance list"]));
+    assert.match(o, new RegExp("^" + esc13(P.db) + "\\s.*running", "m"), s + " the database is running");
+    if (v.kind === "route") assert.doesNotMatch(o, new RegExp("^" + esc13(P.campus) + "\\s", "m"), s + " no route for the campus");
+    if (v.kind === "target") assert.match(o, new RegExp("^" + esc13(P.campus) + "\\s+" + esc13(P.igw) + "\\s+active", "m"), s + " the campus to the internet gateway");
+    if (v.kind === "sg") { assert.match(o, new RegExp("^\\d+\\s+tcp\\s+22\\s+" + esc13(P.sgWeb) + "$", "m"), s + " SSH from the web front's group"); assert.match(o, new RegExp("^" + esc13(P.campus) + "\\s+" + esc13(P.vgw) + "\\s+active", "m"), s + " the table is right"); }
+    const ev = T.evidence.map((e) => e.id); for (const id of ["db", "web", "cloud"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+    const rec = enterpriseRecords(v, T.sim).find((r) => r[0] === "The cloud (the ticket system)"); assert.ok(rec, s + " the card has the cloud's row");
+    for (const x of [P.vgw, P.rtPriv, P.sgDb, P.campus, v.dbIp, v.webIp]) assert.ok(rec[1].indexOf(x) >= 0, s + " the cloud's row names " + x);
+  }
+});
+
+test("EN-14: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN14)) {
+    const T = E.open(EN14, s), o = EN14.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-14: the cloud as the records have it fixes it, at once; SSH from the service desk to the database answering proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN14)) {
+    const T = E.open(EN14, s), v = T.v;
+    out(T, dbSsh(T)); assert.equal(T.proven, false, s + " a timeout proves nothing");
+    out(T, [on("sd1")("ssh ubuntu@" + v.webIp)]); assert.equal(T.proven, false, s + " the web front proves nothing");
+    out(T, fix14(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false);
+    assert.match(out(T, dbSsh(T)), /Permission denied \(publickey\)/, s + " it answers"); assert.equal(T.proven, true, s + " it proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN14.summary(v).cause.length > 60 && EN14.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-14: the tempting wrong fixes don't: the database restarted, the tunnel cleared; SSH let in from anywhere, or the private subnet put on the public table, works and isn't the fix", () => {
+  for (const s of seedsOf(EN14)) {
+    const T = E.open(EN14, s), v = T.v, P = v.P, p = v.plan;
+    out(T, srv(T, ["cloudctl instance list"])); out(T, ["ssh " + p.user + "@" + p.fw.out.edgeIp, p.userPw, "enable", p.secret, "clear crypto isakmp", "exit"].map(on("sd1")));
+    assert.equal(T.fixed, false, s + " the tunnel cleared"); assert.ok(EN14.exhibits(T.sim, v));
+    if (v.kind === "sg") {   /* SSH from anywhere: the campus gets in, and so would anything else that ever reached the database */
+      const X = E.open(EN14, s); out(X, srv(X, ["cloudctl sg rule add " + P.sgDb + " --proto tcp --port 22 --source 0.0.0.0/0"]));
+      assert.equal(X.fixed, false, s + " SSH from anywhere"); out(X, dbSsh(X)); assert.equal(X.proven, false); assert.match(X.partial || "", /isn't as the records have it/, s + " Mason: as the records have it");
+    } else {   /* the private subnet moved onto the public table: the campus route is there, and so is the internet */
+      const Y = E.open(EN14, s); out(Y, srv(Y, ["cloudctl rtb disassociate " + P.rtPriv + " --subnet " + P.priv.name, "cloudctl rtb associate " + P.rtPub + " --subnet " + P.priv.name]));
+      assert.equal(Y.fixed, false, s + " the private subnet on the public table"); out(Y, dbSsh(Y)); assert.equal(Y.proven, false); assert.match(Y.partial || "", /isn't as the records have it/, s);
+    }
+  }
+});
+
+test("EN-14: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN14, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-14: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN14, 1)) {
+    const T = E.open(EN14, s);
+    for (const a of dbSsh(T).concat(fix14(T), dbSsh(T))) E.act(T, a);
+    assert.equal(T.fixed, true);
+    const R = E.restore(EN14, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-14: the brief and every hint never name the right answer, a password, or the fix's command", () => {
+  for (const s of seedsOf(EN14)) {
+    const T = E.open(EN14, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan, P = T.v.P;
+    const texts = [EN14.rung1(T.v, T.sim), EN14.rung2(T.v, T.sim), ...EN14.fixHints(T.v, T.sim), EN14.brief(T.v, T.sim).quote, EN14.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password: " + x);
+      for (const cmd of ["route add", "route del", "rule add", "rule del", "--target", "--source", P.vgw, P.igw, P.campus]) assert.ok(x.indexOf(cmd.toLowerCase()) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});

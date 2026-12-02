@@ -740,29 +740,49 @@ test("EN-J7: the tempting wrong ways each fail their own line for their own caus
   const hr = "ip route " + V.hqPub + " 255.255.255.255 " + V.C.peer;
   const cases = [
     ["the fibre ONT into the wrong port", (a) => a.map((x) => (x.t === "lay" && x.a.dev === "bont" ? Object.assign({}, x, { b: { dev: "brt", port: "Gi0/3" } }) : x)), "ont", "port"],
-    ["the branch's line on the wrong address", sdSwap(0, "ip address " + V.C.ours + " " + V.C.mask, "ip address " + V.C.peer + " " + V.C.mask), "wan", "addr"],
+    ["the branch's line on the wrong address", sdSwap(0, "ip address " + V.C.ours + " " + V.C.mask, "ip address " + V.C.peer + " " + V.C.mask), "wan", "addr", null, "route"],   /* the port is up and its route there, but it isn't the address the provider serves: no way out */
     ["the branch's line left shut", sdSwap(0, "no shutdown", null, "interface " + V.C.port), "wan", "shut"],
-    ["no host route at the branch: the tunnel would ride the leased line", sdSwap(0, hr, null), "under", "brt"],
-    ["the edge router's tunnel aimed at the wrong address", sdSwap(1, "tunnel destination " + V.C.ours, "tunnel destination " + V.C.peer), "tun", "dst"],
-    ["the branch's tunnel starting from its LAN port", sdSwap(0, "tunnel source " + V.C.port, "tunnel source " + B2.lanPort), "tun", "src"],
+    ["no host route at the branch: the tunnel would ride the leased line", sdSwap(0, hr, null), "under", "brt", "far"],
+    ["the edge router's tunnel aimed at the wrong address", sdSwap(1, "tunnel destination " + V.C.ours, "tunnel destination " + V.C.peer), "tun", "dst", "far"],
+    ["the branch's tunnel starting from its LAN port", sdSwap(0, "tunnel source " + V.C.port, "tunnel source " + B2.lanPort), "tun", "src", "far"],
     ["the branch's tunnel on the wrong address", sdSwap(0, "ip address " + V.tun.br + " " + V.tun.mask, "ip address " + V.tun.hq + " " + V.tun.mask), "tun", "addr"],
-    ["no protection on the branch's tunnel", sdSwap(0, "tunnel protection ipsec profile " + V.prof, null), "prot", "noprot"],
-    ["the edge router's tunnel left GRE", sdSwap(1, "tunnel mode ipsec ipv4", null), "prot", "mode"],
-    ["the edge router's ISAKMP hash left as it came", sdSwap(1, "hash sha256", null), "ike", "policy"],
-    ["the branch router's group 5", sdSwap(0, "group " + V.group, "group 5"), "ike", "policy"],
-    ["the key typed wrong at the branch", sdSwap(0, "crypto isakmp key " + V.key + " address " + V.hqPub, "crypto isakmp key " + V.key.toLowerCase() + " address " + V.hqPub), "ike", "key"],
-    ["the edge router's key for the wrong address", sdSwap(1, "crypto isakmp key " + V.key + " address " + V.C.ours, "crypto isakmp key " + V.key + " address " + V.C.peer), "ike", "nokey"],
-    ["the edge router's transform set with AES 128", sdSwap(1, "crypto ipsec transform-set " + V.ts + " esp-aes 256 esp-sha256-hmac", "crypto ipsec transform-set " + V.ts + " esp-aes esp-sha256-hmac"), "sa", "ts"],
-    ["the branch's transform set in transport mode", sdSwap(0, "mode tunnel", "mode transport"), "sa", "ts"],
+    ["no protection on the branch's tunnel", sdSwap(0, "tunnel protection ipsec profile " + V.prof, null), "prot", "noprot", "ts-farnone", "noprot"],   /* and the branch router's own end says why: IPsec mode with no profile to protect it */
+    ["the edge router's tunnel left GRE", sdSwap(1, "tunnel mode ipsec ipv4", null), "prot", "mode", "mode"],
+    ["the edge router's ISAKMP hash left as it came", sdSwap(1, "hash sha256", null), "ike", "policy", "ike-policy"],
+    ["the branch router's group 5", sdSwap(0, "group " + V.group, "group 5"), "ike", "policy", "ike-policy"],
+    ["the key typed wrong at the branch", sdSwap(0, "crypto isakmp key " + V.key + " address " + V.hqPub, "crypto isakmp key " + V.key.toLowerCase() + " address " + V.hqPub), "ike", "key", "ike-key"],
+    ["the edge router's key for the wrong address", sdSwap(1, "crypto isakmp key " + V.key + " address " + V.C.ours, "crypto isakmp key " + V.key + " address " + V.C.peer), "ike", "nokey", "ike-nokey"],
+    ["the edge router's transform set with AES 128", sdSwap(1, "crypto ipsec transform-set " + V.ts + " esp-aes 256 esp-sha256-hmac", "crypto ipsec transform-set " + V.ts + " esp-aes esp-sha256-hmac"), "sa", "ts", "ts"],
+    ["the branch's transform set in transport mode", sdSwap(0, "mode tunnel", "mode transport"), "sa", "ts", "ts"],
     ["no OSPF on the branch's tunnel", sdSwap(0, "network " + V.tun.net + " 0.0.0.3 area 0", null), "ospf", "net"],
     ["OSPF passive on the edge router's tunnel", sdAdd(1, "network " + V.tun.net + " 0.0.0.3 area 0", ["passive-interface Tunnel0"]), "ospf", "passive"],
     ["the tunnel's cost brought down to 1 at both ends", (a) => sdAdd(1, "tunnel protection ipsec profile " + V.prof, ["ip ospf cost 1"])(sdAdd(0, "tunnel protection ipsec profile " + V.prof, ["ip ospf cost 1"])(a)), "pref", "edge"],
     ["the tunnel not translated at the edge", sdSwap(1, "ip nat inside", null), "fail", "nat"],
     ["the branch router never saved", sdSwap(0, "copy running-config startup-config", null), "saved", "unsaved-brt"]
   ];
-  for (const [name, f, id, cause] of cases) { const J = w(f); assert.equal(line(J, id).cause, cause, name + ": " + line(J, id).ev); }
+  /* the cases about the tunnel name the simulation's own reason too (found by the plants, 2 December 2026: each line's cause is worked out from
+     the two configurations, so an engine that let any two transform sets, policies or keys agree, or any far end pair, passed this test) */
+  cases.push(["the branch's line not described", sdSwap(0, "description " + V.desc.wan, null), "wan", "desc"]);
+  cases.push(["no ISAKMP policy at the branch", (a) => { let i = -1, skip = false; return a.filter((x) => { if (x.dev === "sd1" && /^ssh /.test(x.line || "")) i++; if (i !== 0) return true; if (/^crypto isakmp policy /.test(x.line || "")) { skip = true; return false; } if (skip && x.line === "exit") { skip = false; return false; } return !skip; }); }, "ike", "nopol", "ike-policy"]);
+  for (const [name, f, id, cause, why, brWhy] of cases) {
+    const J = w(f); assert.equal(line(J, id).cause, cause, name + ": " + line(J, id).ev);
+    if (why) { const t = (J.sim.tunnels().edge || {}).Tunnel0 || {}; assert.ok(!t.up && t.why === why, name + ": the simulation's own tunnel down for the same reason (" + t.up + ", " + t.why + ")"); }
+    if (brWhy) { const b = (J.sim.tunnels().brt || {}).Tunnel0 || {}; assert.ok(!b.up && b.why === brWhy, name + ": the branch router's own end down for its own reason (" + b.up + ", " + b.why + ")"); }
+  }
+  /* a tunnel down for a reason of IKE's: nothing for IPsec or OSPF to stand on */
+  { const J = w(sdSwap(0, "crypto isakmp key " + V.key + " address " + V.hqPub, "crypto isakmp key " + V.key.toLowerCase() + " address " + V.hqPub)); assert.equal(line(J, "sa").cause, "down"); assert.equal(line(J, "ospf").cause, "nbr"); }
   /* no host route at the branch: the tunnel stays down, and the branch has no backup */
-  { const J = w(sdSwap(0, hr, null)); assert.equal(line(J, "fail").cause, "notun"); }
+  { const J = w(sdSwap(0, hr, null)); assert.equal(line(J, "fail").cause, "notun");
+    /* and the branch router's own end says why: its way to the edge router's public address isn't an internet port (it would be the
+       leased line, by the OSPF default), so it never sends: a tunnel goes out only where its provider is */
+    const b = (J.sim.tunnels().brt || {}).Tunnel0 || {}; assert.ok(!b.up && b.why === "route", "the branch router's tunnel down for want of a way out to the internet (" + b.up + ", " + b.why + ")"); }
+  /* the branch's provider out (its port still up, the host route still there): the tunnel goes down at the branch for want of a way out,
+     and comes back with the provider (found by the plants, 2 December 2026: an engine that took any route's port as the way out passed) */
+  { const J = w((a) => a); assert.ok(((J.sim.tunnels().brt || {}).Tunnel0 || {}).up, "up on the walk-through");
+    J.sim.net.isp3.outage = true; J.sim.bump();
+    const [st] = sshOn(J, B2.link.br, ["show ip interface brief"]); assert.match(st, new RegExp("^GigabitEthernet" + V.C.port.slice(2) + "\\s+" + V.C.ours.replace(/\./g, "\\.") + "\\s+YES \\w+\\s+up\\s+up", "m"), "the branch's internet port still up, on its address");
+    const b = (J.sim.tunnels().brt || {}).Tunnel0 || {}; assert.ok(!b.up && b.why === "route", "the provider out: the branch router's tunnel down for want of a way out (" + b.up + ", " + b.why + ")");
+    J.sim.net.isp3.outage = false; J.sim.bump(); assert.ok(((J.sim.tunnels().brt || {}).Tunnel0 || {}).up, "back with the provider"); }
 });
 
 test("EN-J7: other right ways pass: another policy number, a spare policy as well, a shorter lifetime, GRE over IPsec at both ends, the host route by interface, a cost above the line's", () => {

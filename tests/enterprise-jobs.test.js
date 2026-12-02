@@ -9,6 +9,7 @@ import * as B from "../js/build/engine.js";
 import * as SV from "../js/net/svc.js";
 import * as MON from "../js/net/mon.js";
 import * as RT from "../js/net/rtcli.js";
+import { exec } from "../js/net/cmd.js";
 const N = Number(process.env.SEEDS || 3);
 const EJ1 = ENTERPRISE_JOBS.find((d) => d.id === "EN-J1");
 const seeds = Array.from({ length: N }, (_, i) => 15000 + i * 7919);
@@ -804,6 +805,16 @@ test("EN-J8 starts with its work still to do, for the real reason; the walk-thro
     for (const r of c.res) assert.ok(r.ok, s + " " + r.id + " not met after the walk-through: " + r.ev);
     assert.equal(J.done, true);
   }
+});
+
+test("EN-J8: from the field laptop, out on the internet, the website answers at its public address (through the edge router's mapping and the firewall); with the mapping gone it times out, and curl never fails for want of who answered", () => {
+  const s = seeds[0], J = B.open(EJ8, s); run(J, EJ8.solve(J.v));
+  const W = J.v.plan.fw, curl = (line) => exec(J.sim, "rlap", line).out;
+  assert.match(curl("curl -k -I https://" + W.web.pub), /HTTP\/\S+ 200/, "the site from outside");
+  assert.match(curl("curl -I https://" + W.web.pub), /SSL: no alternative certificate subject name/, "by address, the certificate is for the site's name");
+  assert.match(curl("curl -k -I https://8.8.8.8"), /Couldn't connect to server/, "an internet address that isn't ours: no answer");
+  run(J, ["ssh " + J.v.plan.user + "@" + W.out.edgeIp, J.v.plan.userPw, "enable", J.v.plan.secret, "configure terminal", "no ip nat inside source static tcp " + W.web.ip + " 443 " + W.web.pub + " 443", "end", "exit"].map((l) => ({ t: "cmd", dev: "sd1", line: l })));
+  assert.match(curl("curl -k -I https://" + W.web.pub), /Couldn't connect to server/, "with the mapping gone, nothing gets in: a timeout");
 });
 
 test("EN-J8: the firewall's view (the session, the client's host route, the pool), the laptop's (its adapters, both ways out), the client's own words", () => {

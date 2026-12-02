@@ -4656,8 +4656,9 @@ models (public, private, hybrid), service models (SaaS, IaaS, PaaS)"; "Access an
     drives had run since the sections were written.
 - **Checks:** 5 unit tests (5 of 5); the drive section (69 checks on three campuses: the limits, the first check's words, the provider's
   settings on the page, curl and ssh from the service desk, both tunnels QM_IDLE, the field laptop shut out of SSH, the Account tab, both
-  drawings measured clear in both fonts); 6 contrast states ("enterprise: EN-J9"); 59 Node plants (40 causes, 19 engine) and 8 page plants,
-  queued in the scratchpad's `enN3.sh` (Node plants now, its browser checks after the browser lane). Results go here as they come in.
+  drawings measured clear in both fonts); 6 contrast states ("enterprise: EN-J9": all 6 pass, 40,492 text runs, 2 December 2026, run on a copy of 1c04d3f); 59 Node plants
+  (40 causes, 19 engine) and 8 page plants, queued in the scratchpad's `enN3.sh` (Node plants now, its browser checks after the browser lane).
+  Results go here as they come in.
   - The page plants re-aimed for the cloud: every "left off the enterprise's work orders" plant (EJ9 in the list), the drawing plants of
     EN-J4 to EN-J8 (the cloud after the field laptop in the diagram's list, in the build page's order and in the floor plan's filter).
 

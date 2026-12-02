@@ -1445,6 +1445,29 @@ Object.assign(PLAN, {
       await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal", "router bgp " + G.as].concat(lines, ["end", "clear ip bgp *", "copy running-config startup-config", "", "exit"])) await type(p, l);
     },
     proof: async (p) => { await dev(p, "fin"); await tab(p, "Command Prompt"); await type(p, "tracert -d 8.8.8.8"); }
+  },
+  "EN-10": {
+    look: async (p, v) => {
+      const ws = await rec(p, "The website"), pub = (ws.match(/published at (\d+\.\d+\.\d+\.\d+)/) || [])[1], ip = (ws.match(/ at (\d+\.\d+\.\d+\.\d+) in the screened subnet/) || [])[1];
+      check(pub === v.W.web.pub && ip === v.W.web.ip, "EN-10: Rafiki's records give the website's public and own addresses");
+      await dev(p, "rlap"); await tab(p, "Command Prompt"); await type(p, "curl -k -I https://" + pub);
+      check(/Couldn't connect to server/.test((await term(p)).split("curl -k -I").pop()), "EN-10: from the field laptop, the website's public address doesn't answer");
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); await type(p, "curl -k -I https://" + ip);
+      check(/200/.test((await term(p)).split("curl -k -I").pop()), "EN-10: from the service desk PC, the web server's own address answers");
+      const fw = await rec(p, "The firewall"), fip = (fw.match(/inside address (\d+\.\d+\.\d+\.\d+)/) || [])[1], ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      for (const l of ["ssh " + m[1] + "@" + fip, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show access-list", "show running-config access-group", "packet-tracer input outside tcp 203.0.113.77 51000 " + ip + " 443"]) await type(p, l);
+      const o = (await term(p)).split("show access-list").pop(); await type(p, "exit");
+      check(v.kind === "nat" ? /access-group \S+ in interface outside/.test(o) : v.kind === "group" ? /in interface dmz/.test(o) : /eq (http|www)\b/.test(o), "EN-10 " + v.kind + ": the firewall's list and its binding, read over SSH");
+    },
+    wrong: async (p, v) => { const fw = await rec(p, "The firewall"), fip = (fw.match(/inside address (\d+\.\d+\.\d+\.\d+)/) || [])[1], ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + fip, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal", "access-list " + v.W.acl + " extended permit ip any any", "access-group " + v.W.acl + " in interface outside", "end", "exit"]) await type(p, l); },   /* opened to everything: works, and Mason says why it isn't the fix */
+    fix: async (p, v) => {
+      const W = v.W, ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [], s2 = (sec.match(/^(\S+)/) || [])[1];
+      await dev(p, "sd1"); await tab(p, "Command Prompt");
+      if (v.kind === "nat") { for (const l of ["ssh " + m[1] + "@" + W.out.edgeIp, m[2], "enable", s2, "configure terminal", "no ip nat inside source static tcp " + W.web.ip + " 80 " + W.web.pub + " 80", "ip nat inside source static tcp " + W.web.ip + " 443 " + W.web.pub + " 443", "end", "copy running-config startup-config", "", "exit"]) await type(p, l); return; }
+      const lines = v.kind === "acl" ? ["no access-list " + W.acl + " extended permit tcp any host " + W.web.ip + " eq http", "access-list " + W.acl + " extended permit tcp any host " + W.web.ip + " eq https"] : ["no access-group " + W.acl + " in interface dmz", "access-group " + W.acl + " in interface outside"];
+      for (const l of ["ssh " + m[1] + "@" + W.ins.ip, m[2], "enable", s2, "configure terminal"].concat(lines, ["end", "write memory", "exit"])) await type(p, l);
+    },
+    proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, "rlap"); await tab(p, "Command Prompt"); await type(p, "curl -k -I https://" + v.W.web.pub); }
   }
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {

@@ -72,7 +72,7 @@ export function enterpriseRecords(v, sim) {
     if (row[0] === "The edge router") return ["The edge router", p.edge.host + " · by SSH at " + (W ? W.out.edgeIp : gearAddr(p, "edge")) + ", its end of its link to the firewall · its console in the data room"];
     return row;
   }).concat([
-    W ? ["The firewall", W.host + " · by SSH from a desk PC at its inside address " + W.ins.ip + " (the same login; enable password the enable secret) · outside " + W.out.ip + ", inside " + W.ins.ip + ", the screened subnet (dmz) " + W.dmz.ip + " · the outside list " + W.acl + ": HTTPS to the web server, and the branch's and the shop's networks"] : null,
+    W ? ["The firewall", W.host + " · by SSH from a desk PC at its inside address " + W.ins.ip + " (the same login; enable password the enable secret) · outside " + W.out.ip + ", inside " + W.ins.ip + ", the screened subnet (dmz) " + W.dmz.ip + " · the outside list " + W.acl + ": HTTPS to the web server, and the branch's and the shop's networks · the global policy inspects ICMP (pings' replies let back in) · no list on the inside or dmz interfaces"] : null,
     W ? ["The website", W.web.site + " · the web server " + W.web.host + " at " + W.web.ip + " in the screened subnet · published at " + W.web.pub + " (HTTPS, port 443) by a static mapping on the edge router · from the internet: try it from the field laptop, out at a customer's site (curl -k by address: the certificate is for the site's name)"] : null,
     ["Time and logs", "every switch and router keeps its time from the file server (ntp server " + fs + ") and logs to it (logging host " + fs + ", at the default level, informational): the server writes each line into /var/log/syslog with the time it got it and the address it came from"],
     p.branch ? ["The branch (" + p.branch.name + ")", p.branch.host + " · by SSH at " + p.branch.lan.gw + " from a branch desk, or at " + p.branch.link.br + " · the leased line: HQ's edge router " + p.branch.hqPort + " " + p.branch.link.hq + ", the branch " + p.branch.brPort + " " + p.branch.link.br + ", mask " + p.branch.link.mask + " · the VPN to the edge router over the branch's internet fibre, the backup · OSPF, process 1, area 0, across both, the line preferred · branch PCs 1 and 2 on the branch switch, " + p.branch.lan.net + "/24, gateway " + p.branch.lan.gw] : null,
@@ -818,5 +818,68 @@ const EN10 = {
   }
 };
 
-export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08, EN09, EN10];
+/* ---------------------------------------------------------------- EN-11 */
+/* Nobody at HQ can ping anything on the internet since Friday, though everything else works, and the monitoring that checks the internet
+   by ping is all red. The firewall (EN-J6) lets HQ's pings' replies back in by inspecting ICMP (the global policy's inspect icmp); a TCP
+   conversation it tracks by itself. On Friday a contractor tidied the firewall: he took inspect icmp out of the global policy ("we don't
+   need to inspect pings"), so replies from the internet are judged as new packets coming in and the outside list drops them; or he bound a
+   list on the inside interface that denies ICMP before permitting everything ("to stop ping sweeps"). The branch and the shop reach the
+   internet through the edge router without crossing the firewall: their pings work. The fix: the firewall as the records have it, saved. */
+const EN11 = {
+  id: "EN-11", n: "11", level: 5, site: "hq", tier: "common", title: "Nobody at HQ can ping the internet, and everything else works", priority: 3, due: "4 h",
+  kinds: ["inspect", "inside"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, W = p.fw, r = rng(hash("EN-11:" + seed)), kind = r.pick(EN11.kinds);
+    const fw0 = fwKey(sim.d.fw.sw), insp0 = JSON.stringify((sim.d.fw.sw.inspect || []).slice().sort()), run = function (l) { exec(sim, "sd1", l); };
+    ["ssh " + p.user + "@" + W.ins.ip, p.userPw, "enable", p.secret, "configure terminal"].concat(kind === "inspect" ? ["policy-map global_policy", "class inspection_default", "no inspect icmp", "exit", "exit"]
+      : ["access-list INSIDE-IN extended deny icmp any any", "access-list INSIDE-IN extended permit ip any any", "access-group INSIDE-IN in interface inside"], ["end", "write memory", "exit"]).forEach(run);
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, W: W, fw0: fw0, insp0: insp0 } };
+  },
+  brief(v) { return { quote: "Since Friday nobody at HQ can ping anything on the internet: the monitoring that checks our providers by pinging them has been red all weekend. Browsing, email and the file server are all fine, and the branch says its pings work. On Friday our contractor tidied the firewall's settings." }; },
+  mason: "Pings fail where web pages work: something treats ICMP differently from TCP. Find where HQ's pings cross something the branch's don't, and ask it what it does with a ping and with its reply.",
+  affected: function () { return "sd1"; },
+  options(v) {
+    const all = {
+      inspect: { id: "inspect", text: "The firewall no longer inspects ICMP, so the replies to HQ's pings come back as new packets and the outside list drops them" },
+      inside: { id: "inside", text: "A list on the firewall's inside interface drops HQ's pings on their way out" }
+    };
+    const why = {
+      inspect: "show running-config policy-map on the firewall: its inspection_default class still inspects icmp.",
+      inside: "show running-config access-group on the firewall: the only list bound is the outside one, in on the outside interface."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN11.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "edge", text: "The edge router blocks ICMP to the internet", why: "The branch's desks ping the internet fine, and their traffic crosses the edge router too: it's HQ's way out, through the firewall, that differs." },
+      { id: "isp", text: "Provider A has started dropping pings", why: "The branch's pings leave through Provider A as well, and get their replies." },
+      { id: "windows", text: "A Windows update turned on the desks' firewall for outgoing pings", why: "Every desk at HQ fails the same way, and tracert from a desk stops at the firewall, not at the desk." },
+      { id: "dns", text: "The desks can't resolve the names they ping", why: "A ping straight to an address (8.8.8.8) fails as well, and the desks browse by name without trouble." }
+    ]);
+  },
+  rung1() { return "Compare: ping 8.8.8.8 from a desk at HQ and from a branch desk; tracert -d from the HQ desk, and where it stops. Then SSH to the firewall: packet-tracer input inside icmp, show running-config policy-map, show running-config access-group, show access-list."; },
+  rung2() { return "A firewall lets a reply back in only if it's tracking the conversation: TCP and UDP it tracks by itself, ICMP only if its policy inspects it; anything untracked coming in from outside is judged by the outside list. And a list bound in on an interface judges everything arriving there, first match."; },
+  fixHints() { return ["Where HQ's pings stop: tracert -d from a desk, and the firewall's packet-tracer.", "The records: the global policy inspects ICMP; no list on the inside or dmz interfaces.", "Put the firewall back as the records have it, and save (write memory)."]; },
+  fwRight(c, v) { return !!c && fwKey(c) === v.fw0 && JSON.stringify((c.inspect || []).slice().sort()) === v.insp0; },
+  pingOk(sim, dev) { const r = sim.route(dev || "sd1", "8.8.8.8", "icmp"); return !!r && !r.fail; },
+  exhibits(sim, v) { return !EN11.pingOk(sim) && EN11.pingOk(sim, "bpc1"); },
+  fixed(sim, v) { const f = sim.d.fw.sw; return EN11.fwRight(f, v) && EN11.fwRight(f.startup, v) && EN11.pingOk(sim); },
+  partial(v, sim) {
+    const f = sim.d.fw.sw;
+    if (!EN11.fwRight(f, v)) return "HQ's pings get their replies, but the firewall isn't as the records have it: ICMP's replies let back in by inspecting it, no list on the inside interface, and nothing opened from outside.";
+    return "Pings work, but the firewall's saved configuration still has Friday's change: after a reload they stop again.";
+  },
+  proves(f, sim, v) { return f.cmd === "ping" && f.replies > 0 && !!f.ip && f.ip === "8.8.8.8" && ["bpc1", "bpc2", "spc1", "rlap"].indexOf(f.dev) < 0 && !!sim.d[f.dev] && sim.d[f.dev].kind !== "server" && EN11.fixed(sim, v); },
+  proofText: "a ping from a desk at HQ to the internet that gets replies",
+  evidence: [
+    { id: "hq", test: function (f) { return f.cmd === "ping" && f.ip === "8.8.8.8" && !(f.replies > 0) && ["bpc1", "bpc2", "spc1", "rlap"].indexOf(f.dev) < 0; }, text: function () { return "ping from a desk at HQ to the internet: no replies"; } },
+    { id: "branch", test: function (f) { return f.cmd === "ping" && f.replies > 0 && (f.dev === "bpc1" || f.dev === "bpc2"); }, text: function () { return "ping from a branch desk to the internet: replies"; } },
+    { id: "fw", test: function (f, v) { return f.on === "fw" && /policy-map|access-group|Phase|inspect/.test(devOut(f)); }, text: function (f, v) { return v.kind === "inspect" ? "the firewall's global policy: inspect icmp gone" : "the firewall: a list on the inside interface, its first line deny icmp any any"; } }
+  ],
+  summary(v) {
+    return v.kind === "inspect"
+      ? { cause: "On Friday the contractor took inspect icmp out of the firewall's global policy, and saved it. A ping's reply is untracked without it: coming in from outside it was judged by the outside list, which lets in HTTPS to the web server and the branch's and shop's networks, not the internet's replies.", fix: "On the firewall: policy-map global_policy, class inspection_default, inspect icmp; write memory." }
+      : { cause: "On Friday the contractor bound a new list, INSIDE-IN, in on the firewall's inside interface: deny icmp any any, then permit ip any any. Every ping from HQ met the deny first.", fix: "On the firewall: no access-group INSIDE-IN in interface inside (and the list itself removed); write memory." };
+  }
+};
+
+export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08, EN09, EN10, EN11];
 export const ENTERPRISE_COMING = [];

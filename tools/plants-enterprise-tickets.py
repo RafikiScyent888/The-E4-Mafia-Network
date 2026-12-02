@@ -139,6 +139,16 @@ NODE += [
  ("EN-09: BGP ignores weight", "js/net/bgp.js", "if (a.weight !== b.weight) return a.weight > b.weight;", "if (false) return a.weight > b.weight;"),
  ("EN-09: a wrong option left without its reason", "js/tickets/enterprise.js", 'why: "Translation follows the route: show ip route on the edge router sends the default to Provider B before anything is translated." }', 'why: "" }'),
 ]
+NODE += [
+ ("EN-10: the firewall opened to everything counts", "js/tickets/enterprise.js", "return EN10.fwRight(f, v) && EN10.fwRight(f.startup, v) && EN10.natRight(e, v) && EN10.natRight(e.startup, v) && EN10.outsideOk(sim, v); },", "return EN10.natRight(e, v) && EN10.natRight(e.startup, v) && EN10.outsideOk(sim, v); },"),
+ ("EN-10: the fix unsaved counts", "js/tickets/enterprise.js", "return EN10.fwRight(f, v) && EN10.fwRight(f.startup, v) && EN10.natRight(e, v) && EN10.natRight(e.startup, v) && EN10.outsideOk(sim, v); },", "return EN10.fwRight(f, v) && EN10.natRight(e, v) && EN10.outsideOk(sim, v); },"),
+ ("EN-10: curl from inside proves it", "js/tickets/enterprise.js", 'return f.cmd === "curl" && f.dev === "rlap" && f.ok === true && f.host === v.W.web.pub; },', 'return f.cmd === "curl" && f.ok === true; },'),
+ ("EN-10: the firewall lets in from outside with no list bound", "js/net/fwcli.js", 'if (fi.aclIn && r.acls[fi.aclIn]) { const v = fwAclVerdict(r, fi.aclIn, p); return { ok: v.permit, why: v.permit ? "acl" : "acl-drop", acl: [fi.aclIn, v.line] }; }', 'if (fi.aclIn && r.acls[fi.aclIn]) { const v = fwAclVerdict(r, fi.aclIn, p); return { ok: v.permit, why: v.permit ? "acl" : "acl-drop", acl: [fi.aclIn, v.line] }; } if (fi.name === "outside") return { ok: true, why: "acl" };'),
+ ("EN-10: a wrong option left without its reason", "js/tickets/enterprise.js", 'why: "curl from a desk to the web server\'s own address gets the site: it\'s serving." }', 'why: "" }'),
+]
+PAGE += [
+ ("EN-10: the records leave out the website", "js/tickets/enterprise.js", '    W ? ["The website", ', '    false ? ["The website", '),
+]
 AAA = [
  ("the records' passwords faint on the enterprise card", "css/e4.css", ".office-recs dd { margin: 0; color: var(--ink);", ".office-recs dd { margin: 0; color: #9aa3b5;", "EN-01 the card with Rafiki's records"),
 ]

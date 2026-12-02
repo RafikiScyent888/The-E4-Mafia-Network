@@ -458,6 +458,7 @@ function attempt(sim, id, ip, rt, i, R, phase) {
   if (rt.fail === "no-link" || rt.fail === "no-route") return { line: "PING: transmit failed. General failure.", got: false, counted: false };
   if (rt.fail === "host-unreachable" || rt.fail === "gateway-unreachable") return { line: "Reply from " + rt.addr.ip + ": Destination host unreachable.", got: false, counted: true };
   if (rt.fail === "net-unreachable") return { line: "Reply from " + rt.hops[0] + ": Destination net unreachable.", got: false, counted: true };
+  if (rt.fail === "no-reply" && rt.addr && rt.addr.kind === "vpn") return { line: "Request timed out.", got: false, counted: false };   /* over a remote-access tunnel: point to point, no ARP on either side (and the field laptop keeps no ARP table) */
   if (rt.fail === "no-reply") { if (rt.via && rt.addr && rt.addr.gw) sim.arp[id][rt.addr.gw] = sim.macOf(rt.via); else if (rt.owner) sim.arp[id][ip] = sim.macOf(rt.owner[0]); return { line: "Request timed out.", got: false, counted: false }; }   /* it answered the ARP (or the router did, for another network); the reply is what never comes */
   if (rt.fail) return { line: "Request timed out.", got: false, counted: false };
   const h = sim.hop(id);

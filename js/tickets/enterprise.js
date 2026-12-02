@@ -9,12 +9,16 @@
    area, smallest first. */
 import { ENTERPRISE_JOBS, GEAR, gearAddr } from "../build/enterprise.js";
 import { campusRecords } from "./campus.js";
+import { coreLinks } from "../net/campus.js";
 import { online } from "../build/jobs.js";
 import { rng, hash } from "../net/util.js";
 import { exec } from "../net/cmd.js";
 import { Sim } from "../net/sim.js";
 import * as SV from "../net/svc.js";
 import { lxExec } from "../net/linux.js";
+import * as DH from "../net/dhcpd.js";
+import * as MON from "../net/mon.js";
+import { snmpKey } from "../net/swcli.js";
 
 const EJ10 = ENTERPRISE_JOBS.find(function (d) { return d.id === "EN-J10"; });
 /* the enterprise as EN-J10 left it. It takes the ten work orders replayed (about ten seconds), and depends only on the campus number, so
@@ -45,24 +49,32 @@ const srvOut = function (f, id) { return f.on === (id || "fsrv") && typeof f.out
 /* what a switch or router printed, whichever terminal typed it */
 const devOut = function (f) { return (f.cmd === "serial" || f.cmd === "ssh" || f.cmd === "telnet") && typeof f.out === "string" ? f.out : ""; };
 const name = function (sim, id) { return String(sim.d[id].label).replace(/^[A-Z](?=[a-z])/, function (m) { return m.toLowerCase(); }); };
+/* where the enterprise's gear is reached by SSH: as the campus's, except core switch 2, whose link to the edge router was retired when the
+   firewall came (EN-J6): it's reached at its end of its link to core switch 1 */
+export function entAddr(p, id) {
+  if (id === "core2" && p.fw) { const L = coreLinks(p).find(function (l) { return l.a === "core1" && l.b === "core2"; }); if (L) return L.ib; }
+  return gearAddr(p, id);
+}
 /* lines typed at a switch or router over SSH from the service desk PC, logged in and enabled, as the person who made the change did */
 function onGear(sim, id, lines) {
   const p = sim.net.plan, run = function (l) { exec(sim, "sd1", l); };
-  ["ssh " + p.user + "@" + gearAddr(p, id), p.userPw, "enable", p.secret].concat(lines, ["exit"]).forEach(run);
+  ["ssh " + p.user + "@" + entAddr(p, id), p.userPw, "enable", p.secret].concat(lines, ["exit"]).forEach(run);
 }
 
 /* Rafiki's records for the enterprise: the campus's, with the gear reached as the enterprise reaches it (the edge router behind the
    firewall since EN-J6), and what the enterprise's work orders added */
 export function enterpriseRecords(v, sim) {
   const p = v.plan, R = campusRecords(v, sim), fs = p.srv.fsrv.ip, W = p.fw;
-  const swAt = GEAR.filter(function (id) { return id !== "edge"; }).map(function (id) { const s = id === "anxc" ? p.annex.core : id === "anxa" ? p.annex.acc : p.sw[id]; return s.host + " " + gearAddr(p, id); });
+  const swAt = GEAR.filter(function (id) { return id !== "edge"; }).map(function (id) { const s = id === "anxc" ? p.annex.core : id === "anxa" ? p.annex.acc : p.sw[id]; return s.host + " " + entAddr(p, id); });
   return R.map(function (row) {
     if (row[0] === "The switches") return ["The switches", "by SSH from a desk PC: " + swAt.join(" · ")];
     if (row[0] === "The edge router") return ["The edge router", p.edge.host + " · by SSH at " + (W ? W.out.edgeIp : gearAddr(p, "edge")) + ", its end of its link to the firewall · its console in the data room"];
     return row;
   }).concat([
     W ? ["The firewall", W.host + " · by SSH from a desk PC at its inside address " + W.ins.ip] : null,
-    ["Time and logs", "every switch and router keeps its time from the file server (ntp server " + fs + ") and logs to it (logging host " + fs + ", at the default level, informational): the server writes each line into /var/log/syslog with the time it got it and the address it came from"]
+    ["Time and logs", "every switch and router keeps its time from the file server (ntp server " + fs + ") and logs to it (logging host " + fs + ", at the default level, informational): the server writes each line into /var/log/syslog with the time it got it and the address it came from"],
+    p.branch ? ["The branch (" + p.branch.name + ")", p.branch.host + " · by SSH at " + p.branch.lan.gw + " from a branch desk, or at " + p.branch.link.br + " · the leased line: HQ's edge router " + p.branch.hqPort + " " + p.branch.link.hq + ", the branch " + p.branch.brPort + " " + p.branch.link.br + ", mask " + p.branch.link.mask + " · the VPN to the edge router over the branch's internet fibre, the backup · OSPF, process 1, area 0, across both, the line preferred · branch PCs 1 and 2 on the branch switch, " + p.branch.lan.net + "/24, gateway " + p.branch.lan.gw] : null,
+    p.mon ? ["Monitoring (SNMPv3)", "user " + p.mon.user + " in group " + p.mon.group + " (v3, encryption required) on every switch and router · authentication SHA, passphrase " + p.mon.authPw + " · privacy AES 128, passphrase " + p.mon.privPw + " · polled from the file server (snmpget, snmpwalk at authPriv); informs to the file server"] : null
   ].filter(Boolean));
 }
 
@@ -72,7 +84,7 @@ export function enterpriseRecords(v, sim) {
    server's; or the contractor turned the logging down to warnings to "cut the noise", and a configuration change is only a notification, so
    nothing the switch logs reaches the file server now. Every other device still logs. The fix: logging host the file server's address alone,
    at the default level (informational) or finer, saved; then a line from the switch arriving at the file server. */
-const LOG_SW = ["dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "core1", "core2", "anxc", "anxa"];
+const LOG_SW = ["acc1", "acc2", "acc3", "acc4", "anxa"];   /* the switches whose log lines come from the address the records give them (their management address): a distribution or core switch sends from whichever of its addresses faces the server */
 const SEVN = ["emergencies", "alerts", "critical", "errors", "warnings", "notifications", "informational", "debugging"];
 const swHost = function (p, id) { return id === "anxc" ? p.annex.core.host : id === "anxa" ? p.annex.acc.host : p.sw[id].host; };
 const logLines = function (sim, src) { return ((sim.d.fsrv.lx && sim.d.fsrv.lx.syslog) || []).filter(function (l) { return l.split(" ")[3] === src; }); };
@@ -85,7 +97,7 @@ const EN01 = {
     const old = p.srv.fsrv.ip.replace(/\.\d+$/, ".9"), src = SV.pathFrom(sim, dev, fs).src;
     onGear(sim, dev, ["configure terminal"].concat(kind === "host" ? ["no logging host " + fs, "logging host " + old] : ["logging trap warnings"], ["end", "copy running-config startup-config", ""]));
     freeze(sim);
-    return { sim: sim, v: { kind: kind, plan: p, dev: dev, swName: name(sim, dev), host: swHost(p, dev), addr: gearAddr(p, dev), src: src, old: old, fs: fs, seen: logLines(sim, src) } };
+    return { sim: sim, v: { kind: kind, plan: p, dev: dev, swName: name(sim, dev), host: swHost(p, dev), addr: entAddr(p, dev), src: src, old: old, fs: fs, seen: logLines(sim, src) } };
   },
   brief(v) {
     return { quote: v.kind === "host"
@@ -97,7 +109,7 @@ const EN01 = {
   options(v) {
     const s = v.swName, host = { id: "host", text: "The tidy-up sent " + s + "'s log lines to the old log server's address, where nothing has listened since it was retired" }, trap = { id: "trap", text: "The tidy-up turned " + s + "'s logging down to warnings and worse, and a configuration change is only a notification, so nothing it logs now is sent" };
     return [
-      Object.assign({ right: true }, v.kind === "host" ? host : trap),
+      Object.assign({}, v.kind === "host" ? host : trap, { id: "right", right: true }),
       v.kind === "host" ? Object.assign({ why: "show logging on " + s + " says its trap logging level is informational, the default: notifications are sent. It's where they're sent that's changed: Logging to " + v.old + "." }, trap)
         : Object.assign({ why: "show logging on " + s + " still says Logging to " + v.fs + ", the file server. It's the trap logging level, warnings, that stops a notification going." }, host),
       { id: "rsyslog", text: "rsyslog on the file server stopped taking log lines from the network", why: "Every other switch's lines and the router's still arrive: grep the file server's log for another device's address." },
@@ -172,7 +184,7 @@ const EN02 = {
       lxExec(sim, "fsrv", { via: "ssh", mode: "shell", user: p.srv.user, root: true, tries: 0, sudoOk: true }, "systemctl restart chrony");
     }
     sim.bump(); freeze(sim);
-    return { sim: sim, v: { kind: kind, plan: p, dev: dev, swName: name(sim, dev), host: swHost(p, dev), addr: gearAddr(p, dev), src: src, fs: fs, typo: typo, allow: allow, mgmtAnnex: p.annex.mgmt.id } };
+    return { sim: sim, v: { kind: kind, plan: p, dev: dev, swName: name(sim, dev), host: swHost(p, dev), addr: entAddr(p, dev), src: src, fs: fs, typo: typo, allow: allow, mgmtAnnex: p.annex.mgmt.id } };
   },
   brief(v) {
     return { quote: v.kind === "server"
@@ -186,7 +198,7 @@ const EN02 = {
     const server = { id: "server", text: S + " asks for its time at an address where no time server answers: the file server's address typed wrong" };
     const allow = { id: "allow", text: "The file server's chrony refuses " + s + ": the tidy-up of its allow lines left out the network " + s + " asks from" };
     return [
-      Object.assign({ right: true }, v.kind === "server" ? server : allow),
+      Object.assign({}, v.kind === "server" ? server : allow, { id: "right", right: true }),
       v.kind === "server" ? Object.assign({ why: "show ntp associations on " + s + " lists " + v.typo + ", not the file server: the request never reaches chrony to be refused." }, allow)
         : Object.assign({ why: "show ntp associations on " + s + " lists the file server's own address, " + v.fs + ", and " + s + " can ping it: it asks the right place." }, server),
       { id: "upstream", text: "The file server has lost its own time from the internet, so it has none to give", why: "Every other switch is synchronized to the file server (show ntp status on another names it), and chronyc tracking on the server shows its reference." },
@@ -235,5 +247,299 @@ const EN02 = {
   }
 };
 
-export const ENTERPRISE_TICKETS = [EN01, EN02];
+/* ---------------------------------------------------------------- EN-03 */
+/* The monitoring server can't read one switch since Friday. An audit flagged that switch's monitoring user as made by the installer's
+   template, so a contractor deleted it and made it again from the records, and saved: one passphrase mistyped (Authentication failure),
+   or the user made with authentication and no privacy (Unsupported security level), or in a group by a name the switch doesn't have
+   (authorizationError). A user never shows in the running configuration: show snmp user says its group and protocols, never its
+   passphrases. The fix: the user made again as the records have it, saved; then a poll from the file server answered. */
+const EN03_SW = ["dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "core1", "core2", "anxc", "anxa"];
+const EN03_TYPO = function (pw) { const i = pw.search(/[a-z]/); return i < 0 ? pw + "1" : pw.slice(0, i) + pw.charAt(i).toUpperCase() + pw.slice(i + 1); };   /* one letter's case slipped */
+const EN03_GROUP = function () { return "MONITOR"; };   /* the template's old name for the group: no device has it (the records' groups are RIT-MON, NOC-V3 or MON-PRIV) */
+const EN03 = {
+  id: "EN-03", n: "03", level: 5, site: "hq", tier: "common", title: "The monitoring server can't read one switch since Friday", priority: 3, due: "4 h",
+  kinds: ["auth", "level", "group"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, M = p.mon, r = rng(hash("EN-03:" + seed)), kind = r.pick(EN03.kinds), dev = r.pick(EN03_SW);
+    const typo = EN03_TYPO(M.authPw), grp = EN03_GROUP(M.group);
+    const made = kind === "auth" ? "snmp-server user " + M.user + " " + M.group + " v3 auth sha " + typo + " priv aes 128 " + M.privPw
+      : kind === "level" ? "snmp-server user " + M.user + " " + M.group + " v3 auth sha " + M.authPw
+      : "snmp-server user " + M.user + " " + grp + " v3 auth sha " + M.authPw + " priv aes 128 " + M.privPw;
+    onGear(sim, dev, ["configure terminal", "no snmp-server user " + M.user + " " + M.group + " v3", made, "end", "copy running-config startup-config", ""]);
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, dev: dev, swName: name(sim, dev), host: swHost(p, dev), addr: entAddr(p, dev), fs: p.srv.fsrv.ip, user: M.user, group: M.group, grp: grp, typo: typo } };
+  },
+  brief(v) { return { quote: "Since Friday afternoon the monitoring server has had nothing from " + v.swName + ": every poll of it fails, and every other switch and the router still answer. An audit had flagged its monitoring user as made by the installer's old template, so on Friday a contractor deleted the user and made it again from Rafiki's records, and saved. He says he typed it exactly as the records have it." }; },
+  mason: "The poll's own error message is evidence: each kind of SNMPv3 failure says something different. Read it, then compare what the switch says about its user with the records.",
+  affected: function () { return "sd1"; },
+  options(v) {
+    const s = v.swName, S = s.charAt(0).toUpperCase() + s.slice(1);
+    const all = {
+      auth: { id: "auth", text: S + "'s monitoring user was made with an authentication passphrase that isn't the records' one" },
+      level: { id: "level", text: S + "'s monitoring user was made with authentication but no privacy, so it can't answer an encrypted poll" },
+      group: { id: "group", text: S + "'s monitoring user was put in a group the switch doesn't have, so it's let in and allowed to read nothing" }
+    };
+    const why = {
+      auth: "show snmp user on " + s + " lists the user with SHA and AES 128, and the poll says nothing about authentication failing.",
+      level: "show snmp user on " + s + " lists a privacy protocol for the user (AES 128), and the poll isn't refused for its security level.",
+      group: "show snmp user on " + s + " has the user in the records' group, " + v.group + ", and the poll gets no authorizationError."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN03.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "conf", text: "The monitoring server's own SNMP settings for that switch are wrong", why: "The same settings poll every other switch and the router: the file server's side is the same for all of them." },
+      { id: "acl", text: "An access list on " + s + " drops SNMP from the file server", why: "The poll gets an answer back from " + s + " (an error is an answer); a dropped request would say Timeout: No Response." },
+      { id: "agent", text: S + "'s SNMP agent was turned off in the tidy-up", why: "An agent that's off answers nothing at all: the poll would time out, not come back with an error, and show snmp still lists " + s + "'s groups." }
+    ]);
+  },
+  rung1(v) { return "From the file server, poll " + v.swName + " (snmpget at authPriv, with the records' user) and read the error exactly. Then SSH to " + v.swName + ": show snmp user and show snmp group, against the records."; },
+  rung2() { return "An SNMPv3 request is checked in order: the user's name, the security level it asks at against what the user has, the authentication key, the privacy key, then the group's view. Each failure has its own message, and a user's passphrases are never shown: they're kept only as keys."; },
+  fixHints(v) { return ["The poll's error: which of the checks it failed.", "The records: one user, its group, SHA and AES 128 and their passphrases, the same on every device.", "A user can't be edited in place: it's made again. The switch keeps it only once it's saved."]; },
+  /* the fault shows: the switch answers the poll with an error, the others are polled */
+  userRight(c, v) { const M = v.plan.mon, u = c && (c.snmpUsers || {})[M.user]; return !!u && u.ver === "v3" && u.group === M.group && !!u.auth && u.auth.alg === "SHA" && u.auth.key === snmpKey(M.authPw, "SHA") && !!u.priv && u.priv.alg === "AES128" && u.priv.key === snmpKey(M.privPw, "AES128") && Object.keys(c.snmpUsers).length === 1; },
+  groupsRight(c, v) { const o = c && c.snmp, M = v.plan.mon; return !!o && Object.keys(o.groups).length === 1 && !!o.groups[M.group] && o.groups[M.group].ver === "v3" && o.groups[M.group].level === "priv"; },
+  poll(sim, v) { const M = v.plan.mon; return MON.agent(sim, "fsrv", v.addr, { ver: "3", user: M.user, level: "authpriv", aa: "SHA", ap: M.authPw, xa: "AES128", xp: M.privPw }); },
+  exhibits(sim, v) { return !EN03.poll(sim, v).ok && online(sim, "sd1"); },
+  fixed(sim, v) { const sw = sim.d[v.dev].sw; return EN03.userRight(sw, v) && EN03.userRight(sw.startup, v) && EN03.groupsRight(sw, v) && EN03.groupsRight(sw.startup, v) && !!EN03.poll(sim, v).ok; },
+  partial(v, sim) {
+    const sw = sim.d[v.dev].sw;
+    if (!EN03.groupsRight(sw, v)) return "The monitoring server reads " + v.swName + " again, but through a group the records don't have: every device has the one group, " + v.group + ", and the user in it.";
+    if (!EN03.userRight(sw, v)) return "The monitoring server reads " + v.swName + " again, but its user isn't the records' one: one user, its group, SHA and AES 128 with the records' passphrases.";
+    if (!EN03.userRight(sw.startup, v) || !EN03.groupsRight(sw.startup, v)) return "The monitoring server reads " + v.swName + " again, but its saved configuration still has Friday's user: after a reload the polls fail again.";
+    return "It works, but not the way the records have it.";
+  },
+  /* a poll of the switch from the file server, answered at authPriv: the student's own snmpget or snmpwalk */
+  proves(f, sim, v) { return f.on === "fsrv" && !!f.snmp && f.ok === true && f.dev === v.dev && f.level === "authpriv"; },
+  proofText: "a poll of the switch from the file server, answered",
+  evidence: [
+    { id: "poll", test: function (f, v) { return f.on === "fsrv" && !!f.snmp && f.ok === false && f.dev === v.dev; }, text: function (f, v) { return "a poll of " + v.swName + " from the file server: " + ({ auth: "Authentication failure", level: "Unsupported security level", authz: "authorizationError (access denied)", decrypt: "Decryption error", user: "Unknown user name", timeout: "no response" }[f.err] || f.err); } },
+    { id: "others", test: function (f, v) { return f.on === "fsrv" && !!f.snmp && f.ok === true && f.dev !== v.dev; }, text: function () { return "a poll of another device from the file server: answered"; } },
+    { id: "user", test: function (f, v) { return f.on === v.dev && /User name: /.test(devOut(f)); }, text: function (f, v) { return v.kind === "level" ? "show snmp user on " + v.swName + ": the user, with no privacy protocol" : v.kind === "group" ? "show snmp user on " + v.swName + ": the user, in group " + v.grp : "show snmp user on " + v.swName + ": the user, its group and protocols as the records have them"; } },
+    { id: "group", test: function (f, v) { return f.on === v.dev && /groupname: /.test(devOut(f)); }, text: function (f, v) { return "show snmp group on " + v.swName + ": only the records' group, " + v.group; } }
+  ],
+  summary(v) {
+    const how = { auth: "with the authentication passphrase typed " + v.typo + " for the records' one: the switch's key and the server's never match, so every poll fails authentication", level: "with authentication and no privacy: the group requires encryption, and a poll at authPriv asks for more than the user has", group: "in a group called " + v.grp + ", which the switch doesn't have: the user is let in and allowed to read nothing" };
+    return { cause: "On Friday the contractor deleted " + v.swName + "'s monitoring user and made it again " + how[v.kind] + ". He saved it. A user's passphrases are kept only as keys, so the running configuration showed nothing wrong.", fix: "On " + v.swName + ": no snmp-server user " + v.user + " " + (v.kind === "group" ? v.grp : v.group) + " v3, then the user made again as the records have it (group " + v.group + ", auth sha, priv aes 128, the records' passphrases), saved. snmpget from the file server: answered." };
+  }
+};
+
+/* ---------------------------------------------------------------- EN-04 */
+/* The security team's capture of the service desk PC holds the wrong thing. Their standing capture (EN-J2): the PC's port on the 1F access
+   switch mirrored both ways to the port cabled to the file server's eno3, tcpdump on the server. On Friday a contractor tidied the switch
+   and made the session again from his notes, and saved: the help desk PC's port as its source, or the PC's port in one direction only
+   (what it sends), or its copy sent to a spare port nothing is cabled to. This morning's capture shows it. The fix: the session as the
+   records have it, saved, and the capture taken again; read back, it holds the PC's traffic both ways. */
+const EN04_PC = function (sim) { return (sim.addr("sd1") || {}).ip; };
+const EN04 = {
+  id: "EN-04", n: "04", level: 5, site: "hq", tier: "common", title: "The security team's capture of the service desk PC holds the wrong thing", priority: 2, due: "4 h",
+  kinds: ["source", "dir", "dest"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, M = p.mon, r = rng(hash("EN-04:" + seed)), kind = r.pick(EN04.kinds), sw = sim.d[M.sw].sw;
+    let spare = null; for (let k = 3; k <= 22 && !spare; k++) if (String(k) !== M.dst && String(k) !== M.src && !sim.cableAt(M.sw, String(k))) spare = String(k);
+    const src = kind === "source" ? "2" : M.src;   /* the help desk PC's port, beside the service desk PC's */
+    onGear(sim, M.sw, ["configure terminal", "no monitor session " + M.session, "monitor session " + M.session + " source interface gi0/" + src + (kind === "dir" ? " rx" : ""), "monitor session " + M.session + " destination interface gi0/" + (kind === "dest" ? spare : M.dst), "end", "copy running-config startup-config", ""]);
+    /* this morning: the security team's capture, as they always take it */
+    lxExec(sim, "fsrv", { via: "ssh", mode: "shell", user: p.srv.user, root: true, tries: 0, sudoOk: true }, "tcpdump -i " + M.nic + " -n -c 50 -w " + M.file);
+    sim.bump(); freeze(sim);
+    const hd = sim.d.hd1 ? (sim.addr("hd1") || {}).ip : null;
+    return { sim: sim, v: { kind: kind, plan: p, sw: M.sw, swName: "the 1F access switch", host: p.sw[M.sw].host, addr: entAddr(p, M.sw), session: M.session, src: M.src, dst: M.dst, spare: spare, file: M.file, nic: M.nic, pc: EN04_PC(sim), hd: hd, before: JSON.stringify(sim.d.fsrv.lx.files[M.file] || null) } };
+  },
+  brief(v) {
+    const what = { source: "none of the service desk PC's traffic: it's all another computer's", dir: "only what the service desk PC sends: nothing coming back to it", dest: "nothing from any desk at all, only the switches talking to each other" }[v.kind];
+    return { quote: "Security took their usual capture of the service desk PC on the file server this morning, " + v.file + ", for an investigation, and it holds " + what + ". It was fine last week. On Friday a contractor tidied the 1F access switch's configuration and made its mirror session again from his notes, and saved." };
+  },
+  mason: "A mirror is three settings: what it copies, which way, and where the copy goes. Whatever is cabled to the far end sees the copy, and nothing else does.",
+  affected: function () { return "sd1"; },
+  options(v) {
+    const all = {
+      source: { id: "source", text: "The mirror copies another desk's port, not the service desk PC's" },
+      dir: { id: "dir", text: "The mirror copies only what the service desk PC sends, not what comes back to it" },
+      dest: { id: "dest", text: "The mirror sends its copy to a port nothing is cabled to, not the one the file server's eno3 is on" }
+    };
+    const why = {
+      source: "show monitor session on the 1F access switch has the service desk PC's port as its source (against show interfaces status), and the capture has the PC's own address in it.",
+      dir: "show monitor session lists the source under Both, and the capture's packets go both ways: whatever it copies, it copies whole.",
+      dest: "show monitor session's destination is the port the file server's eno3 is cabled to (the runs table), and the capture holds desks' traffic, not only the switches' own."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN04.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "vlan", text: "The mirror copies the service desk's whole VLAN, and the PC's traffic is lost among the others'", why: "show monitor session lists one source interface and no source VLANs." },
+      { id: "eno3", text: "The file server's eno3 is down, so tcpdump captures nothing useful", why: "ip link show eno3 on the file server says it's UP, and tcpdump on it captured packets: it hears whatever the switch sends it." },
+      { id: "pcoff", text: "The service desk PC's port is shut, so there's no traffic of its own to copy", why: "The service desk PC is working: ipconfig and a ping from it, and show interfaces status lists its port connected." }
+    ]);
+  },
+  rung1(v) { return "On the file server: tcpdump -n -r " + v.file + ", and whose addresses are in it. Then SSH to the 1F access switch: show monitor session " + v.session + ", against show interfaces status and the runs table."; },
+  rung2() { return "A mirroring session has sources (a port, with a direction: both, rx or tx) and a destination port; a port mirrors what it receives (rx) or sends (tx), and only what's cabled to the destination sees the copy."; },
+  fixHints(v) { return ["show monitor session " + v.session + " on the 1F access switch: its source, its direction, its destination.", "The records: the service desk PC's port, both ways, to the port cabled to the file server's eno3.", "Saved; then the capture taken again, as security takes it, and read back."]; },
+  spanRight(c, v) { const S = c && c.span && c.span[String(v.session)]; return !!S && Object.keys(c.span).length === 1 && S.src.length === 1 && S.src[0].ifc === "GigabitEthernet0/" + v.src && S.src[0].dir === "both" && !(S.vlans || []).length && S.dst.length === 1 && S.dst[0] === "GigabitEthernet0/" + v.dst; },
+  /* the capture file security reads: the PC's traffic both ways */
+  capOk(sim, v) { const E = (sim.d.fsrv.lx.files || {})[v.file], P = E && E.pcap; return !!P && P.some(function (q) { return q.from === v.pc; }) && P.some(function (q) { return q.to === v.pc; }); },
+  exhibits(sim, v) { return !EN04.spanRight(sim.d[v.sw].sw, v) && !EN04.capOk(sim, v) && online(sim, "sd1"); },
+  fixed(sim, v) { const sw = sim.d[v.sw].sw; return EN04.spanRight(sw, v) && EN04.spanRight(sw.startup, v) && EN04.capOk(sim, v); },
+  partial(v, sim) {
+    const sw = sim.d[v.sw].sw;
+    if (!EN04.spanRight(sw, v)) return "The capture holds the PC's traffic both ways, but the session isn't the records' one: the service desk PC's port alone, both ways, to the file server's port.";
+    if (!EN04.spanRight(sw.startup, v)) return "The capture is right, but the 1F access switch's saved configuration still has Friday's session: after a reload security gets the wrong thing again.";
+    return "It works, but not the way the records have it.";
+  },
+  /* the capture read back on the file server, the PC's address on both sides */
+  proves(f, sim, v) { const o = srvOut(f); return !!o && /tcpdump/.test(f.line) && /-r\b/.test(f.line) && o.indexOf("IP " + v.pc + ".") >= 0 && o.indexOf("> " + v.pc + ".") >= 0 && EN04.capOk(sim, v); },
+  proofText: "the new capture read back, the PC's traffic both ways",
+  evidence: [
+    { id: "cap", test: function (f, v) { const o = srvOut(f); return !!o && /tcpdump/.test(f.line) && f.line.indexOf(v.file) >= 0 && /-r\b/.test(f.line) && !(o.indexOf("IP " + v.pc + ".") >= 0 && o.indexOf("> " + v.pc + ".") >= 0); }, text: function (f, v) { return { source: "security's capture: none of the service desk PC's traffic, another computer's", dir: "security's capture: only packets from the service desk PC, none to it", dest: "security's capture: only the switches' own STP and LLDP" }[v.kind]; } },
+    { id: "show", test: function (f, v) { return f.on === v.sw && /Destination Ports\s+:/.test(devOut(f)); }, text: function (f, v) { return { source: "show monitor session on the 1F access switch: its source is port 2, the help desk PC's", dir: "show monitor session on the 1F access switch: the PC's port, RX Only", dest: "show monitor session on the 1F access switch: its destination is port " + v.spare + ", not the file server's" }[v.kind]; } },
+    { id: "status", test: function (f, v) { return f.on === v.sw && /Port\s+Name\s+Status/.test(devOut(f)); }, text: function () { return "show interfaces status on the 1F access switch: the service desk PC on port 1"; } }
+  ],
+  summary(v) {
+    const how = { source: "with the help desk PC's port, gi0/2, as its source in place of the service desk PC's, gi0/" + v.src, dir: "with the service desk PC's port in one direction only, rx (what the PC sends)", dest: "with its copy going to gi0/" + v.spare + ", where nothing is cabled, in place of gi0/" + v.dst + ", the file server's eno3" };
+    return { cause: "On Friday the contractor made the 1F access switch's mirror session again " + how[v.kind] + ", and saved it. The file server hears only what the switch copies to its port, so security's capture held the wrong thing.", fix: "On the 1F access switch: no monitor session " + v.session + ", then monitor session " + v.session + " source interface gi0/" + v.src + " (both ways), destination interface gi0/" + v.dst + ", saved. On the file server: sudo tcpdump -i " + v.nic + " -n -c 50 -w " + v.file + ", and tcpdump -n -r " + v.file + ": the PC's traffic both ways." };
+  }
+};
+
+/* ---------------------------------------------------------------- EN-05 */
+/* The branch's traffic on the VPN since Friday. The branch has two ways to HQ, both in OSPF: the leased line, and the VPN over its internet
+   fibre as the backup (a tunnel costs 1000; the line, 1). On Friday a contractor tidied the branch router's routing to a template, and
+   saved: the line made passive (no hellos on it), or its network statement put in area 1, or the line's OSPF cost set to 2000 ("a higher
+   number is better"). Either way OSPF sends everything over the tunnel: the branch still works, slowly, over its internet fibre, and the
+   leased line the business pays for carries nothing. The fix: the branch router's OSPF as the records have it, saved; then a trace from a
+   branch desk to HQ over the line. */
+/* a router's OSPF as configured, in an order that doesn't depend on the order the lines were typed */
+const ospfKey = function (O) { if (!O) return "none"; const o = Object.assign({}, O, { nets: (O.nets || []).map(function (x) { return x.net + "/" + x.wild + "/" + x.area; }).sort(), passive: (O.passive || []).slice().sort(), active: (O.active || []).slice().sort() }); return JSON.stringify(Object.keys(o).sort().reduce(function (m, k) { m[k] = o[k]; return m; }, {})); };
+const EN05 = {
+  id: "EN-05", n: "05", level: 5, site: "branch", tier: "common", title: "The branch's calls break up, and the leased line carries nothing", priority: 2, due: "4 h",
+  kinds: ["passive", "area", "cost"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, Br = p.branch, r = rng(hash("EN-05:" + seed)), kind = r.pick(EN05.kinds), pc = r.pick(["bpc1", "bpc2"]);
+    const ospf0 = JSON.stringify(sim.d.brt.sw.ospf), port = "GigabitEthernet0/" + Br.brPort.replace(/^Gi0\//, "");
+    const lines = kind === "passive" ? ["router ospf 1", "passive-interface " + Br.brPort, "exit"] : kind === "area" ? ["router ospf 1", "no network " + Br.link.net + " 0.0.0.3 area 0", "network " + Br.link.net + " 0.0.0.3 area 1", "exit"] : ["interface " + Br.brPort, "ip ospf cost 2000", "exit"];
+    /* typed from a branch desk, as the contractor did it */
+    const run = function (l) { exec(sim, pc, l); };
+    ["ssh " + p.user + "@" + Br.lan.gw, p.userPw, "enable", p.secret, "configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"]).forEach(run);
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, pc: pc, pcName: name(sim, pc), br: Br.name, host: Br.host, gw: Br.lan.gw, line: Br.link, port: port, portShort: Br.brPort, fs: p.srv.fsrv.ip, ospf0: ospf0 } };
+  },
+  brief(v) { return { quote: "Since Friday the " + v.br + " branch's calls to HQ break up and its internet crawls. The provider rang: the leased line has carried nothing since Friday afternoon, and the branch's internet fibre is full. Everything still works, slowly. On Friday a contractor tidied the branch router's routing to match a template, and saved it." }; },
+  mason: "Two ways to the same place: OSPF picks the cheaper one it has a neighbour on. Find out which way the traffic goes now, then why OSPF stopped using the line.",
+  affected: function (v) { return v.pc; },
+  options(v) {
+    const all = {
+      passive: { id: "passive", text: "The branch router's end of the leased line was made passive: it sends no hellos there, so no neighbour forms across the line" },
+      area: { id: "area", text: "The branch router's end of the leased line was put in another OSPF area, so the routers on the line won't become neighbours" },
+      cost: { id: "cost", text: "The leased line's OSPF cost at the branch was set higher than the VPN's, so the routes over the tunnel are cheaper" }
+    };
+    const why = {
+      passive: "show ip protocols on the branch router lists only the branch's LAN as passive, and show ip ospf interface lists the line with hellos every 10 seconds.",
+      area: "show ip protocols on the branch router has the line's network in area 0, the area HQ's edge router has it in.",
+      cost: "show ip ospf interface brief on the branch router has the line at cost 1: cheaper than the tunnel's 1000, if a neighbour forms across it."
+    };
+    const nbr = v.kind === "cost";
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN05.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "down", text: "The leased line itself is down: a fibre or a module failed on Friday", why: "show interfaces " + v.portShort + " on the branch router is up, line protocol up, and the edge router's end of the line answers a ping from it." },
+      { id: "edge", text: "HQ's edge router stopped running OSPF on its end of the line", why: nbr ? "show ip ospf neighbor on the branch router lists the edge router FULL across the line: its end is running OSPF." : "The edge router's configuration wasn't touched on Friday, and it's still the VPN's neighbour, in the same OSPF process: the change is at the branch." },
+      { id: "isp", text: "The branch's internet provider is throttling its fibre", why: "The fibre is full because everything to HQ goes over it inside the VPN: tracert from a branch desk goes through the tunnel, not the line." }
+    ]);
+  },
+  rung1(v) { return "From " + v.pcName + ": tracert -d to the file server, and which way the second hop goes. Then SSH to the branch router: show ip ospf neighbor, show ip ospf interface brief, show ip protocols."; },
+  rung2() { return "OSPF forms a neighbour on a link only where both ends send hellos and agree on the area (and the subnet); of the routes it has, it uses the one with the lowest total cost. A passive interface is advertised and says no hello."; },
+  fixHints(v) { return ["Which way the traffic goes now: the second hop of a trace from a branch desk.", "The records: OSPF, process 1, area 0, across both, the line preferred.", "Put the branch router back as the records have it, and save."]; },
+  viaLine(sim, v, dev, ip) { const r = sim.route(dev || v.pc, ip || v.fs); return !!r && !r.fail && (r.hops || []).indexOf(v.line.hq) >= 0; },
+  ospfRight(c, v) { if (!c) return false; const port = (c.ifs || {})[v.port]; return ospfKey(c.ospf) === ospfKey(JSON.parse(v.ospf0)) && !!port && !port.ospfCost; },
+  exhibits(sim, v) { return !EN05.viaLine(sim, v) && !!sim.route(v.pc, v.fs) && !sim.route(v.pc, v.fs).fail; },
+  fixed(sim, v) { const sw = sim.d.brt.sw; return EN05.ospfRight(sw, v) && EN05.ospfRight(sw.startup, v) && EN05.viaLine(sim, v) && EN05.viaLine(sim, v, v.pc === "bpc1" ? "bpc2" : "bpc1"); },
+  partial(v, sim) {
+    const sw = sim.d.brt.sw;
+    if (!EN05.ospfRight(sw, v)) return "The branch's traffic takes the line again, but the branch router's OSPF isn't as the records have it: process 1, area 0 across both, the line at its own cost.";
+    if (!EN05.ospfRight(sw.startup, v)) return "The traffic takes the line again, but the branch router's saved configuration still has Friday's change: after a reload it's all back on the VPN.";
+    return "It works, but not the way the records have it.";
+  },
+  /* a trace from a branch desk to HQ that goes over the line */
+  proves(f, sim, v) { return f.cmd === "tracert" && (f.dev === "bpc1" || f.dev === "bpc2") && f.ok === true && EN05.viaLine(sim, v, f.dev, f.target); },
+  proofText: "a trace from a branch desk to HQ, over the leased line",
+  evidence: [
+    { id: "trace", test: function (f, v, sim) { return f.cmd === "tracert" && (f.dev === "bpc1" || f.dev === "bpc2") && f.ok === true && !EN05.viaLine(sim, v, f.dev, f.target); }, text: function (f, v) { return "tracert from a branch desk to HQ: the second hop is the tunnel's far end, not the line's"; } },
+    { id: "nbr", test: function (f, v) { return f.on === "brt" && /Neighbor ID\s+Pri\s+State/.test(devOut(f)); }, text: function (f, v) { return v.kind === "cost" ? "show ip ospf neighbor on the branch router: the edge router FULL on the line and on the tunnel" : "show ip ospf neighbor on the branch router: a neighbour on the tunnel only"; } },
+    { id: "route", test: function (f, v) { return f.on === "brt" && /Gateway of last resort/.test(devOut(f)) && /via \S+, Tunnel0/.test(devOut(f)); }, text: function () { return "show ip route on the branch router: HQ's networks over Tunnel0"; } },
+    { id: "cfg", test: function (f, v) { const o = devOut(f); return f.on === "brt" && (v.kind === "passive" ? new RegExp("passive-interface " + v.port).test(o) || /Passive Interface/.test(o) && o.indexOf(v.port) >= 0 : v.kind === "area" ? /area 1\b/.test(o) : /ip ospf cost 2000|\b2000\b/.test(o)); }, text: function (f, v) { return { passive: "the branch router's OSPF: the line passive", area: "the branch router's OSPF: the line's network in area 1", cost: "the branch router's line: OSPF cost 2000" }[v.kind]; } }
+  ],
+  summary(v) {
+    const how = { passive: "made the line passive (passive-interface " + v.portShort + ")", area: "put the line's network statement in area 1", cost: "set the line's OSPF cost to 2000" };
+    return { cause: "On Friday the contractor " + how[v.kind] + " on the branch router, and saved it. " + (v.kind === "cost" ? "The tunnel's routes, at cost 1000, became the cheaper ones" : "No neighbour formed across the line, so the only routes left were the tunnel's") + ": the branch's traffic to HQ went inside the VPN over its internet fibre, and the leased line carried nothing.", fix: "On the branch router: " + { passive: "router ospf 1, no passive-interface " + v.portShort, area: "router ospf 1, no network " + v.line.net + " 0.0.0.3 area 1, network " + v.line.net + " 0.0.0.3 area 0", cost: "interface " + v.portShort + ", no ip ospf cost" }[v.kind] + ", saved. tracert from a branch desk: the second hop is " + v.line.hq + ", the edge router's end of the line." };
+  }
+};
+
+/* ---------------------------------------------------------------- EN-06 */
+/* Both branch desks without a network on Monday morning. The branch's desks take their addresses from the file server's DHCP service
+   through the branch router (its ip helper-address, EN-J3). On Friday two tidy-ups happened: a contractor tidied the branch router's
+   configuration, and the server team tidied the DHCP server's file. One of them broke the branch: the router's helper typed with the
+   backup server's address (.11 for .10), where no DHCP server answers; or the branch's subnet left out of the server's file; or its
+   gateway option changed to the template's .254. Over the weekend the desks' leases ran out, and at nine this morning both asked again.
+   The fix: at its source (the router, saved; or the file, and the service restarted on it), then each desk asking again, and reaching HQ. */
+const EN06_DESKS = ["bpc1", "bpc2"];
+const branchBlock = function (t, net) { const m = new RegExp("(\\n# [^\\n]*\\n)?subnet " + net.replace(/\./g, "\\.") + " netmask [^{]*\\{[^}]*\\}\\n").exec(t); return m ? m[0] : null; };
+const EN06 = {
+  id: "EN-06", n: "06", level: 5, site: "branch", tier: "common", title: "Both branch desks without a network on Monday morning", priority: 1, due: "1 h",
+  kinds: ["helper", "nosub", "routers"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, Br = p.branch, r = rng(hash("EN-06:" + seed)), kind = r.pick(EN06.kinds), fs = p.srv.fsrv.ip, bk = p.srv.bksrv.ip;
+    const F = sim.d.fsrv.lx.files, t0 = F[DH.CONF].text, block = branchBlock(t0, Br.lan.net), bad = Br.lan.net.replace(/\.0$/, ".254");
+    const root = { via: "ssh", mode: "shell", user: p.srv.user, root: true, tries: 0, sudoOk: true };
+    if (kind === "helper") { const run = function (l) { exec(sim, "bpc1", l); }; ["ssh " + p.user + "@" + Br.lan.gw, p.userPw, "enable", p.secret, "configure terminal", "interface " + Br.lanPort, "no ip helper-address " + fs, "ip helper-address " + bk, "end", "copy running-config startup-config", "", "exit"].forEach(run); }
+    else {
+      const t = kind === "nosub" ? t0.replace(block, "") : t0.replace(block, block.replace(/option routers [^;]*;/, "option routers " + bad + ";"));
+      F[DH.CONF] = { text: t, at: "Nov 20 17:12" }; lxExec(sim, "fsrv", root, "systemctl restart isc-dhcp-server");
+    }
+    /* the weekend: both desks' leases ran out; at nine this morning both asked again */
+    EN06_DESKS.forEach(function (id) { const f = sim.d[id].ifaces[0]; f.lease = null; sim.dhcp(id, "boot"); });
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, br: Br.name, host: Br.host, gw: Br.lan.gw, net: Br.lan.net, lanPort: Br.lanPort, fs: fs, bk: bk, bad: bad, block0: block, helpers0: JSON.stringify([fs]) } };
+  },
+  brief(v) { return { quote: "Neither desk at the " + v.br + " branch can reach anything this morning: not HQ's files, not email, not the internet. They were fine on Friday. On Friday afternoon a contractor tidied the branch router's configuration, and the server team tidied the DHCP server's file on the file server; both say they changed nothing that matters." }; },
+  mason: "Start at the desk: what did it get when it asked for an address, and from whom? That tells you which end to look at.",
+  affected: function () { return "bpc1"; },
+  options(v) {
+    const all = {
+      helper: { id: "helper", text: "The branch router relays the desks' requests for an address to a server where no DHCP service answers" },
+      nosub: { id: "nosub", text: "The DHCP server's file has nothing for the branch's network, so it doesn't answer requests from there" },
+      routers: { id: "routers", text: "The branch's leases now carry a default gateway that isn't the branch router, so the desks can't leave their network" }
+    };
+    const why = {
+      helper: "show running-config on the branch router: its LAN port relays to the file server, " + v.fs + ".",
+      nosub: "The DHCP server's file has a subnet for the branch's network (cat /etc/dhcp/dhcpd.conf).",
+      routers: v.kind === "nosub" || v.kind === "helper" ? "The desks have no lease at all to carry a gateway: ipconfig shows an address they gave themselves (169.254)." : ""
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN06.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "line", text: "The leased line is down, so nothing from the branch gets to HQ", why: "show ip ospf neighbor on the branch router lists the edge router FULL across the line, and the line's far end answers a ping from the router." },
+      { id: "stopped", text: "The DHCP service on the file server is stopped", why: "HQ's desks still get their addresses from it (ipconfig /renew on an HQ desk), and systemctl status isc-dhcp-server says it's active." },
+      { id: "ports", text: "The branch switch's ports to the desks were shut in the tidy-up", why: "Each desk's adapter is connected: ipconfig shows it with an address, never Media disconnected." }
+    ]);
+  },
+  rung1(v) { return "On a branch desk: ipconfig /all (its address, its gateway, and its DHCP server), then ipconfig /renew. Then the two ends of the relay: the branch router's running configuration, and the DHCP server's file and its log (journalctl -u isc-dhcp-server)."; },
+  rung2() { return "A desk asks for an address with a broadcast; a router carries it on only to the address its relay names, and the DHCP server answers only for a network it has a subnet for, with the options that subnet gives."; },
+  fixHints(v) { return ["What the desk got when it asked: nothing (an address it gave itself), or a lease, and which server gave it.", "The records: the desks addressed by the file server through the branch router, their gateway the branch router.", "Put it right where it went wrong; then each desk asks again."]; },
+  helpersRight(c, v) { const f = c && (c.ifs || {})["GigabitEthernet0/" + v.lanPort.replace(/^Gi0\//, "")]; return !!f && JSON.stringify(f.helpers || []) === v.helpers0; },
+  serverRight(sim, v) { const F = sim.d.fsrv.lx.files[DH.CONF], t = (F && F.text) || "", b = branchBlock(t, v.net), D = sim.d.fsrv.lx.dhcpd; return !!b && b.replace(/^\n# [^\n]*\n/, "") === v.block0.replace(/^\n# [^\n]*\n/, "") && !!D && D.state === "active" && !!D.run && D.run.file === t; },
+  deskRight(sim, v, id) { const l = sim.d[id].ifaces[0].lease; return !!l && l.server === v.fs && l.gw === v.gw && online(sim, id); },
+  exhibits(sim, v) { return EN06_DESKS.every(function (id) { return !EN06.deskRight(sim, v, id); }); },
+  fixed(sim, v) { const sw = sim.d.brt.sw; return EN06.helpersRight(sw, v) && EN06.helpersRight(sw.startup, v) && EN06.serverRight(sim, v) && EN06_DESKS.every(function (id) { return EN06.deskRight(sim, v, id); }); },
+  partial(v, sim) {
+    const sw = sim.d.brt.sw, l = EN06_DESKS.map(function (id) { return EN06.deskRight(sim, v, id); });
+    if (!EN06.helpersRight(sw, v)) return "The desks work, but the branch router doesn't relay as the records have it: to the file server alone.";
+    if (!EN06.helpersRight(sw.startup, v)) return "The desks work, but the branch router's saved configuration still relays to the wrong server: after a reload the desks lose their addresses at the next renewal.";
+    if (!EN06.serverRight(sim, v)) return "The desks work, but the branch's subnet in the DHCP server's file isn't as the records have it, or the service isn't running what the file says.";
+    if (l.indexOf(false) >= 0) return "One desk works; the other still has what it got this morning: it has to ask again too.";
+    return "It works, but not the way the records have it.";
+  },
+  /* a branch desk reaching HQ */
+  proves(f, sim, v) { return f.cmd === "ping" && EN06_DESKS.indexOf(f.dev) >= 0 && f.replies > 0 && !!f.ip && f.ip.indexOf(v.net.replace(/0$/, "")) !== 0; },
+  proofText: "a ping from a branch desk to HQ that gets replies",
+  evidence: [
+    { id: "apipa", test: function (f, v) { return EN06_DESKS.indexOf(f.dev) >= 0 && f.cmd === "ipconfig" && !!f.apipa; }, text: function () { return "ipconfig on a branch desk: an address it gave itself (169.254), no DHCP server answered"; } },
+    { id: "badgw", test: function (f, v) { return EN06_DESKS.indexOf(f.dev) >= 0 && f.cmd === "ipconfig" && f.gw === v.bad; }, text: function (f, v) { return "ipconfig /all on a branch desk: a lease from the file server, its default gateway " + v.bad; } },
+    { id: "relay", test: function (f, v) { return f.on === "brt" && /ip helper-address/.test(devOut(f)); }, text: function (f, v) { return "the branch router's LAN port: ip helper-address " + (v.kind === "helper" ? v.bk : v.fs); } },
+    { id: "conf", test: function (f, v) { const o = srvOut(f); return !!o && /dhcpd\.conf/.test(f.line) && /subnet /.test(o); }, text: function (f, v) { return v.kind === "nosub" ? "the DHCP server's file: no subnet for the branch's network" : v.kind === "routers" ? "the DHCP server's file: the branch's subnet with option routers " + v.bad : "the DHCP server's file: the branch's subnet as the records have it"; } }
+  ],
+  summary(v) {
+    const how = { helper: "the contractor retyped the branch router's relay as ip helper-address " + v.bk + ", the backup server, where no DHCP service runs, and saved it", nosub: "the server team's tidy-up took the branch's subnet out of the DHCP server's file and restarted the service: it no longer answered for the branch's network", routers: "the server team's tidy-up changed the branch's option routers to " + v.bad + " and restarted the service: every lease told the desks to leave their network through an address nobody has" };
+    return { cause: "On Friday " + how[v.kind] + ". Over the weekend the desks' leases ran out, and when they asked again on Monday " + (v.kind === "routers" ? "they got leases with the wrong gateway." : "no answer came back: they gave themselves 169.254 addresses."), fix: { helper: "On the branch router: interface " + v.lanPort + ", no ip helper-address " + v.bk + ", ip helper-address " + v.fs + ", saved.", nosub: "On the file server: the branch's subnet put back in /etc/dhcp/dhcpd.conf (its range and gateway as the records have them), dhcpd -t, and the service restarted.", routers: "On the file server: option routers " + v.gw + " in the branch's subnet, dhcpd -t, and the service restarted." }[v.kind] + " Then ipconfig /renew on both desks, and a ping to HQ." };
+  }
+};
+
+export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06];
 export const ENTERPRISE_COMING = [];

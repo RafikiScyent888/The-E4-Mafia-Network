@@ -17,7 +17,7 @@ PAGE = [
  ("Level 5 counts none of its tickets", "js/desk/levels.js", "tickets: ENTERPRISE_TICKETS.map(function (t) { return t.id; }), jobs: ENTERPRISE_JOBS", "tickets: [], jobs: ENTERPRISE_JOBS"),
  ("Level 5 says nothing more is coming while tickets are still being built", "js/desk/levels.js", ', planned: 25, coming: "more tickets on the way" }', ", planned: 25 }"),
  ("a level 5 ticket opens while its level is locked", "js/desk/app.js", "  if (!isOpen(def.level || 1)) def = HOME_TICKETS[0];", ""),
- ("EN-01: the records give the switches without their addresses", "js/tickets/enterprise.js", 'return s.host + " " + gearAddr(p, id); });', "return s.host; });"),
+ ("EN-01: the records give the switches without their addresses", "js/tickets/enterprise.js", 'return s.host + " " + entAddr(p, id); });', "return s.host; });"),
  ("EN-01: show logging never says where it logs to", "js/net/swcli.js", '  hosts.forEach(function (h) { L.push("        Logging to " + h + "  (udp port 514, audit disabled,"', '  [].forEach(function (h) { L.push("        Logging to " + h + "  (udp port 514, audit disabled,"'),
  ("EN-01: the backup VLAN's row says gateway undefined again", "js/tickets/campus.js", '" · " + x.net + "/24" + (x.gw ? " · gateway " + x.gw : "")', '" · " + x.net + "/24 · gateway " + x.gw'),
 ]
@@ -30,6 +30,7 @@ NODE = [
  ("the kept enterprise handed to every ticket as one network", "js/tickets/enterprise.js", "  const sim = new Sim(JSON.parse(k.net));", "  const sim = k.sim || (k.sim = new Sim(JSON.parse(k.net)));"),
  ("the kept enterprise without the simulation's counts", "js/tickets/enterprise.js", "  sim.n = k.n; sim.ver = k.ver; sim.turns = JSON.parse(k.turns); sim.arp = JSON.parse(k.arp);", "  sim.n = k.n;"),
  ("the records leave out the firewall", "js/tickets/enterprise.js", '    W ? ["The firewall", ', '    false ? ["The firewall", '),
+ ("the records give core switch 2 its retired address (its link to the edge router)", "js/tickets/enterprise.js", '  if (id === "core2" && p.fw) { const L = ', '  if (false) { const L = '),
  ("the records give the edge router at its campus address", "js/tickets/enterprise.js", '(W ? W.out.edgeIp : gearAddr(p, "edge"))', 'gearAddr(p, "edge")'),
  ("EN-01: the old log host kept beside the file server counts", "js/tickets/enterprise.js", "return !!c && (c.logHosts || []).length === 1 && c.logHosts[0] === v.fs && trapLv(c) >= 5;", "return !!c && (c.logHosts || []).indexOf(v.fs) >= 0 && trapLv(c) >= 5;"),
  ("EN-01: a trap of errors counts", "js/tickets/enterprise.js", "c.logHosts[0] === v.fs && trapLv(c) >= 5;", "c.logHosts[0] === v.fs && trapLv(c) >= 3;"),
@@ -55,6 +56,58 @@ NODE += [
 PAGE += [
  ("EN-02: show ntp associations never marks a server that never answered", "js/net/swcli.js", 'pad(ok ? "91.189.91.157" : ".INIT.", 16)', 'pad("91.189.91.157", 16)'),
  ("EN-02: show clock never marks a clock that was never set", "js/net/swcli.js", 'return { star: "*", day: "Mar  1", hms:', 'return { star: "", day: "Mar  1", hms:'),
+]
+NODE += [
+ ("EN-03: a group made to fit the user counts", "js/tickets/enterprise.js", "return EN03.userRight(sw, v) && EN03.userRight(sw.startup, v) && EN03.groupsRight(sw, v) && EN03.groupsRight(sw.startup, v) && ", "return EN03.userRight(sw, v) && EN03.userRight(sw.startup, v) && "),
+ ("EN-03: the fix unsaved counts", "js/tickets/enterprise.js", "return EN03.userRight(sw, v) && EN03.userRight(sw.startup, v) && EN03.groupsRight", "return EN03.userRight(sw, v) && EN03.groupsRight"),
+ ("EN-03: the user without its privacy key counts", "js/tickets/enterprise.js", ' && !!u.priv && u.priv.alg === "AES128" && u.priv.key === snmpKey(M.privPw, "AES128") && ', " && "),
+ ("EN-03: a poll without encryption proves it", "js/tickets/enterprise.js", 'f.ok === true && f.dev === v.dev && f.level === "authpriv"; },', 'f.ok === true && f.dev === v.dev; },'),
+ ("EN-03: another device's poll proves it", "js/tickets/enterprise.js", 'f.ok === true && f.dev === v.dev && f.level === "authpriv"; },', 'f.ok === true && f.level === "authpriv"; },'),
+ ("EN-03: the contractor's user planted in the running configuration only", "js/tickets/enterprise.js", '"no snmp-server user " + M.user + " " + M.group + " v3", made, "end", "copy running-config startup-config", ""]);', '"no snmp-server user " + M.user + " " + M.group + " v3", made, "end"]);'),
+ ("EN-03: rung 2 names the answer", "js/tickets/enterprise.js", "Each failure has its own message, and a user's passphrases are never shown: they're kept only as keys.", "Here the user was made with a passphrase that isn't the records' one."),
+ ("EN-03: a wrong option left without its reason", "js/tickets/enterprise.js", 'why: "The same settings poll every other switch and the router: the file server\'s side is the same for all of them." },', 'why: "" },'),
+ ("EN-03: the agent reads a user in a group it doesn't have", "js/net/mon.js", "const G = o && o.groups[u.group]; if (!G || G.ver !== \"v3\" || want < LEVELS3.indexOf(G.level)) return { err: \"authz\", id: id };", "const G = o && o.groups[u.group]; if (G && (G.ver !== \"v3\" || want < LEVELS3.indexOf(G.level))) return { err: \"authz\", id: id };"),
+]
+PAGE += [
+ ("EN-03: the records leave out the monitoring user", "js/tickets/enterprise.js", '    p.mon ? ["Monitoring (SNMPv3)", ', '    false ? ["Monitoring (SNMPv3)", '),
+]
+NODE += [
+ ("EN-04: the session right with the old capture counts", "js/tickets/enterprise.js", "return EN04.spanRight(sw, v) && EN04.spanRight(sw.startup, v) && EN04.capOk(sim, v); },", "return EN04.spanRight(sw, v) && EN04.spanRight(sw.startup, v); },"),
+ ("EN-04: the session unsaved counts", "js/tickets/enterprise.js", "return EN04.spanRight(sw, v) && EN04.spanRight(sw.startup, v) && EN04.capOk(sim, v); },", "return EN04.spanRight(sw, v) && EN04.capOk(sim, v); },"),
+ ("EN-04: a VLAN mirrored counts as the PC's port", "js/tickets/enterprise.js", ' && S.src[0].dir === "both" && !(S.vlans || []).length && S.dst.length === 1', ' && S.src[0].dir === "both" && S.dst.length === 1'),
+ ("EN-04: a capture of one direction counts", "js/tickets/enterprise.js", "return !!P && P.some(function (q) { return q.from === v.pc; }) && P.some(function (q) { return q.to === v.pc; }); },", "return !!P && P.some(function (q) { return q.from === v.pc || q.to === v.pc; }); },"),
+ ("EN-04: a capture taken live, not read back, proves it", "js/tickets/enterprise.js", "return !!o && /tcpdump/.test(f.line) && /-r\\b/.test(f.line) && o.indexOf(\"IP \" + v.pc", "return !!o && /tcpdump/.test(f.line) && o.indexOf(\"IP \" + v.pc"),
+ ("EN-04: the contractor's session planted in the running configuration only", "js/tickets/enterprise.js", '"monitor session " + M.session + " destination interface gi0/" + (kind === "dest" ? spare : M.dst), "end", "copy running-config startup-config", ""]);', '"monitor session " + M.session + " destination interface gi0/" + (kind === "dest" ? spare : M.dst), "end"]);'),
+ ("EN-04: a wrong option left without its reason", "js/tickets/enterprise.js", 'why: "show monitor session lists one source interface and no source VLANs." },', 'why: "" },'),
+ ("EN-04: a fix hint names the port", "js/tickets/enterprise.js", '"The records: the service desk PC\'s port, both ways, to the port cabled to the file server\'s eno3."', '"The records: gi0/" + v.src + ", both ways, to gi0/" + v.dst + "."'),
+]
+PAGE += [
+ ("EN-04: show monitor session never says a source is one-way", "js/net/swcli.js", '[["both", "Both"], ["rx", "RX Only"], ["tx", "TX Only"]]', '[["both", "Both"], ["rx", "Both"], ["tx", "Both"]]'),
+]
+NODE += [
+ ("EN-05: the tunnel made dearer counts", "js/tickets/enterprise.js", "return ospfKey(c.ospf) === ospfKey(JSON.parse(v.ospf0)) && !!port && !port.ospfCost; },", "return !!port && !port.ospfCost; },"),
+ ("EN-05: the line's cost left at 2000 counts", "js/tickets/enterprise.js", "return ospfKey(c.ospf) === ospfKey(JSON.parse(v.ospf0)) && !!port && !port.ospfCost; },", "return ospfKey(c.ospf) === ospfKey(JSON.parse(v.ospf0)) && !!port; },"),
+ ("EN-05: the fix unsaved counts", "js/tickets/enterprise.js", "return EN05.ospfRight(sw, v) && EN05.ospfRight(sw.startup, v) && EN05.viaLine(sim, v)", "return EN05.ospfRight(sw, v) && EN05.viaLine(sim, v)"),
+ ("EN-05: a trace by the tunnel proves it", "js/tickets/enterprise.js", "f.ok === true && EN05.viaLine(sim, v, f.dev, f.target); },", "f.ok === true; },"),
+ ("EN-05: a trace from HQ proves it", "js/tickets/enterprise.js", 'return f.cmd === "tracert" && (f.dev === "bpc1" || f.dev === "bpc2") && f.ok === true && EN05.viaLine', 'return f.cmd === "tracert" && f.ok === true && EN05.viaLine'),
+ ("EN-05: the contractor's change planted in the running configuration only", "js/tickets/enterprise.js", '"configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"]).forEach(run);', '"configure terminal"].concat(lines, ["end", "exit"]).forEach(run);'),
+ ("EN-05: a wrong option left without its reason", "js/tickets/enterprise.js", 'why: "The fibre is full because everything to HQ goes over it inside the VPN: tracert from a branch desk goes through the tunnel, not the line." }', 'why: "" }'),
+ ("EN-05: OSPF takes the dearer path", "js/net/ospf.js", "if (!best[key] || best[key].ext || m < best[key].metric)", "if (!best[key] || best[key].ext || m > best[key].metric)"),
+]
+PAGE += [
+ ("EN-05: the records leave out the branch", "js/tickets/enterprise.js", '    p.branch ? ["The branch (" + p.branch.name + ")", ', '    false ? ["The branch (" + p.branch.name + ")", '),
+]
+NODE += [
+ ("EN-06: one desk asking again is enough", "js/tickets/enterprise.js", "EN06.serverRight(sim, v) && EN06_DESKS.every(function (id) { return EN06.deskRight(sim, v, id); }); },", "EN06.serverRight(sim, v) && EN06_DESKS.some(function (id) { return EN06.deskRight(sim, v, id); }); },"),
+ ("EN-06: the relay unsaved counts", "js/tickets/enterprise.js", "return EN06.helpersRight(sw, v) && EN06.helpersRight(sw.startup, v) && EN06.serverRight", "return EN06.helpersRight(sw, v) && EN06.serverRight"),
+ ("EN-06: the server's file not restarted on counts", "js/tickets/enterprise.js", "&& !!D && D.state === \"active\" && !!D.run && D.run.file === t; },", "&& !!D && D.state === \"active\"; },"),
+ ("EN-06: a lease with the wrong gateway counts", "js/tickets/enterprise.js", "return !!l && l.server === v.fs && l.gw === v.gw && online(sim, id); },", "return !!l && l.server === v.fs; },"),
+ ("EN-06: a ping inside the branch proves it", "js/tickets/enterprise.js", "f.replies > 0 && !!f.ip && f.ip.indexOf(v.net.replace(/0$/, \"\")) !== 0; },", "f.replies > 0; },"),
+ ("EN-06: the desks' leases planted as still good", "js/tickets/enterprise.js", "EN06_DESKS.forEach(function (id) { const f = sim.d[id].ifaces[0]; f.lease = null; sim.dhcp(id, \"boot\"); });", ""),
+ ("EN-06: a wrong option left without its reason", "js/tickets/enterprise.js", 'why: "Each desk\'s adapter is connected: ipconfig shows it with an address, never Media disconnected." }', 'why: "" }'),
+]
+PAGE += [
+ ("EN-06: the branch router relays nothing (helper ignored)", "js/net/rtcli.js", 'if (f.helpers.indexOf(a[0]) < 0) f.helpers.push(a[0]); }); return []; }, { sub: [["A.B.C.D", "IP destination address"]] }]]],', '}); return []; }, { sub: [["A.B.C.D", "IP destination address"]] }]]],'),
 ]
 AAA = [
  ("the records' passwords faint on the enterprise card", "css/e4.css", ".office-recs dd { margin: 0; color: var(--ink);", ".office-recs dd { margin: 0; color: #9aa3b5;", "EN-01 the card with Rafiki's records"),

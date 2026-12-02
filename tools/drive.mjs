@@ -1310,6 +1310,85 @@ Object.assign(PLAN, {
       await type(p, "sudo systemctl restart chrony"); await type(p, "sudo chronyc clients"); await type(p, "exit");
     },
     proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await entGear(p, v.host); await type(p, "show ntp status"); await type(p, "exit"); }
+  },
+  "EN-03": {
+    look: async (p, v) => {
+      const mon = await rec(p, "Monitoring (SNMPv3)"), m = mon.match(/^user (\S+) in group (\S+) .* passphrase (\S+) · privacy AES 128, passphrase (\S+) · /);
+      check(!!m && m[1] === v.user && m[2] === v.group, "EN-03: Rafiki's records give the monitoring user, its group and both passphrases (" + mon.slice(0, 80) + ")");
+      const M = m ? { user: m[1], group: m[2], ap: m[3], xp: m[4] } : { user: "?", group: "?", ap: "?", xp: "?" };
+      const sws = await rec(p, "The switches"), ip = (sws.match(new RegExp(v.host + " (\\d+\\.\\d+\\.\\d+\\.\\d+)")) || [])[1] || "?";
+      await entSrvLogin(p); const poll = "snmpget -v3 -l authPriv -u " + M.user + " -a SHA -A " + M.ap + " -x AES -X " + M.xp + " " + ip + " sysName.0"; await type(p, poll);
+      const o = (await term(p)).split(poll).pop(); await type(p, "exit");
+      check({ auth: /Authentication failure/, level: /Unsupported security level/, group: /authorizationError/ }[v.kind].test(o), "EN-03 " + v.kind + ": the poll from the file server comes back with its error");
+      await entGear(p, v.host); await type(p, "show snmp user"); await type(p, "show snmp group"); const u = (await term(p)).split("show snmp user").pop(); await type(p, "exit");
+      check(new RegExp("User name: " + v.user).test(u) && u.indexOf(M.ap) < 0, "EN-03: show snmp user on " + v.swName + " lists the user, never a passphrase");
+    },
+    wrong: async (p, v) => { await en01Conf(p, v, ["snmp-server group " + (v.kind === "group" ? v.grp : v.group) + " v3 " + (v.kind === "level" ? "auth" : "priv")]); },   /* a group bent to fit the user: works, and Mason says why it isn't the fix */
+    fix: async (p, v) => {
+      const mon = await rec(p, "Monitoring (SNMPv3)"), m = mon.match(/^user (\S+) in group (\S+) .* passphrase (\S+) · privacy AES 128, passphrase (\S+) · /) || [];
+      const lines = ["no snmp-server user " + m[1] + " " + (v.kind === "group" ? v.grp : m[2]) + " v3", "snmp-server user " + m[1] + " " + m[2] + " v3 auth sha " + m[3] + " priv aes 128 " + m[4]];
+      if (v.kind === "group") lines.push("no snmp-server group " + v.grp + " v3 priv"); if (v.kind === "level") lines.push("snmp-server group " + m[2] + " v3 priv");   /* the wrong step's group undone */
+      await en01Conf(p, v, lines);
+    },
+    proof: async (p) => {
+      const v = await T(p, () => window.__e4.T.v), mon = await rec(p, "Monitoring (SNMPv3)"), m = mon.match(/^user (\S+) in group (\S+) .* passphrase (\S+) · privacy AES 128, passphrase (\S+) · /) || [];
+      const sws = await rec(p, "The switches"), ip = (sws.match(new RegExp(v.host + " (\\d+\\.\\d+\\.\\d+\\.\\d+)")) || [])[1] || "?";
+      await entSrvLogin(p); await type(p, "snmpwalk -v3 -l authPriv -u " + m[1] + " -a SHA -A " + m[3] + " -x AES -X " + m[4] + " " + ip + " system"); await type(p, "exit");
+    }
+  },
+  "EN-04": {
+    look: async (p, v) => {
+      await entSrvLogin(p); await type(p, "tcpdump -n -r " + v.file); const o = (await term(p)).split("reading from file").pop(); await type(p, "exit");
+      check(v.kind === "dir" ? o.indexOf("IP " + v.pc + ".") >= 0 && o.indexOf("> " + v.pc + ".") < 0 : o.indexOf(v.pc) < 0, "EN-04 " + v.kind + ": security's capture, read on the file server, holds the wrong thing");
+      await entGear(p, v.host); await type(p, "show monitor session " + v.session); await type(p, "show interfaces status"); const m = (await term(p)).split("show monitor session").pop(); await type(p, "exit");
+      check(/Destination Ports\s+:/.test(m) && (v.kind === "dir" ? /RX Only/.test(m) : v.kind === "source" ? /Both\s+: Gi0\/2\b/.test(m) : new RegExp("Destination Ports\\s+: Gi0/" + v.spare + "\\b").test(m)), "EN-04 " + v.kind + ": show monitor session on the 1F access switch says why");
+    },
+    wrong: async (p, v) => { const S = await entSrvLogin(p); await type(p, "sudo tcpdump -i " + v.nic + " -n -c 50 -w " + v.file); await type(p, S.pw); await type(p, "exit"); },   /* a new capture with the session as it is */
+    fix: async (p, v) => {
+      await en01Conf(p, v, ["no monitor session " + v.session, "monitor session " + v.session + " source interface gi0/" + v.src, "monitor session " + v.session + " destination interface gi0/" + v.dst]);
+      const S = await entSrvLogin(p); await type(p, "sudo tcpdump -i " + v.nic + " -n -c 50 -w " + v.file); await type(p, S.pw); await type(p, "exit");
+    },
+    proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await entSrvLogin(p); await type(p, "tcpdump -n -r " + v.file); await type(p, "exit"); }
+  },
+  "EN-05": {
+    look: async (p, v) => {
+      const br = await rec(p, "The branch (" + v.br + ")"), gw = (br.match(/by SSH at (\d+\.\d+\.\d+\.\d+) from a branch desk/) || [])[1], hq = (br.match(/HQ's edge router \S+ (\d+\.\d+\.\d+\.\d+)/) || [])[1];
+      check(gw === v.gw && hq === v.line.hq, "EN-05: Rafiki's records give the branch router's address and the line's addresses (" + br.slice(0, 90) + ")");
+      await dev(p, v.pc); await tab(p, "Command Prompt"); await type(p, "tracert -d " + v.fs);
+      const t = (await term(p)).split("tracert -d").pop(); check(!new RegExp("^\\s+2\\s.*" + (hq || "?").replace(/\./g, "\\.") + "$", "m").test(t) && /Trace complete/.test(t), "EN-05 " + v.kind + ": the " + v.pcName + "'s trace to HQ doesn't take the line");
+      const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      for (const l of ["ssh " + m[1] + "@" + gw, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show ip ospf neighbor", "show ip ospf interface brief", "show ip protocols"]) await type(p, l);
+      const o = (await term(p)).split("show ip ospf neighbor").pop(); await type(p, "exit");
+      check(/Tunnel0/.test(o) && (v.kind === "cost" ? /\b2000\b/.test(o) : v.kind === "area" ? /area 1\b|Area 1\b|\s1\s+10\.\d+\.255\.38/.test(o) : /Passive Interface/.test(o)), "EN-05 " + v.kind + ": over SSH from the branch desk, the branch router's OSPF says why");
+    },
+    wrong: async (p, v) => { await dev(p, v.pc); await tab(p, "Command Prompt"); const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; for (const l of ["ssh " + m[1] + "@" + v.gw, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "reload", ""]) await type(p, l); },   /* the router restarted from what it saved */
+    fix: async (p, v) => {
+      await dev(p, v.pc); await tab(p, "Command Prompt"); const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      const lines = v.kind === "passive" ? ["router ospf 1", "no passive-interface " + v.portShort] : v.kind === "area" ? ["router ospf 1", "no network " + v.line.net + " 0.0.0.3 area 1", "network " + v.line.net + " 0.0.0.3 area 0"] : ["interface " + v.portShort, "no ip ospf cost"];
+      for (const l of ["ssh " + m[1] + "@" + v.gw, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"])) await type(p, l);
+    },
+    proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, v.pc); await tab(p, "Command Prompt"); await type(p, "tracert -d " + v.fs); }
+  },
+  "EN-06": {
+    look: async (p, v) => {
+      await dev(p, "bpc1"); await tab(p, "Command Prompt"); await type(p, "ipconfig /all"); const o = (await term(p)).split("ipconfig /all").pop();
+      check(v.kind === "routers" ? new RegExp("Default Gateway[ .]*: " + v.bad.replace(/\./g, "\\.")).test(o) : /Autoconfiguration IPv4 Address[ .]*: 169\.254\./.test(o), "EN-06 " + v.kind + ": ipconfig /all on branch PC 1 shows what it got this morning");
+      if (v.kind === "helper") { const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.gw, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show running-config | include helper", "exit"]) await type(p, l); check((await term(p)).indexOf("ip helper-address " + v.bk) >= 0, "EN-06: the branch router relays to the backup server's address"); }
+      else { await entSrvLogin(p); await type(p, "cat /etc/dhcp/dhcpd.conf"); const c = (await term(p)).split("cat /etc/dhcp/dhcpd.conf").pop(); await type(p, "exit"); check(v.kind === "nosub" ? c.indexOf("subnet " + v.net) < 0 : c.indexOf("option routers " + v.bad) >= 0, "EN-06 " + v.kind + ": the DHCP server's file read over SSH"); }
+    },
+    wrong: async (p) => { for (const d of ["bpc1", "bpc2"]) { await dev(p, d); await tab(p, "Command Prompt"); await type(p, "ipconfig /renew"); } },   /* the desks asking again, with nothing put right */
+    fix: async (p, v) => {
+      if (v.kind === "helper") { const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "bpc1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.gw, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal", "interface " + v.lanPort, "no ip helper-address " + v.bk, "ip helper-address " + v.fs, "end", "copy running-config startup-config", "", "exit"]) await type(p, l); }
+      else {
+        const S = await entSrvLogin(p); await type(p, "sudo nano /etc/dhcp/dhcpd.conf"); await type(p, S.pw);
+        const txt = await p.$eval(".term .nano-text", (n) => n.value), fixed = v.kind === "routers" ? txt.replace("option routers " + v.bad + ";", "option routers " + v.gw + ";") : txt.replace(/\nhost /, "\nsubnet " + v.net + " netmask 255.255.255.0 {\n  range " + v.net.replace(/0$/, "21") + " " + v.net.replace(/0$/, "254") + ";\n  option routers " + v.gw + ";\n}\n\nhost ");
+        check(fixed !== txt, "EN-06: the branch's subnet put right in nano");
+        await p.fill(".term .nano-text", fixed); await p.press(".term .nano-text", "Control+o"); await p.click(".term .nano-ok"); await p.waitForTimeout(40); await p.press(".term .nano-text", "Control+x"); await p.waitForTimeout(40);
+        await type(p, "sudo dhcpd -t -cf /etc/dhcp/dhcpd.conf"); await type(p, "sudo systemctl restart isc-dhcp-server"); await type(p, "exit");
+      }
+      for (const d of ["bpc1", "bpc2"]) { await dev(p, d); await tab(p, "Command Prompt"); await type(p, "ipconfig /renew"); }
+    },
+    proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, "bpc2"); await tab(p, "Command Prompt"); await type(p, "ping " + v.fs); }
   }
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {

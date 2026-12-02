@@ -7,10 +7,9 @@
    run: a test holds a copy identical to one built fresh. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ENTERPRISE_TICKETS, enterpriseRecords, settled } from "../js/tickets/enterprise.js";
+import { ENTERPRISE_TICKETS, enterpriseRecords, settled, entAddr } from "../js/tickets/enterprise.js";
 import * as E from "../js/tickets/engine.js";
 import { exec } from "../js/net/cmd.js";
-import { gearAddr } from "../js/build/enterprise.js";
 import { rng, hash } from "../js/net/util.js";
 
 const N = Number(process.env.SEEDS || 3);
@@ -23,7 +22,7 @@ const on = (dev) => (line) => ({ t: "cmd", dev: dev, line: line });
 const out = (T, acts) => acts.map((a) => (E.act(T, a) || {}).out || "").join("");
 /* SSH from the service desk PC to a switch or router, logged in and enabled */
 const ssh = (T, ip) => { const p = T.v.plan, f = on("sd1"); return [f("ssh " + p.user + "@" + ip), f(p.userPw), f("enable"), f(p.secret)]; };
-const onGear = (T, id, lines, save) => { const f = on("sd1"); return ssh(T, gearAddr(T.v.plan, id)).concat([f("configure terminal")], lines.map(f), [f("end")], save ? [f("copy running-config startup-config"), f("")] : [], [f("exit")]); };
+const onGear = (T, id, lines, save) => { const f = on("sd1"); return ssh(T, entAddr(T.v.plan, id)).concat([f("configure terminal")], lines.map(f), [f("end")], save ? [f("copy running-config startup-config"), f("")] : [], [f("exit")]); };
 /* SSH from the service desk PC to the file server, then a line there; and out again */
 const toSrv = (T) => { const S = T.v.plan.srv, f = on("sd1"); return [f("ssh " + S.user + "@" + S.fsrv.ip), f(S.pw)]; };
 const srv = (T, lines) => { const f = on("sd1"); return toSrv(T).concat(lines.map(f), [f("exit")]); };
@@ -44,11 +43,11 @@ test("the enterprise kept for a campus number is identical to one built fresh: t
 
 test("Rafiki's records on an enterprise card carry the switches' and routers' addresses as the enterprise reaches them, the firewall, time and logs; each login works", () => {
   const T = E.open(EN01, seeds[0]), p = T.v.plan, rows = enterpriseRecords(T.v, T.sim), all = rows.map((r) => r[0] + ": " + r[1]).join("\n");
-  for (const x of [p.secret, p.console, p.user, p.userPw, p.srv.fsrv.ip, p.srv.pw, p.fw.ins.ip, p.fw.out.edgeIp].concat(["core1", "core2", "dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "anxc", "anxa"].map((k) => gearAddr(p, k)))) assert.ok(all.indexOf(x) >= 0, "the records give " + x);
+  for (const x of [p.secret, p.console, p.user, p.userPw, p.srv.fsrv.ip, p.srv.pw, p.fw.ins.ip, p.fw.out.edgeIp].concat(["core1", "core2", "dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "anxc", "anxa"].map((k) => entAddr(p, k)))) assert.ok(all.indexOf(x) >= 0, "the records give " + x);
   assert.ok(rows.some((r) => r[0] === "Time and logs" && r[1].indexOf("logging host " + p.srv.fsrv.ip) >= 0 && /informational/.test(r[1])), "time and logs: the file server, at the default level");
   assert.ok(!/undefined|null|NaN/.test(all), "nothing on the card reads undefined");
   const f = on("sd1");
-  for (const k of ["core1", "acc4", "anxa"]) { assert.match(out(T, ssh(T, gearAddr(p, k)).concat([f("show running-config")])), new RegExp("hostname " + (k === "anxa" ? p.annex.acc.host : p.sw[k].host)), "SSH to " + k); E.act(T, f("exit")); }
+  for (const k of ["core1", "core2", "dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "anxc", "anxa"]) {   /* every switch at the address the records give it (core switch 2 at its end of its link to core switch 1: its link to the edge router was retired with the firewall) */ assert.match(out(T, ssh(T, entAddr(p, k)).concat([f("show running-config")])), new RegExp("hostname " + (k === "anxa" ? p.annex.acc.host : k === "anxc" ? p.annex.core.host : p.sw[k].host)), "SSH to " + k); E.act(T, f("exit")); }
   assert.match(out(T, ssh(T, p.fw.out.edgeIp).concat([f("show running-config")])), new RegExp("hostname " + p.edge.host), "SSH to the edge router at its end of the firewall's link"); E.act(T, f("exit"));
   assert.match(out(T, [f("ssh " + p.user + "@" + p.fw.ins.ip), f(p.userPw), f("enable"), f(p.secret), f("show running-config")]), new RegExp("hostname " + p.fw.host), "SSH to the firewall"); E.act(T, f("exit"));
   assert.match(out(T, toSrv(T).concat([f("hostname")])), new RegExp(p.srv.fsrv.host), "SSH to the file server");
@@ -81,7 +80,7 @@ test("EN-01: the board is one right answer and five near misses, each with its r
   for (const s of seedsOf(EN01)) {
     const T = E.open(EN01, s), o = EN01.options(T.v, T.sim);
     assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
-    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, T.v.kind);
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind), "the wrong options never carry the right one's kind");
   }
 });
 
@@ -172,7 +171,7 @@ test("EN-02: the fault shows: the switch's clock at 1 March 1993, unsynchronized
     assert.match(o, /^\*\d\d:\d\d:\d\d\.\d+ UTC Mon Mar 1 1993$/m, s + " show clock: 1993, marked *"); assert.match(o, /Clock is unsynchronized, stratum 16/);
     assert.match(o, new RegExp("~ " + (v.kind === "server" ? v.typo : v.fs).replace(/\./g, "\\.") + "\\s+\\.INIT\\."), s + " show ntp associations: the address it asks, never answered");
     const other = v.dev === "dist1" ? "dist2" : "dist1";
-    assert.match(out(T, ssh(T, gearAddr(v.plan, other)).concat([on("sd1")("show ntp status"), on("sd1")("exit")])), /Clock is synchronized, stratum \d+, reference is /, s + " another switch is synchronized");
+    assert.match(out(T, ssh(T, entAddr(v.plan, other)).concat([on("sd1")("show ntp status"), on("sd1")("exit")])), /Clock is synchronized, stratum \d+, reference is /, s + " another switch is synchronized");
     if (v.kind === "server") assert.match(out(T, show02(T, ["ping " + v.fs])), /!!!!!|Success rate is [1-9]/, s + " the switch reaches the file server");
     const c = out(T, srv(T, ["cat " + CONF]));
     if (v.kind === "allow") { assert.ok(v.allow.every((n) => c.indexOf("allow " + n) >= 0) && c.indexOf(v.src.split(".").slice(0, 3).join(".") + ".0/24") < 0, s + " chrony's file: an allow per network, the Annex's management network left out"); }
@@ -185,7 +184,7 @@ test("EN-02: the board is one right answer and five near misses, each with its r
   for (const s of seedsOf(EN02)) {
     const T = E.open(EN02, s), o = EN02.options(T.v, T.sim);
     assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
-    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, T.v.kind);
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind), "the wrong options never carry the right one's kind");
   }
 });
 
@@ -195,7 +194,7 @@ test("EN-02: put right at the source (the switch's time server saved, or chrony'
     out(T, look02(T)); assert.equal(T.proven, false, s + " a look before the fix proves nothing");
     out(T, fix02(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false, s + " not proven until the student looks");
     const other = v.dev === "dist1" ? "dist2" : "dist1";
-    out(T, ssh(T, gearAddr(v.plan, other)).concat([on("sd1")("show ntp status"), on("sd1")("exit")])); assert.equal(T.proven, false, s + " another switch synchronized proves nothing");
+    out(T, ssh(T, entAddr(v.plan, other)).concat([on("sd1")("show ntp status"), on("sd1")("exit")])); assert.equal(T.proven, false, s + " another switch synchronized proves nothing");
     out(T, show02(T, ["show clock"])); assert.equal(T.proven, true, s + " the switch's clock in 2026, no star");
     E.guess(T, "right"); assert.equal(T.solved, true);
     assert.ok(EN02.summary(v).cause.length > 60 && EN02.summary(v).fix.length > 40);
@@ -255,6 +254,349 @@ test("EN-02: the brief and every hint never name the right answer, a password, t
       for (const bad of [p.secret, p.console, p.userPw, p.srv.pw].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password: " + x);
       assert.ok(x.indexOf(T.v.typo) < 0 && x.indexOf(T.v.src) < 0, "names an address: " + x);
       for (const cmd of ["ntp server ", "allow ", "systemctl restart", "copy running-config"]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});
+
+const EN03 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-03");
+const pollLine = (T, ip) => { const M = T.v.plan.mon; return "snmpget -v3 -l authPriv -u " + M.user + " -a SHA -A " + M.authPw + " -x AES -X " + M.privPw + " " + ip + " sysName.0"; };
+const look03 = (T) => srv(T, [pollLine(T, T.v.addr)]);
+const userLine = (T) => { const M = T.v.plan.mon; return "snmp-server user " + M.user + " " + M.group + " v3 auth sha " + M.authPw + " priv aes 128 " + M.privPw; };
+const fix03 = (T, save) => onGear(T, T.v.dev, ["no snmp-server user " + T.v.user + " " + (T.v.kind === "group" ? T.v.grp : T.v.group) + " v3", userLine(T)], save !== false);
+
+test("EN-03: the fault shows: the poll from the file server comes back with the error its kind gives; the other devices answer; show snmp user on the switch", () => {
+  for (const s of seedsOf(EN03)) {
+    const T = E.open(EN03, s), v = T.v;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN03.exhibits(T.sim, v));
+    const o = out(T, look03(T));
+    assert.match(o, { auth: /Authentication failure \(incorrect password, community or key\)/, level: /Unsupported security level/, group: /authorizationError \(access denied to that object\)/ }[v.kind], s + " the poll's error (" + v.kind + ")");
+    const other = v.dev === "acc1" ? "acc2" : "acc1";
+    assert.match(out(T, srv(T, [pollLine(T, entAddr(v.plan, other))])), /STRING: /, s + " another switch answers the same poll");
+    const u = out(T, ssh(T, v.addr).concat([on("sd1")("show snmp user"), on("sd1")("show snmp group"), on("sd1")("show running-config | include snmp-server user"), on("sd1")("exit")]));
+    assert.match(u, new RegExp("User name: " + v.user), s + " show snmp user lists the user");
+    if (v.kind === "group") assert.match(u, new RegExp("Group-name: " + v.grp), s + " in the template's group");
+    assert.ok(u.indexOf(v.plan.mon.authPw) < 0 && u.indexOf(v.typo) < 0, s + " no passphrase is ever shown");
+    const ev = T.evidence.map((e) => e.id); for (const id of ["poll", "others", "user", "group"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-03: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN03)) {
+    const T = E.open(EN03, s), o = EN03.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind), "the wrong options never carry the right one's kind");
+  }
+});
+
+test("EN-03: the user made again as the records have it, saved, fixes it; a poll from the file server answered proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN03)) {
+    const T = E.open(EN03, s), v = T.v;
+    out(T, look03(T)); assert.equal(T.proven, false, s + " a failed poll proves nothing");
+    out(T, fix03(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false, s + " not proven until the student polls");
+    const other = v.dev === "acc1" ? "acc2" : "acc1";
+    out(T, srv(T, [pollLine(T, entAddr(v.plan, other))])); assert.equal(T.proven, false, s + " another device answering proves nothing");
+    out(T, srv(T, ["snmpwalk -v3 -l authPriv -u " + v.plan.mon.user + " -a SHA -A " + v.plan.mon.authPw + " -x AES -X " + v.plan.mon.privPw + " " + v.addr + " system"])); assert.equal(T.proven, true, s + " a walk of the switch, answered");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN03.summary(v).cause.length > 60 && EN03.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-03: the tempting wrong fixes don't: the switch reloaded, the server's settings changed, the poll at a lower level; a group made to fit, the fix unsaved, works today and isn't the fix", () => {
+  for (const s of seedsOf(EN03)) {
+    const T = E.open(EN03, s), v = T.v, M = v.plan.mon;
+    out(T, ssh(T, v.addr).concat([on("sd1")("reload"), on("sd1")("")])); assert.equal(T.fixed, false, s + " reloaded"); assert.ok(EN03.exhibits(T.sim, v), s + " still showing");
+    out(T, srv(T, ["snmpget -v3 -l authNoPriv -u " + M.user + " -a SHA -A " + M.authPw + " " + v.addr + " sysName.0"])); assert.equal(T.proven, false, s + " a poll without encryption proves nothing"); assert.equal(T.fixed, false);
+    const U = E.open(EN03, s); out(U, fix03(U, false)); assert.equal(U.fixed, false, s + " not saved"); out(U, look03(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    if (v.kind === "group") {   /* the template's group made on the switch, so the user's group exists: it reads, through a group the records don't have */
+      const W = E.open(EN03, s); out(W, onGear(W, v.dev, ["snmp-server group " + v.grp + " v3 priv"], true)); assert.equal(W.fixed, false, s + " a group made to fit"); out(W, look03(W)); assert.equal(W.proven, false); assert.match(W.partial || "", /group the records don't have/, s + " Mason: one group");
+    }
+    if (v.kind === "level") {   /* the records' group lowered to auth: the poll at authNoPriv now reads, and nothing is encrypted */
+      const W = E.open(EN03, s); out(W, onGear(W, v.dev, ["snmp-server group " + M.group + " v3 auth"], true)); assert.equal(W.fixed, false, s + " the group lowered");
+    }
+  }
+});
+
+test("EN-03: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN03, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-03: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN03, 1)) {
+    const T = E.open(EN03, s);
+    for (const a of look03(T).concat(fix03(T), look03(T))) E.act(T, a);
+    const R = E.restore(EN03, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-03: the brief and every hint never name the right answer, a password or passphrase, the template's group or the fix's command", () => {
+  for (const s of seedsOf(EN03)) {
+    const T = E.open(EN03, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN03.rung1(T.v, T.sim), EN03.rung2(T.v, T.sim), ...EN03.fixHints(T.v, T.sim), EN03.brief(T.v, T.sim).quote, EN03.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw, p.mon.authPw, p.mon.privPw, T.v.typo].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a secret: " + x);
+      assert.ok(!new RegExp("\\b" + T.v.grp.toLowerCase() + "\\b").test(x), "names the template's group: " + x);
+      for (const cmd of ["snmp-server user", "snmp-server group", "no snmp-server", "copy running-config"]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});
+
+const EN04 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-04");
+const cap04 = (T) => srv(T, ["sudo tcpdump -i " + T.v.nic + " -n -c 50 -w " + T.v.file, T.v.plan.srv.pw]);
+const read04 = (T) => srv(T, ["tcpdump -n -r " + T.v.file]);
+const fix04 = (T, save) => onGear(T, T.v.sw, ["no monitor session " + T.v.session, "monitor session " + T.v.session + " source interface gi0/" + T.v.src, "monitor session " + T.v.session + " destination interface gi0/" + T.v.dst], save !== false);
+const both = (o, ip) => o.indexOf("IP " + ip + ".") >= 0 && o.indexOf("> " + ip + ".") >= 0;
+
+test("EN-04: the fault shows: security's capture holds the wrong thing for its kind; show monitor session on the 1F access switch says why", () => {
+  for (const s of seedsOf(EN04)) {
+    const T = E.open(EN04, s), v = T.v;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN04.exhibits(T.sim, v));
+    const o = out(T, read04(T)).split("reading from file").pop();   /* the capture alone, not the login banner before it (it names the desk last logged in from) */
+    if (v.kind === "source") assert.ok(o.indexOf(v.pc) < 0 && o.indexOf(v.hd) >= 0, s + " another desk's traffic, none of the PC's");
+    if (v.kind === "dir") assert.ok(o.indexOf("IP " + v.pc + ".") >= 0 && o.indexOf("> " + v.pc + ".") < 0, s + " only what the PC sends");
+    if (v.kind === "dest") assert.ok(o.indexOf(v.pc) < 0 && /STP|LLDP/.test(o), s + " only the switches' own frames");
+    const m = out(T, ssh(T, v.addr).concat([on("sd1")("show monitor session " + v.session), on("sd1")("show interfaces status"), on("sd1")("exit")]));
+    assert.match(m, /Destination Ports\s+:/, s + " show monitor session");
+    if (v.kind === "dir") assert.match(m, /RX Only\s+: Gi0\/1\b/, s + " RX Only"); if (v.kind === "source") assert.match(m, /Both\s+: Gi0\/2\b/, s + " the help desk's port");
+    if (v.kind === "dest") assert.match(m, new RegExp("Destination Ports\\s+: Gi0/" + v.spare + "\\b"), s + " the spare port");
+    const ev = T.evidence.map((e) => e.id); for (const id of ["cap", "show", "status"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-04: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN04)) {
+    const T = E.open(EN04, s), o = EN04.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-04: the session as the records have it, saved, and the capture taken again fixes it; the capture read back proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN04)) {
+    const T = E.open(EN04, s), v = T.v;
+    out(T, read04(T)); assert.equal(T.proven, false, s + " the old capture proves nothing");
+    out(T, fix04(T)); assert.equal(T.fixed, false, s + " the session right, the capture still the old one (" + v.kind + ")");
+    out(T, read04(T)); assert.equal(T.proven, false, s + " the old capture read again proves nothing");
+    out(T, cap04(T)); assert.equal(T.fixed, true, s + " fixed once the capture is taken again");
+    const o = out(T, read04(T)).split("reading from file").pop(); assert.ok(both(o, v.pc), s + " the new capture holds the PC's traffic both ways"); assert.equal(T.proven, true, s + " read back, it proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN04.summary(v).cause.length > 60 && EN04.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-04: the tempting wrong fixes don't: a new capture alone, eno3 bounced, the switch reloaded; the session unsaved, or a VLAN mirrored, works today and isn't the fix", () => {
+  for (const s of seedsOf(EN04)) {
+    const T = E.open(EN04, s), v = T.v;
+    out(T, cap04(T)); assert.equal(T.fixed, false, s + " a new capture alone"); out(T, read04(T)); assert.equal(T.proven, false);
+    out(T, srv(T, ["sudo ip link set " + v.nic + " down", v.plan.srv.pw, "sudo ip link set " + v.nic + " up"])); assert.equal(T.fixed, false, s + " eno3 bounced");
+    out(T, ssh(T, v.addr).concat([on("sd1")("reload"), on("sd1")("")])); assert.equal(T.fixed, false, s + " the switch reloaded"); assert.ok(EN04.exhibits(T.sim, v) || !EN04.spanRight(T.sim.d[v.sw].sw, v), s + " still wrong");
+    const U = E.open(EN04, s); out(U, fix04(U, false).concat(cap04(U))); assert.equal(U.fixed, false, s + " not saved"); out(U, read04(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    const W = E.open(EN04, s), vid = W.sim.d[v.sw].sw.ports["GigabitEthernet0/" + v.src].access;
+    out(W, onGear(W, v.sw, ["no monitor session " + v.session, "monitor session " + v.session + " source vlan " + vid, "monitor session " + v.session + " destination interface gi0/" + v.dst], true).concat(cap04(W)));
+    assert.equal(W.fixed, false, s + " the whole VLAN mirrored"); out(W, read04(W)); assert.equal(W.proven, false); assert.match(W.partial || "", /isn't the records' one/, s + " Mason: the PC's port alone");
+  }
+});
+
+test("EN-04: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN04, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-04: a saved ticket replays exactly, the captures included", () => {
+  for (const s of seedsOf(EN04, 1)) {
+    const T = E.open(EN04, s);
+    for (const a of read04(T).concat(fix04(T), cap04(T), read04(T))) E.act(T, a);
+    const R = E.restore(EN04, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-04: the brief and every hint never name the right answer, a password or the fix's command", () => {
+  for (const s of seedsOf(EN04)) {
+    const T = E.open(EN04, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN04.rung1(T.v, T.sim), EN04.rung2(T.v, T.sim), ...EN04.fixHints(T.v, T.sim), EN04.brief(T.v, T.sim).quote, EN04.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password: " + x);
+      for (const cmd of ["monitor session " + T.v.session + " source", "destination interface", "no monitor", "copy running-config", "rx only", "gi0/"]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});
+
+const EN05 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-05");
+const onBr = (T, from, lines) => { const p = T.v.plan, f = on(from || T.v.pc); return [f("ssh " + p.user + "@" + T.v.gw), f(p.userPw), f("enable"), f(p.secret)].concat(lines.map(f), [f("exit")]); };
+const confBr = (T, lines, save) => onBr(T, null, ["configure terminal"].concat(lines, ["end"], save === false ? [] : ["copy running-config startup-config", ""]));
+const fix05 = (T, save) => confBr(T, T.v.kind === "passive" ? ["router ospf 1", "no passive-interface " + T.v.portShort] : T.v.kind === "area" ? ["router ospf 1", "no network " + T.v.line.net + " 0.0.0.3 area 1", "network " + T.v.line.net + " 0.0.0.3 area 0"] : ["interface " + T.v.portShort, "no ip ospf cost"], save);
+const trace05 = (T, dev) => [on(dev || T.v.pc)("tracert -d " + T.v.fs)];
+
+test("EN-05: the fault shows: a branch desk's trace goes through the tunnel; the branch router's OSPF says why; the line itself is up", () => {
+  for (const s of seedsOf(EN05)) {
+    const T = E.open(EN05, s), v = T.v;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN05.exhibits(T.sim, v));
+    const t = out(T, trace05(T)); assert.match(t, new RegExp("^\\s+2\\s.*" + v.plan.branch.link.hq.replace(/\.37$/, ".49").replace(/\./g, "\\.") + "$", "m"), s + " the second hop is the tunnel's far end");
+    assert.match(t, /Trace complete\./, s + " the branch still reaches HQ");
+    const o = out(T, onBr(T, null, ["show ip ospf neighbor", "show ip ospf interface brief", "show ip protocols", "show ip route", "show running-config | section router ospf", "ping " + v.line.hq]));
+    assert.match(o, /FULL\/\S+\s+\S+\s+\S+\s+Tunnel0/, s + " a neighbour on the tunnel");
+    if (v.kind === "cost") assert.match(o, new RegExp("FULL/\\S+\\s+\\S+\\s+" + v.line.hq.replace(/\./g, "\\.") + "\\s+" + v.port), s + " and on the line"); else assert.ok(!new RegExp(v.line.hq.replace(/\./g, "\\.") + "\\s+" + v.port).test(o.split("show ip ospf interface brief")[0]), s + " none on the line");
+    assert.match(o, /via \S+, Tunnel0/, s + " HQ's routes over the tunnel"); assert.match(o, /!!!!!|Success rate is [1-9]/, s + " the edge router's end of the line answers a ping");
+    const ev = T.evidence.map((e) => e.id); for (const id of ["trace", "nbr", "route", "cfg"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-05: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN05)) {
+    const T = E.open(EN05, s), o = EN05.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-05: the branch router's OSPF as the records have it, saved, fixes it; a trace from a branch desk over the line proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN05)) {
+    const T = E.open(EN05, s), v = T.v;
+    out(T, trace05(T)); assert.equal(T.proven, false, s + " a trace by the tunnel proves nothing");
+    out(T, fix05(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false, s + " not proven until a trace");
+    out(T, [on("sd1")("tracert -d " + v.gw)]); assert.equal(T.proven, false, s + " a trace from HQ proves nothing");
+    const t = out(T, trace05(T)); assert.match(t, new RegExp("^\\s+2\\s.*" + v.line.hq.replace(/\./g, "\\.") + "$", "m"), s + " over the line"); assert.equal(T.proven, true, s + " a branch desk's trace over the line proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN05.summary(v).cause.length > 60 && EN05.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-05: the tempting wrong fixes don't: the branch router reloaded, the tunnel shut (the branch cut off), the edge router's end changed; the fix unsaved, or the tunnel's cost raised to match, works today and isn't the fix", () => {
+  for (const s of seedsOf(EN05)) {
+    const T = E.open(EN05, s), v = T.v;
+    out(T, onBr(T, null, ["reload", ""])); assert.equal(T.fixed, false, s + " reloaded"); assert.ok(EN05.exhibits(T.sim, v), s + " still on the tunnel");
+    const U = E.open(EN05, s); out(U, fix05(U, false)); assert.equal(U.fixed, false, s + " not saved"); out(U, trace05(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    if (v.kind === "cost") {   /* the tunnel made dearer still: the line wins again, and the records' costs are gone */
+      const W = E.open(EN05, s); out(W, confBr(W, ["interface Tunnel0", "ip ospf cost 5000"])); assert.equal(W.fixed, false, s + " the tunnel's cost raised"); out(W, trace05(W)); assert.equal(W.proven, false); assert.match(W.partial || "", /isn't as the records have it/, s + " Mason: as the records have it");
+    }
+    const X = E.open(EN05, s); out(X, confBr(X, ["interface Tunnel0", "shutdown"])); assert.equal(X.fixed, false, s + " the tunnel shut");
+  }
+});
+
+test("EN-05: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN05, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-05: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN05, 1)) {
+    const T = E.open(EN05, s);
+    for (const a of trace05(T).concat(fix05(T), trace05(T))) E.act(T, a);
+    const R = E.restore(EN05, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-05: the brief and every hint never name the right answer, a password or the fix's command", () => {
+  for (const s of seedsOf(EN05)) {
+    const T = E.open(EN05, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN05.rung1(T.v, T.sim), EN05.rung2(T.v, T.sim), ...EN05.fixHints(T.v, T.sim), EN05.brief(T.v, T.sim).quote, EN05.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password: " + x);
+      for (const cmd of ["no passive-interface", "passive-interface gi", "area 1", "ip ospf cost", "2000", "copy running-config"]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});
+
+const EN06 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-06");
+const DHC = "/etc/dhcp/dhcpd.conf";
+const dhEdit = (T, text, restart) => { const S = T.v.plan.srv, f = (l, t) => ({ t: "cmd", dev: "sd1", line: l, text: t }); return [f("ssh " + S.user + "@" + S.fsrv.ip), f(S.pw), f("sudo nano " + DHC), f(S.pw), f("^O", text), f("^X")].concat(restart === false ? [] : [f("sudo systemctl restart isc-dhcp-server")], [f("exit")]); };
+const renew06 = () => ["bpc1", "bpc2"].map((d) => on(d)("ipconfig /renew"));
+const fix06 = (T, save) => T.v.kind === "helper" ? onBr(T, "bpc1", ["configure terminal", "interface " + T.v.lanPort, "no ip helper-address " + T.v.bk, "ip helper-address " + T.v.fs, "end"].concat(save === false ? [] : ["copy running-config startup-config", ""]))
+  : dhEdit(T, T.v.kind === "nosub" ? T.sim.d.fsrv.lx.files[DHC].text.replace(/\nhost /, T.v.block0 + "\nhost ") : T.sim.d.fsrv.lx.files[DHC].text.replace("option routers " + T.v.bad + ";", "option routers " + T.v.gw + ";"), save);   /* save false: the relay not saved, or the file not restarted on */
+
+test("EN-06: the fault shows: both branch desks without a lease from the file server (169.254, or the wrong gateway); the relay and the server's file say why", () => {
+  for (const s of seedsOf(EN06)) {
+    const T = E.open(EN06, s), v = T.v;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN06.exhibits(T.sim, v));
+    const o = out(T, [on("bpc1")("ipconfig /all"), on("bpc2")("ipconfig"), on("bpc1")("ping -n 2 " + v.fs)]);
+    if (v.kind === "routers") { assert.match(o, new RegExp("Default Gateway[ .]*: " + v.bad.replace(/\./g, "\\.")), s + " a lease with the wrong gateway"); }
+    else { assert.match(o, /Autoconfiguration IPv4 Address[ .]*: 169\.254\./, s + " an address it gave itself"); }
+    assert.doesNotMatch(o, /Reply from/, s + " HQ doesn't answer");
+    const r = out(T, onBr(T, "sd1", ["show running-config | include helper", "show ip ospf neighbor"]));
+    assert.match(r, new RegExp("ip helper-address " + (v.kind === "helper" ? v.bk : v.fs).replace(/\./g, "\\.")), s + " the relay"); assert.match(r, /FULL/, s + " the line up");
+    const c = out(T, srv(T, ["cat " + DHC]));
+    if (v.kind === "nosub") assert.ok(c.indexOf("subnet " + v.net) < 0, s + " no subnet for the branch"); else assert.ok(c.indexOf("subnet " + v.net) >= 0);
+    const ev = T.evidence.map((e) => e.id); for (const id of [v.kind === "routers" ? "badgw" : "apipa", "relay", "conf"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-06: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN06)) {
+    const T = E.open(EN06, s), o = EN06.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-06: put right at its source and both desks asking again fixes it; a branch desk's ping to HQ proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN06)) {
+    const T = E.open(EN06, s), v = T.v;
+    out(T, fix06(T)); assert.equal(T.fixed, false, s + " the source put right, the desks not yet asked again (" + v.kind + ")");
+    out(T, [on("bpc1")("ipconfig /renew")]); assert.equal(T.fixed, false, s + " one desk asked again");
+    out(T, [on("bpc1")("ping -n 2 " + v.fs)]); assert.equal(T.proven, false, s + " not fixed yet: one desk's ping proves nothing"); assert.match(T.partial || "", /the other still has what it got/, s + " Mason: the other desk");
+    out(T, [on("bpc2")("ipconfig /renew")]); assert.equal(T.fixed, true, s + " both desks asked again");
+    out(T, [on("sd1")("ping -n 2 " + v.gw)]); assert.equal(T.proven, false, s + " a ping from HQ proves nothing");
+    out(T, [on("bpc2")("ping -n 2 " + v.fs)]); assert.equal(T.proven, true, s + " a branch desk's ping to HQ proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN06.summary(v).cause.length > 60 && EN06.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-06: the tempting wrong fixes don't: the desks asking again alone, the branch router reloaded, DHCP restarted alone; a fixed address on a desk, the relay unsaved, or the file not restarted, isn't the fix", () => {
+  for (const s of seedsOf(EN06)) {
+    const T = E.open(EN06, s), v = T.v;
+    out(T, renew06()); assert.equal(T.fixed, false, s + " the desks asking again alone");
+    out(T, srv(T, ["sudo systemctl restart isc-dhcp-server", v.plan.srv.pw]).concat(renew06())); assert.equal(T.fixed, false, s + " DHCP restarted alone");
+    out(T, onBr(T, "sd1", ["reload", ""]).concat(renew06())); assert.equal(T.fixed, false, s + " the branch router reloaded"); assert.ok(EN06.exhibits(T.sim, v), s + " still showing");
+    if (v.kind === "helper") { const U = E.open(EN06, s); out(U, fix06(U, false).concat(renew06(), [on("bpc1")("ping -n 2 " + v.fs)])); assert.equal(U.fixed, false, s + " the relay unsaved"); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still relays/, s + " Mason: not saved"); }
+    else { const U = E.open(EN06, s); out(U, fix06(U, false).concat(renew06())); assert.equal(U.fixed, false, s + " the file put right, the service not restarted"); }
+  }
+});
+
+test("EN-06: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN06, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-06: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN06, 1)) {
+    const T = E.open(EN06, s);
+    for (const a of fix06(T).concat(renew06(), [on("bpc1")("ping -n 2 " + T.v.fs)])) E.act(T, a);
+    const R = E.restore(EN06, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-06: the brief and every hint never name the right answer, a password, the wrong address or the fix's command", () => {
+  for (const s of seedsOf(EN06)) {
+    const T = E.open(EN06, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN06.rung1(T.v, T.sim), EN06.rung2(T.v, T.sim), ...EN06.fixHints(T.v, T.sim), EN06.brief(T.v, T.sim).quote, EN06.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw, T.v.bk, T.v.bad].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password or address: " + x);
+      for (const cmd of ["ip helper-address ", "option routers", "subnet ", "copy running-config"]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
     }
   }
 });

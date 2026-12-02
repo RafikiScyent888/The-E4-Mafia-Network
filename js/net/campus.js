@@ -74,7 +74,7 @@ export const CAMPUS_LAYOUT = {
   bpc1: { x: 620, y: 1350, px: 540, py: 1335, room: "boffice" }, bpc2: { x: 840, y: 1430, px: 780, py: 1335, room: "boffice" },
   ont2: { x: 900, y: -60, lab: "right", px: 600, py: 175, room: "data" },
   bont: { x: 430, y: 1240, lab: "right", px: 900, py: 1290, room: "boffice" },
-  rlap: { x: 10, y: -170, lab: "right", room: "away" },   /* the field laptop, out on the internet (Level 5, work order 8): on the logical diagram only */   /* the branch's own fibre line (Level 5, work order 7) */
+  rlap: { x: 10, y: -170, lab: "right", room: "away" }, cloud: { x: 640, y: -170, lab: "right", room: "cloud" },   /* the cloud (Level 5, work order 9): on the logical diagram only, out on the internet beside the field laptop */   /* the field laptop, out on the internet (Level 5, work order 8): on the logical diagram only */   /* the branch's own fibre line (Level 5, work order 7) */
   /* the firewall and the web server in its screened subnet (Level 5, work order 6): on the logical diagram on the top row with provider B's
      terminal, the firewall left of the edge router and the web server left of it; on the floor plan in the data room's two free places */
   fw: { x: 420, y: -60, lab: "right", px: 700, py: 110, room: "data" }, web: { x: 120, y: -60, lab: "right", px: 700, py: 205, room: "data" },   /* on the floor plan a column of their own: the data room is drawn wider once the firewall is out of its box */   /* provider B's fibre terminal on the data room's wall (Level 5, work order 5): above the edge router on the logical diagram (it grows upward for it), on the data room's top strip on the plan */

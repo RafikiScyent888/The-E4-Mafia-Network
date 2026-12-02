@@ -4524,6 +4524,13 @@ encryption (data in transit/rest) ... key management"; "Routing technologies: ..
   shop's run and the branch switch's runs cross all of it). Clear on three campuses in both fonts, EN-J6's drawings unchanged.
 - **Checks:** 5 unit tests (5 of 5 on a copy); the drive section (`VPn`); 6 contrast states ("enterprise: EN-J7"); 43 Node plants and 8 page
   plants. Queued in the scratchpad's `q7.sh` after EN-J6's; results go here as they come in.
+- **Node plants, 2 December 2026: all 43 caught**, after the wrong-ways test was made stronger. The first run caught 31; the 12 missed showed
+  the test judged each line by its cause alone, which is worked out from the two configurations, so an engine that let any two transform sets,
+  policies or keys agree, or any far end pair, still passed. Each case about the tunnel now also names the simulation's own reason, at the edge
+  router and at the branch (`tunnels().edge/brt.Tunnel0.why`); two cases added (the line not described, no ISAKMP policy at the branch). The
+  last two misses needed the branch's own end: no protection there says `noprot`; and "a tunnel's way out may be any interface" needed a
+  test with the branch's internet port up while its provider can't be reached (the line on the provider's own address; the provider out,
+  then back), the tunnel down "for want of a way out" each time. Each re-run: the test passes clean and fails with its plant.
 - **Known simplification:** a tunnel whose way to the far end isn't out of a provider-facing interface stays down (a real router would bring
   it up over the leased line, and then lose it with the line); the host route is the fix either way.
 - Re-aimed for EN-J5: "provider B's interface never found" (the terminals are now found by the provider they carry).

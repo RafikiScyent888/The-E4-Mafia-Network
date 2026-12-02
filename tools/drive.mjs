@@ -3137,7 +3137,7 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         await dev(p, "web"); await tab(p, "Console");
         for (const l of ["", S.user, S.pw, "ping -c 2 " + fs]) await type(p, l);
         check(/2 packets transmitted, 0 received, 100% packet loss/.test((await term(p)).split("ping -c 2 " + fs).pop()), tag + "ping from the web server's console to the file server: nothing comes back (the screened subnet can't call the inside)");
-        await dev(p, "fw"); await tab(p, "Physical"); check(/The firewall's 3D model is still to be built: it waits for photographs/.test(await p.$eval(".win", (n) => n.textContent)), tag + "the firewall's Physical tab says its model waits for photographs");
+        await dev(p, "fw"); await tab(p, "Physical"); check(/The firewall's 3D model is still to be built: it waits for photographs/.test(await p.$eval("#win", (n) => n.textContent)), tag + "the firewall's Physical tab says its model waits for photographs");
         await p.click("#vLog"); await p.waitForTimeout(60);
         check((await p.$$eval("#net [data-d]", (ns) => ns.map((n) => n.dataset.d))).filter((d) => d === "fw" || d === "web").length === 2, tag + "the logical diagram: the firewall and the web server on it");
         await p.click("#vPhy"); await p.waitForTimeout(40);

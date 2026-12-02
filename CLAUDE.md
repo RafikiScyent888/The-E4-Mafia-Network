@@ -4687,7 +4687,46 @@ point-to-point, three-tier, and collapsed core"; "Routing technologies: static a
 - **Engine to build (most of it is there):** layer 3 switches, routed ports, OSPF with equal-cost paths (`ospf.js` keeps up to four) are the
   campus's; new: the hall (a basement floor in `campus.js`: `dcKit`, the devices and records, positions on both drawings), `tracert` showing
   which spine a path takes, `show ip route` with both next hops (check the switch's output), the hosts' Linux (the campus's servers).
-- Built so far: nothing yet beyond this design.
+- **Changed from the design while building:** the fabric's /30s come from 10.b.253.0/24, not 10.b.254.0/24 (254 is the third VLAN set's
+  management VLAN); the border link is the next /30 of the core's block, 10.b.255.52 (core switch 1 .53, leaf switch 1 .54), so core switch 1's
+  existing network statement already covers it; the hosts are racked and set up by the installer (only the switches are in their boxes).
+- **Built (2 December 2026):**
+  - `dcKit` in `js/net/campus.js` (exported with `DC_SPINES`, `DC_LEAVES`, `DC_HOSTS`): the records (`plan.dc`: the switches' names, the six
+    fabric links in order, spine 1 to leaves 1 to 3 then spine 2, each a /30 with the spine on the first usable address; the border; each leaf's
+    server network 10.b.201-203.0/24 with the leaf .1 and its host .10; the uplinks' ports 23 and 24), five MSW-3900X switches in their boxes
+    (`fixed` to the hall), three VM hosts (Ubuntu rack servers, `rit-hv1` to 3, their netplan set). The fabric's /24 is in the records as
+    `fabric.block`, not `net`, so the overlap test (no two of the records' networks overlap) doesn't read the block as overlapping its own /30s.
+    The hall is a room of its own (`hall`, floor B1) with run lengths to every other room (30 m up the riser to the data room).
+  - Nothing new in the engine: layer 3 switches, routed ports, OSPF with up to four equal-cost paths, `show ip route` listing each path,
+    `ip ospf cost` were all there from the campus. The walk-through brought every leaf FULL with both spines and two equal paths on the first try.
+  - EJ10 in `js/build/enterprise.js`, 11 lines, every cause worded for Mason's narrowed field: rack, setup (name, locks, routing, spares shut),
+    cabled (nothing across a tier, every leaf to both spines on the records' ports, the border, the hosts, a link on every run), routed (each end
+    routed, on its address, open, described), ospf (the campus's own neighbour causes, `nbrCausesFor` now exported from `js/build/campus.js`,
+    in the fabric's words), srvnet (advertised, passive, learned by core switch 1), ecmp (no route, a static route winning, one path only), reach
+    (each host's gateway, host to host, the file server, from the service desk), spine (either spine off on a copy of the network: every host still
+    reaches every other), works (EN-J9's, the branch's tunnel too), saved (the five and core switch 1). Solved from your laptop's console in the hall,
+    then core switch 1's end from its console in the data room.
+  - The help gives the real way to try a spine's failure: from its console, shut its three fabric ports, test, then open them again (the page has
+    no power-off button, only Restart; over SSH the shut ports would cut off the session). Found by the gear's-view test: with spine 1's ports
+    left shut, the check's own try of spine 2 off rightly reports the hall cut off.
+  - The drawings: the logical diagram's hall block under the shop's (spines above, each leaf under them with its host beneath), the border link a
+    labelled stub at each end ("To core switch 1", "To leaf switch 1"); the floor plan's band under the shop's (350 units: the labels are 17 units,
+    more with easier reading on), the border's run up the riser a labelled stub at each end ("UP THE RISER TO CORE SWITCH 1" at the hall's top wall,
+    "TO THE DATA HALL" just under the data room's top wall, a steep stub from core switch 1 so it crosses provider B's arc to its fibre ONT rather
+    than seeming to join it). Both tags carry `rtag`, so the runs routed after them keep off them (the branch's tags, drawn without it, are left
+    as they were: earlier work orders' plans unchanged). Seen in both fonts on campus 11.
+  - Level 5 says only its tickets are still coming (`js/desk/levels.js`), as the campus did after its tenth work order.
+  - The spine and leaf switches use the managed switch's 3D model, as the campus's MSW-3900X switches do (their Physical tab says so); the VM hosts
+    are rack servers, whose model waits for photographs.
+- **Checks:** 5 unit tests (start and walk-through on two campuses, the gear's own view, 20 tempting wrong ways plus their effect on the traffic,
+  other right ways, rungs and replay), all passing, with the records' overlap test; the drive section (`DCp`: the limits, the first check's words,
+  leaf 2's neighbours and two equal paths, spine 1's three neighbours, tracert in through the border leaf, VM host 3's pings, both drawings, the
+  Physical tabs); 6 contrast states ("enterprise: EN-J10"); 37 Node plants (27 causes, 10 engine and shared) and 12 page plants. The nine page
+  plants anchored on the work orders' list re-aimed (EN-J8's and EN-J9's drop the later work orders with them). The scratchpad's `enN4.sh` runs
+  the drive first, then the Node plants, then the contrast states and page plants after EN-J9's. Results go here as they come in.
+- **Seen, not fixed (earlier work orders, not yet live):** on the floor plan from EN-J5 on, provider B's run to its fibre ONT is routed as an arc
+  that passes behind the branch's "TO THE ... BRANCH" tag (the branch's tags aren't in the routed runs' keep-off list); the tag's plate hides that
+  stretch of the run.
 
 ## Objectives
 

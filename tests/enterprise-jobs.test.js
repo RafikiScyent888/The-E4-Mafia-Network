@@ -989,6 +989,8 @@ test("EN-J9: rungs and the ladder; a saved job replays exactly; the help never n
   const U = B.open(EJ9, seeds[0]); run(U, EJ9.solve(U.v));
   const R2 = B.restore(EJ9, JSON.parse(JSON.stringify(B.save(U))));
   assert.equal(JSON.stringify(R2.sim.net), JSON.stringify(U.sim.net));
+});
+
 /* every network in the campus's records, on each of the three VLAN sets (campus 11, 2025, 4242): no two overlap. The VPN's pool sat on
    10.b.250.0/24 until 2 December 2026, which is the printers' VLAN on the third set: the file server's replies to a VPN client would have
    gone to the printers. Checked on the last work order's records, so every network any work order adds is held to it */

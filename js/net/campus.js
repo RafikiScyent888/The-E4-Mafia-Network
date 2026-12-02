@@ -84,9 +84,9 @@ export const CAMPUS_LAYOUT = {
   /* the data hall in HQ's basement (Level 5, work order 10): on the logical diagram a block of its own under the shop's, the spines above,
      each leaf under them with its host beneath it; on the floor plan a band of its own under the shop's: the spines' rack in the middle, each
      leaf at the top of its own rack with its host below it */
-  spine1: { x: 300, y: 2020, lab: "left", px: 380, py: 1835, room: "hall" }, spine2: { x: 760, y: 2020, lab: "right", px: 640, py: 1835, room: "hall" },
-  leaf1: { x: 120, y: 2190, lab: "right", px: 170, py: 1935, room: "hall" }, leaf2: { x: 500, y: 2190, lab: "right", px: 510, py: 1935, room: "hall" }, leaf3: { x: 880, y: 2190, lab: "right", px: 850, py: 1935, room: "hall" },
-  hv1: { x: 120, y: 2330, lab: "right", px: 290, py: 2035, room: "hall" }, hv2: { x: 500, y: 2330, lab: "right", px: 630, py: 2035, room: "hall" }, hv3: { x: 880, y: 2330, lab: "right", px: 900, py: 2035, room: "hall" },
+  spine1: { x: 300, y: 2020, lab: "left", px: 470, py: 1845, room: "hall" }, spine2: { x: 760, y: 2020, lab: "right", px: 730, py: 1845, room: "hall" },
+  leaf1: { x: 120, y: 2190, lab: "right", px: 340, py: 1950, room: "hall" }, leaf2: { x: 500, y: 2190, lab: "right", px: 600, py: 1950, room: "hall" }, leaf3: { x: 880, y: 2190, lab: "right", px: 860, py: 1950, room: "hall" },
+  hv1: { x: 120, y: 2330, lab: "right", px: 220, py: 2050, room: "hall" }, hv2: { x: 500, y: 2330, lab: "right", px: 480, py: 2050, room: "hall" }, hv3: { x: 880, y: 2330, lab: "right", px: 740, py: 2050, room: "hall" },
   /* CP-15's switch on the bench, nobody's records: on the floor plan only, at the bench's far end */
   dsw: { px: 900, py: 420, room: "bench" }
 };
@@ -110,7 +110,7 @@ export function addDeskSwitch(sim, kind) {
   L.dsw = "bench"; sim.arp.dsw = {};
   net.extra.stray = { dev: "dsw", moves: moves, leads: leads, take: kind === "customer" ? "Take the customer's switch off the network: bench PC 1's cable back in" : "Take the desk switch away: each bench PC's cable back in" };
 }
-export const CAMPUS_ROOM_BOX = { data: [30, 30, 560, 345], svc: [560, 30, 980, 345], c2: [30, 365, 260, 545], bench: [260, 365, 980, 545], c3: [30, 565, 260, 745], office: [260, 565, 980, 745], c4: [30, 765, 330, 945], train: [330, 765, 980, 945], acomms: [30, 985, 400, 1205], class: [400, 985, 980, 1205], bcomms: [30, 1245, 400, 1465], boffice: [400, 1245, 980, 1465], scomms: [30, 1505, 400, 1725], sfloor: [400, 1505, 980, 1725], hall: [30, 1765, 980, 2085] };   /* the data hall, in HQ's basement (Level 5, work order 10) */   /* the shop next door, below the branch (Level 5, work order 4) */   /* the branch's band, below the Annex (Level 5) */   /* the Annex's band, below the main building (work order 8) */
+export const CAMPUS_ROOM_BOX = { data: [30, 30, 560, 345], svc: [560, 30, 980, 345], c2: [30, 365, 260, 545], bench: [260, 365, 980, 545], c3: [30, 565, 260, 745], office: [260, 565, 980, 745], c4: [30, 765, 330, 945], train: [330, 765, 980, 945], acomms: [30, 985, 400, 1205], class: [400, 985, 980, 1205], bcomms: [30, 1245, 400, 1465], boffice: [400, 1245, 980, 1465], scomms: [30, 1505, 400, 1725], sfloor: [400, 1505, 980, 1725], hall: [30, 1765, 980, 2115] };   /* the data hall, in HQ's basement (Level 5, work order 10) */   /* the shop next door, below the branch (Level 5, work order 4) */   /* the branch's band, below the Annex (Level 5) */   /* the Annex's band, below the main building (work order 8) */
 const swMac = function (hi, lo) { return "00e0.4c" + hi.toString(16).padStart(2, "0") + "." + lo.toString(16).padStart(4, "0"); };
 const run = function (sw, lines) { const S = session(sw); ["", "enable", "configure terminal"].concat(lines, ["end", "copy running-config startup-config", ""]).forEach(function (l) { exec(S, l); }); return sw; };
 

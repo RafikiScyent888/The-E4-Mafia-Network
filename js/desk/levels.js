@@ -36,7 +36,7 @@ export const LEVELS = [
   { n: 4, id: "campus", name: "Campus", the: "the campus", tickets: CAMPUS_TICKETS.map(function (t) { return t.id; }), jobs: CAMPUS_JOBS.map(function (d) { return d.id; }) },
   /* 10 work orders and 15 tickets, as planned 24 November 2026 (the owner: "Yes to the Level 5 plan, build it out"), going live stage by
      stage, smallest first */
-  { n: 5, id: "enterprise", name: "Enterprise", the: "the enterprise level", tickets: [], jobs: ENTERPRISE_JOBS.map(function (d) { return d.id; }), planned: 25, coming: "more work orders and its tickets on the way" }
+  { n: 5, id: "enterprise", name: "Enterprise", the: "the enterprise level", tickets: [], jobs: ENTERPRISE_JOBS.map(function (d) { return d.id; }), planned: 25, coming: "its tickets on the way" }   /* every work order built (EN-J10, 2 December 2026): only the tickets to come */
 ];
 const TITLES = {}; HOME_TICKETS.concat(JOBS, OFFICE_JOBS, OFFICE_TICKETS, BUSINESS_JOBS, BUSINESS_TICKETS, CAMPUS_JOBS, CAMPUS_TICKETS, ENTERPRISE_JOBS).forEach(function (d) { TITLES[d.id] = d.title; });
 export function titleOf(id) { return TITLES[id] || ""; }

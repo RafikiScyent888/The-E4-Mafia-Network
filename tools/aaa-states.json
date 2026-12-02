@@ -2561,5 +2561,41 @@
   "page": "build.html",
   "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J9',true,4242); const J=c.T, p=J.v.plan, P=p.cloud, W=p.fw, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>c.act(a)); c.check(); document.querySelector('#vLog').click(); on('cloud','Account');",
   "wait": "document.fonts.status === 'loaded'"
+ },
+ {
+  "name": "enterprise: EN-J10 at the start, the first check; the floor plan with the data hall's band, its three VM hosts racked",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J10',true,4242); const J=c.T, p=J.v.plan, P=p.dc, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); const L2=P.links.find(l=>l.a==='spine1'&&l.b==='leaf2'), S2=P.links.find(l=>l.a==='spine2'&&l.b==='leaf2'); c.check(); document.querySelector('#vPhy').click(); on('hv1','Console');",
+  "wait": "document.fonts.status === 'loaded'"
+ },
+ {
+  "name": "enterprise: EN-J10 part way, leaf 3 never joined to spine 2: Mason's third rung on the cabling; the logical diagram",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J10',true,4242); const J=c.T, p=J.v.plan, P=p.dc, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); const L2=P.links.find(l=>l.a==='spine1'&&l.b==='leaf2'), S2=P.links.find(l=>l.a==='spine2'&&l.b==='leaf2'); A.forEach(a=>c.act(a)); const x=J.sim.net.cables.find(q=>q.kind==='cat6'&&[q.a.dev,q.b.dev].sort().join()==='leaf3,spine2'); c.act({t:'pull',cable:x.id}); for(let n=0;n<5;n++) c.check(); document.querySelector('#vLog').click();",
+  "wait": "document.fonts.status === 'loaded'"
+ },
+ {
+  "name": "enterprise: EN-J10 part way, a cost on one of leaf 2's uplinks: the shared-paths line's evidence, leaf 2's routes over SSH",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J10',true,4242); const J=c.T, p=J.v.plan, P=p.dc, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); const L2=P.links.find(l=>l.a==='spine1'&&l.b==='leaf2'), S2=P.links.find(l=>l.a==='spine2'&&l.b==='leaf2'); let cur=null; A.forEach(a=>{ if(a.t==='lay'&&a.b&&a.b.port==='CONSOLE') cur=a.b.dev; c.act(a); if(cur==='leaf2'&&a.line==='ip address '+S2.ib+' '+S2.mask) c.act(Object.assign({},a,{line:'ip ospf cost 10'})); }); c.check(); on('sd1','Command Prompt'); ['ssh '+p.user+'@'+L2.ib, p.userPw, 'enable', p.secret, 'show ip route '+P.srv[0].net, 'show ip ospf interface brief', 'exit'].forEach(l=>k(l));",
+  "wait": "document.fonts.status === 'loaded'"
+ },
+ {
+  "name": "enterprise: EN-J10 done, leaf 2 over SSH: show ip ospf neighbor and show ip route, two equal paths",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J10',true,4242); const J=c.T, p=J.v.plan, P=p.dc, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); const L2=P.links.find(l=>l.a==='spine1'&&l.b==='leaf2'), S2=P.links.find(l=>l.a==='spine2'&&l.b==='leaf2'); A.forEach(a=>c.act(a)); c.check(); on('sd1','Command Prompt'); ['ssh '+p.user+'@'+L2.ib, p.userPw, 'enable', p.secret, 'show ip ospf neighbor', 'show ip route', 'exit'].forEach(l=>k(l));",
+  "wait": "document.fonts.status === 'loaded'"
+ },
+ {
+  "name": "enterprise: EN-J10 done, VM host 3's console: ping VM host 1 and the file server, ip route",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J10',true,4242); const J=c.T, p=J.v.plan, P=p.dc, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); const L2=P.links.find(l=>l.a==='spine1'&&l.b==='leaf2'), S2=P.links.find(l=>l.a==='spine2'&&l.b==='leaf2'); A.forEach(a=>c.act(a)); c.check(); on('hv3','Console'); ['', p.srv.user, p.srv.pw, 'ping -c 2 '+P.srv[0].ip, 'ping -c 2 '+fs, 'ip route'].forEach(l=>k(l));",
+  "wait": "document.fonts.status === 'loaded'"
+ },
+ {
+  "name": "enterprise: EN-J10 done, every line met; the floor plan with the hall and the riser's run labelled at each end",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J10',true,4242); const J=c.T, p=J.v.plan, P=p.dc, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); const L2=P.links.find(l=>l.a==='spine1'&&l.b==='leaf2'), S2=P.links.find(l=>l.a==='spine2'&&l.b==='leaf2'); A.forEach(a=>c.act(a)); c.check(); document.querySelector('#vPhy').click(); on('spine1','Physical');",
+  "wait": "document.fonts.status === 'loaded'"
  }
 ]

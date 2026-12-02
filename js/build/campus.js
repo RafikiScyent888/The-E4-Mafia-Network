@@ -481,7 +481,7 @@ function distEndCauses(sim, v) {
 }
 /* OSPF on each link: both ends running it, the link in it at both ends, neither passive, the same area, the same MTU: FULL */
 const runsOspf = function (sim, id) { const w = sim.d[id].sw; return !!w.ospf && (id === "edge" || !!w.routing); };
-const nbrCausesFor = function (pick) { return function (sim, v) {
+export const nbrCausesFor = function (pick) { return function (sim, v) {   /* exported for the data hall's fabric (Level 5, work order 10) */
   const R = sim.ospfAll(), L = pick(v.plan);
   const ofIf = function (id, n) { const r = R.routers[id]; return r ? r.ifs.find(function (f) { return f.name === n; }) : null; };
   const full = function (l) { const A = endOf(l, l.a), Bn = endOf(l, l.b); return (R.nbrs[l.a] || []).some(function (x) { return x.ip === Bn.ip && /^FULL/.test(x.state); }) && (R.nbrs[l.b] || []).some(function (x) { return x.ip === A.ip && /^FULL/.test(x.state); }); };

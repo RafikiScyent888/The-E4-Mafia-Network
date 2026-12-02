@@ -4661,6 +4661,33 @@ models (public, private, hybrid), service models (SaaS, IaaS, PaaS)"; "Access an
   - The page plants re-aimed for the cloud: every "left off the enterprise's work orders" plant (EJ9 in the list), the drawing plants of
     EN-J4 to EN-J8 (the cloud after the field laptop in the diagram's list, in the build page's order and in the floor plan's filter).
 
+### EN-J10, the data centre's spine and leaf: the design (2 December 2026, on `save/level5-en10`)
+
+Objectives read 1 December 2026 (Network+ V9 unchanged): "Network topologies: mesh, hybrid, star/hub and spoke, spine and leaf,
+point-to-point, three-tier, and collapsed core"; "Routing technologies: static and dynamic routing (BGP, EIGRP, OSPF), route selection";
+"Switching technologies: VLANs, interface configuration, spanning tree, MTU, and jumbo frames".
+- **The story:** Rafiki's starts hosting customers' servers. The owner has fitted out the basement under HQ as a small data hall; the
+  installer racked nothing. The traffic there runs server to server more than in and out (east-west), so it's built as a spine and leaf, not
+  as another three-tier block: two spine switches, three leaf (top-of-rack) switches, every leaf joined to every spine, no leaf to leaf or
+  spine to spine; every link routed, so there's no spanning tree to block anything and every path is in use.
+- **Devices (in their boxes, MSW-3900X, the campus's layer 3 model):** spine 1 and 2, leaf 1 to 3; leaf 1 is the border leaf, joined to
+  core switch 1 by a routed link. Three hypervisor hosts (Linux rack servers, already set up by the records: one per leaf, each on its
+  leaf's server network).
+- **The records:** each fabric link's /30 from 10.b.254.0/24 (spine 1 to leaf n, spine 2 to leaf n, the border link), each leaf's server
+  network (10.b.201-203.0/24, the leaf its gateway as .1), the switches' names and management addresses, OSPF area 0.
+- **The work:** rack and cable (each leaf's two uplinks to the two spines, the border link, each host to its leaf); `ip routing` on each;
+  the fabric ports routed (`no switchport`, the records' /30s), each leaf's server port as its gateway (a routed port with .1, or an SVI);
+  OSPF area 0 on every link and server network (server-facing interfaces passive); the border leaf's link to core switch 1 in OSPF, so the
+  campus and the hall know each other; saved.
+- **Lines (planned):** racked; cabled (the full mesh between tiers, nothing across a tier, the border link, the hosts); routed (ip routing,
+  the fabric ports addressed); ospf (each leaf FULL with both spines, the border leaf with core switch 1); ecmp (each leaf has two equal
+  paths to every other leaf's server network, one through each spine); hosts (each host's gateway answers); reach (host to host across
+  leaves, and each host to the file server); spine (with either spine off, tried on a copy, every host still reaches the others); saved.
+- **Engine to build (most of it is there):** layer 3 switches, routed ports, OSPF with equal-cost paths (`ospf.js` keeps up to four) are the
+  campus's; new: the hall (a basement floor in `campus.js`: `dcKit`, the devices and records, positions on both drawings), `tracert` showing
+  which spine a path takes, `show ip route` with both next hops (check the switch's output), the hosts' Linux (the campus's servers).
+- Built so far: nothing yet beyond this design.
+
 ## Objectives
 
 Read from the owner's "All updated Objectives" Google Doc

@@ -19,7 +19,14 @@ export function curl(sim, id, args) {
   const scheme = (m[1] || "http").toLowerCase(), host = m[2], port = m[3] ? +m[3] : scheme === "https" ? 443 : 80;
   Object.assign(facts, { host: host, port: port, scheme: scheme });
   if (!/^\d+\.\d+\.\d+\.\d+$/.test(host)) return { out: ["curl: (6) Could not resolve host: " + host], facts: Object.assign(facts, { ok: false, why: "name" }) };
-  const rt = sim.route(id, host, { proto: "tcp", port: port, sport: 50000 + (port % 1000) });
+  let rt = sim.route(id, host, { proto: "tcp", port: port, sport: 50000 + (port % 1000) });
+  /* from out on the internet (the field laptop at a customer's site) to one of our own published addresses: the request comes in as the
+     internet's do, through the edge router's mapping and the firewall (sim.fromInternet); the route alone stops at "the internet" with
+     nobody answering, and curl read who answered from it (found 2 December 2026 building EN-10: it crashed) */
+  if (!rt.fail && rt.internet && !(rt.owner && rt.owner.length) && sim.fromInternet) {
+    const q = sim.fromInternet(host, port, "tcp");
+    rt = q && q.ok ? Object.assign({}, rt, { owner: [q.who] }) : Object.assign({}, rt, { fail: q && q.why === "firewall" ? "blocked" : "timeout", routed: false });
+  }
   const fail = function (code, why) { return { out: ["curl: (" + code + ") Failed to connect to " + host + " port " + port + " after " + (code === 28 ? "21045" : "3") + " ms: Couldn't connect to server"], facts: Object.assign(facts, { ok: false, why: why, fw: rt.fw }) }; };
   if (rt.fail === "no-link" || rt.fail === "no-route") return { out: ["curl: (7) Failed to connect to " + host + " port " + port + " after 0 ms: Couldn't connect to server"], facts: Object.assign(facts, { ok: false, why: "unreachable" }) };
   if (rt.fail || !(rt.local || rt.routed)) return fail(28, rt.fail === "blocked" ? "blocked" : "timeout");

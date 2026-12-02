@@ -3164,7 +3164,7 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         check(new RegExp(esc(CLp.endpoint) + "\\s+" + esc(CLp.cgwIp) + "\\s+QM_IDLE").test(ik) && new RegExp(esc(VPn.C.ours) + "\\s+" + esc(CLp.cgwIp) + "\\s+QM_IDLE").test(ik), tag + "show crypto isakmp sa on the edge router: the cloud's tunnel and the branch's, both QM_IDLE");
         check(/Tunnel1 is up, line protocol is up/.test(tn) && new RegExp("Tunnel protection via IPSec \\(profile \"" + CLp.prof + "\"\\)").test(tn), tag + "show interfaces tunnel 1 on the edge router: up, protected by the cloud's profile");
         await L("rlap", "ssh ubuntu@" + W9.pub); check(/Connection timed out/.test((await term(p)).split("ssh ubuntu@" + W9.pub).pop()), tag + "ssh from the field laptop, out on the internet, to the web front: it times out");
-        await dev(p, "cloud"); await tab(p, "Account"); const ac = await p.$eval(".win", (n) => n.textContent);
+        await dev(p, "cloud"); await tab(p, "Account"); const ac = await p.$eval("#win", (n) => n.textContent);
         check(ac.indexOf(CLp.vpc + " " + CLp.cidr) >= 0 && ac.indexOf(CLp.web) >= 0 && new RegExp(CLp.vpn + ": tunnel UP").test(ac), tag + "the cloud's Account tab: the VPC, the servers, the VPN connection's tunnel UP");
         await p.click("#vLog"); await p.waitForTimeout(60); const ln = await p.$$eval("#net [data-d]", (ns) => ns.map((n) => n.dataset.d));
         await p.click("#vPhy"); await p.waitForTimeout(40); const pn = await p.$$eval("#plan [data-d]", (ns) => ns.map((n) => n.dataset.d));

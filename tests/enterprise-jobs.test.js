@@ -875,3 +875,20 @@ test("EN-J8: rungs and the ladder; a saved job replays exactly; the help never n
   const R2 = B.restore(EJ8, JSON.parse(JSON.stringify(B.save(U))));
   assert.equal(JSON.stringify(R2.sim.net), JSON.stringify(U.sim.net));
 });
+
+/* every network in the campus's records, on each of the three VLAN sets (campus 11, 2025, 4242): no two overlap. The VPN's pool sat on
+   10.b.250.0/24 until 2 December 2026, which is the printers' VLAN on the third set: the file server's replies to a VPN client would have
+   gone to the printers. Checked on the last work order's records, so every network any work order adds is held to it */
+test("the campus's records: no two of its networks overlap, on any of the three VLAN sets", async () => {
+  const U = await import("../js/net/util.js"), D = ENTERPRISE_JOBS[ENTERPRISE_JOBS.length - 1], sets = new Set();
+  for (const seed of [11, 2025, 4242]) {
+    const p = B.open(D, seed).v.plan, nets = [];
+    sets.add(p.vlans.printers.id);
+    const walk = (o, path) => { if (!o || typeof o !== "object") return; if (typeof o.net === "string" && U.isIp(o.net) && U.isPrivate(o.net)) nets.push({ path, net: o.net, mask: U.isIp(o.mask || "") ? o.mask : "255.255.255.0" }); for (const k of Object.keys(o)) if (k !== "net") walk(o[k], path ? path + "." + k : k); };
+    walk(p, "");
+    const span = (x) => { const a = U.ip2n(x.net), m = U.ip2n(x.mask); return [(a & m) >>> 0, ((a & m) | (~m >>> 0)) >>> 0]; };
+    assert.ok(nets.length >= 15, seed + ": the records' networks found (" + nets.length + ")");
+    for (let i = 0; i < nets.length; i++) for (let j = i + 1; j < nets.length; j++) { const [a1, a2] = span(nets[i]), [b1, b2] = span(nets[j]); assert.ok(!(a1 <= b2 && b1 <= a2), seed + ": " + nets[i].path + " " + nets[i].net + " overlaps " + nets[j].path + " " + nets[j].net); }
+  }
+  assert.equal(sets.size, 3, "the three campuses cover the three VLAN sets");
+});

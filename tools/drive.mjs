@@ -3138,7 +3138,7 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         check(new RegExp(esc(VPn.tun.br) + "\\s+Tunnel0").test(nb), tag + "show ip ospf neighbor on the edge router: the branch router across the tunnel");
         check(new RegExp("^O\\s+" + esc(BRn.lan.net) + "/24 \\[110/\\d+\\] via " + esc(BRn.link.br) + ", GigabitEthernet0/9$", "m").test(rt), tag + "show ip route on the edge router: the branch by the leased line, not the tunnel");
         await L("bpc1", "tracert -d " + fs); check(new RegExp("\\s" + esc(BRn.link.hq) + "\\s").test((await term(p)).split("tracert -d " + fs).pop()), tag + "tracert from branch PC 1 to the file server: by the leased line (HQ's end of it is the second hop)");
-        await dev(p, "bont"); await tab(p, "Lights"); const lt = await p.$eval(".win", (n) => n.textContent);
+        await dev(p, "bont"); await tab(p, "Lights"); const lt = await p.$eval("#win", (n) => n.textContent);
         check(/PON/.test(lt) && /ETHERNET/.test(lt), tag + "the branch's fibre ONT has a Lights tab: PON and ETHERNET");
         await p.click("#vLog"); await p.waitForTimeout(60);
         check((await p.$$eval("#net [data-d]", (ns) => ns.map((n) => n.dataset.d))).indexOf("bont") >= 0, tag + "the logical diagram: the branch's fibre ONT on it");

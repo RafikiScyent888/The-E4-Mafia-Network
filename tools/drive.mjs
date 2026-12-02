@@ -3118,7 +3118,7 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         const e = await term(p), tb = e.slice(e.lastIndexOf("show ip bgp"), e.lastIndexOf("show ip route")), rt = e.slice(e.lastIndexOf("show ip route"));
         check(new RegExp("^ \\*>  0\\.0\\.0\\.0\\s+" + esc(BGn.A.peer) + "\\s+0\\s+200 " + BGn.A.as + " i$", "m").test(tb) && new RegExp("^ \\*>  " + esc(K.net) + "/29$", "m").test(tb), tag + "show ip bgp on the edge router: provider A's default the best path at weight 200; the block Rafiki's own");
         check(new RegExp("^B\\*\\s+0\\.0\\.0\\.0/0 \\[20/0\\] via " + esc(BGn.A.peer)).test(rt.split("\n").find((x) => /^B\*/.test(x)) || "") && new RegExp("^S\\s+" + esc(K.net) + "/29 is directly connected, Null0", "m").test(rt), tag + "show ip route on the edge router: the default by BGP at distance 20, the block to Null0");
-        await dev(p, "ont2"); await tab(p, "Lights"); const lt = await p.$eval(".win", (n) => n.textContent);
+        await dev(p, "ont2"); await tab(p, "Lights"); const lt = await p.$eval("#win", (n) => n.textContent);
         check(/PON[\s\S]*on \(steady\)/.test(lt) && /ETHERNET[\s\S]*on \(steady\)/.test(lt), tag + "the fibre ONT's Lights tab: the provider's light steady, the Ethernet to the router lit");
         const mi = await p.evaluate(() => window.__e4b.T.sim.net.cables.findIndex((c) => [c.a.dev, c.b.dev].includes("modem") && [c.a.dev, c.b.dev].includes("edge")));
         check(mi >= 0, tag + "the modem's run to the edge router is in the runs table"); await p.click("#runs tbody tr:nth-child(" + (mi + 1) + ") button"); await p.waitForTimeout(60);

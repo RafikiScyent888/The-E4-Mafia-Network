@@ -119,6 +119,9 @@ test("Rafiki's records on the card carry every login, the switches' and the edge
   const T = E.open(CP01, seeds[0]), p = T.v.plan, rows = campusRecords(T.v, T.sim), all = rows.map((r) => r[0] + ": " + r[1]).join("\n");
   for (const x of [p.secret, p.console, p.user, p.userPw, p.edge.host, coreLinks(p)[0].ia, p.srv.fsrv.ip, p.srv.pw, p.annex.core.ip, p.annex.acc.ip].concat(["dist1", "dist2", "acc1", "acc2", "acc3", "acc4"].map((k) => p.sw[k].ip))) assert.ok(all.indexOf(x) >= 0, "the records give " + x);
   for (const V of [p.vlans.svc, p.vlans.bench, p.vlans.office, p.train, p.annex.cls, p.vlans.servers, p.vlans.printers, p.vlans.mgmt]) assert.ok(rows.some((r) => / VLAN/.test(r[0]) && r[1].indexOf(V.id + " · named " + V.name + " · " + V.net + "/24 · gateway " + V.gw) === 0), "the VLAN plan gives " + V.name);
+  /* the backup VLAN isn't routed: its row gives its network and no gateway (it said "gateway undefined" until 2 December 2026) */
+  assert.ok(rows.some((r) => r[0] === "Backup VLAN (not routed)" && r[1] === p.backup.id + " · named " + p.backup.name + " · " + p.backup.net + "/24"), "the backup VLAN's row, with no gateway");
+  assert.ok(!/undefined|null|NaN/.test(all), "nothing on the card reads undefined");
   const sd = on("sd1");
   for (const k of ["dist1", "acc3"]) { assert.match(out(T, ssh(T, "sd1", p.sw[k].ip).concat([sd("show running-config")])), new RegExp("hostname " + p.sw[k].host), "SSH to " + k); E.act(T, sd("exit")); }
   assert.match(out(T, ssh(T, "sd1", coreLinks(p)[0].ia).concat([sd("show running-config")])), new RegExp("hostname " + p.edge.host), "SSH to the edge router"); E.act(T, sd("exit"));

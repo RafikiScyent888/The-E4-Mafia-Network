@@ -17,10 +17,11 @@ const { BUSINESS_JOBS } = await import("../js/build/business.js");
 const { OFFICE_JOBS } = await import("../js/build/office.js");
 const { rng: rngOf, hash: hash0 } = await import("../js/net/util.js");
 const { JOBS } = await import("../js/build/jobs.js");
+const { CAMPUS_JOBS } = await import("../js/build/campus.js"); const { ENTERPRISE_TICKETS } = await import("../js/tickets/enterprise.js");   /* Level 5's tickets open for a student who has finished the campus */
 /* three houses each, plus more until every variant of the fault (which end, which kind) has been driven through the page */
 function seedsFor(id) {
-  const def = HOME_TICKETS.concat(OFFICE_TICKETS, BUSINESS_TICKETS, CAMPUS_TICKETS).find((d) => d.id === id); if (!def) return [11];   /* not built: the loop names it */
-  if (def.level === 4) {   /* a campus takes seconds to build: its variant is picked from the seed alone, so the seeds for the missing ones are found without building any */
+  const def = HOME_TICKETS.concat(OFFICE_TICKETS, BUSINESS_TICKETS, CAMPUS_TICKETS, ENTERPRISE_TICKETS).find((d) => d.id === id); if (!def) return [11];   /* not built: the loop names it */
+  if (def.level >= 4) {   /* a campus takes seconds to build: its variant is picked from the seed alone, so the seeds for the missing ones are found without building any */
     const pick = (s) => { const r = rngOf(hash0(def.id + ":" + s)); return r.pick(def.kinds); }, out = [11, 2025, 777777], have = new Set(out.map(pick));
     for (let s = 1; have.size < def.kinds.length && s < 2000; s++) if (!have.has(pick(s))) { have.add(pick(s)); out.push(s); }
     return out;
@@ -42,11 +43,11 @@ async function page(ticket, seed, file) {
   const ctx = await B.newContext({ viewport: { width: 1400, height: 900 } });
   /* a small-office ticket opens for a student who has finished Home: every home ticket solved, every home work order done; a
      small-business ticket for one who has finished the small office too */
-  const lvl = /^CP-\d/.test(ticket) ? 4 : /^SB-/.test(ticket) ? 3 : /^SO-/.test(ticket) ? 2 : 1;   /* a campus ticket for one who has finished the small business too */
-  const homeT = lvl > 1 ? HOME_TICKETS.concat(lvl > 2 ? OFFICE_TICKETS : [], lvl > 3 ? BUSINESS_TICKETS : []).map((d) => d.id) : [], homeJ = lvl > 1 ? JOBS.filter((d) => !d.free).concat(lvl > 2 ? OFFICE_JOBS : [], lvl > 3 ? BUSINESS_JOBS : []).map((d) => d.id) : [];
+  const lvl = /^EN-\d/.test(ticket) ? 5 : /^CP-\d/.test(ticket) ? 4 : /^SB-/.test(ticket) ? 3 : /^SO-/.test(ticket) ? 2 : 1;   /* a campus ticket for one who has finished the small business too; an enterprise ticket, the campus too */
+  const homeT = lvl > 1 ? HOME_TICKETS.concat(lvl > 2 ? OFFICE_TICKETS : [], lvl > 3 ? BUSINESS_TICKETS : [], lvl > 4 ? CAMPUS_TICKETS : []).map((d) => d.id) : [], homeJ = lvl > 1 ? JOBS.filter((d) => !d.free).concat(lvl > 2 ? OFFICE_JOBS : [], lvl > 3 ? BUSINESS_JOBS : [], lvl > 4 ? CAMPUS_JOBS : []).map((d) => d.id) : [];
   await ctx.addInitScript(([t, s, hT, hJ]) => { if (!sessionStorage.getItem("seeded")) { localStorage.setItem("e4-network-v1", JSON.stringify({ current: t, t: { [t]: { seed: s } }, solved: Object.fromEntries(hT.map((id) => [id, 1])) })); if (hJ.length) localStorage.setItem("e4-build-v1", JSON.stringify({ j: {}, done: Object.fromEntries(hJ.map((id) => [id, 1])) })); sessionStorage.setItem("seeded", "1"); } }, [ticket, seed, homeT, homeJ]);
   const p = await ctx.newPage(); p.on("pageerror", (e) => errs.push(ticket + ": " + e.message));
-  await p.goto(base + (file || "index.html")); await p.waitForTimeout(350);
+  await p.goto(base + (file || "index.html"), lvl === 5 ? { timeout: 120000 } : {}); await p.waitForTimeout(350);   /* an enterprise ticket builds the enterprise from its ten work orders first: about ten seconds */
   if (plant) await p.evaluate(plant);
   return { p, ctx };
 }
@@ -1252,13 +1253,73 @@ Object.assign(PLAN, {
   }
 });
 
-for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)))) for (const seed of seedsFor(id)) {
-  if (!HOME_TICKETS.concat(OFFICE_TICKETS, BUSINESS_TICKETS, CAMPUS_TICKETS).some((d) => d.id === id)) { check(false, id + ": isn't among the built tickets"); continue; }
+/* Level 5's tickets: the enterprise, every login and address read off Rafiki's records on the card, typed at the service desk PC */
+const entSrv = async (p) => { const row = await rec(p, "The servers"), m = row.match(/^\S+ (\d+\.\d+\.\d+\.\d+) \(the file server.* log in as (\S+), password (\S+)$/); check(!!m, "Rafiki's records give the file server's address and login (" + row.slice(0, 80) + ")"); return m ? { ip: m[1], user: m[2], pw: m[3] } : { ip: "?", user: "?", pw: "?" }; };
+const entSrvLogin = async (p) => { const S = await entSrv(p); await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + S.user + "@" + S.ip, S.pw]) await type(p, l); return S; };
+const entGear = async (p, host) => {   /* SSH to a switch at the address the records give it, logged in and enabled */
+  const ssh = await rec(p, "Remote logins (SSH)"), sws = await rec(p, "The switches"), sec = await rec(p, "Enable secret");
+  const m = ssh.match(/^user (\S+) · password (\S+)$/), ip = (sws.match(new RegExp(host + " (\\d+\\.\\d+\\.\\d+\\.\\d+)")) || [])[1], s2 = (sec.match(/^(\S+)/) || [])[1];
+  check(!!m && !!ip && !!s2, "Rafiki's records give the SSH login, " + host + "'s address and the enable secret");
+  await dev(p, "sd1"); await tab(p, "Command Prompt");
+  for (const l of ["ssh " + (m ? m[1] : "?") + "@" + (ip || "?"), m ? m[2] : "?", "enable", s2 || "?"]) await type(p, l);
+  return ip;
+};
+const en01Conf = async (p, v, lines) => { await entGear(p, v.host); for (const l of ["configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"])) await type(p, l); };
+const en01Grep = async (p, v) => { await entSrvLogin(p); await type(p, "grep " + v.src + " /var/log/syslog"); const o = await term(p); await type(p, "exit"); return o.split("grep " + v.src).pop(); };
+Object.assign(PLAN, {
+  "EN-01": {
+    look: async (p, v) => {
+      /* the enterprise as its ten work orders left it, on the desk for the first time: every name clear, in both fonts */
+      const ln = await labelsClear(p, "net"); check(ln.n > 0 && !ln.out.length, "EN-01's logical diagram: every name and port dot clear" + (ln.out.length ? " (" + ln.out.join("; ") + ")" : ""));
+      await p.click("#vPhy"); await p.waitForTimeout(60);
+      const lp = await labelsClear(p, "plan"); check(lp.n > 0 && !lp.out.length, "EN-01's floor plan: every name clear" + (lp.out.length ? " (" + lp.out.join("; ") + ")" : ""));
+      await dysClear(p, "EN-01"); await planBothFonts(p, "EN-01");
+      const tl = await rec(p, "Time and logs"); check(tl.indexOf("logging host " + v.fs) >= 0, "EN-01: Rafiki's records say every device logs to the file server (" + tl.slice(0, 90) + ")");
+      const sws = await rec(p, "The switches"); check(sws.indexOf(v.host + " " + v.src) >= 0, "EN-01: the records give " + v.swName + "'s address, the one it logs from (" + v.src + ")");
+      const g = await en01Grep(p, v), mine = g.split("\n").filter((l) => l.split(" ")[3] === v.src);
+      check(mine.length === v.seen.length && mine.every((l) => v.seen.indexOf(l) >= 0), "EN-01 " + v.kind + ": grep on the file server finds only the lines from " + v.swName + " that were there before Friday (" + mine.length + ")");
+      await entSrvLogin(p); await type(p, "tail -n 20 /var/log/syslog"); const tail = (await term(p)).split("tail -n 20").pop(); await type(p, "exit");
+      check(tail.split("\n").some((l) => /^\d+\./.test(l.split(" ")[3] || "") && l.split(" ")[3] !== v.src), "EN-01: tail on the file server shows the other devices' lines");
+      await entGear(p, v.host); await type(p, "show logging"); const sl = (await term(p)).split("show logging").pop(); await type(p, "exit");
+      check(v.kind === "host" ? sl.indexOf("Logging to " + v.old) >= 0 && /Trap logging: level informational/.test(sl) : /Trap logging: level warnings/.test(sl) && sl.indexOf("Logging to " + v.fs) >= 0, "EN-01 " + v.kind + ": show logging on " + v.swName + " over SSH says why");
+    },
+    wrong: async (p) => { const S = await entSrvLogin(p); await type(p, "sudo systemctl restart rsyslog"); await type(p, S.pw); await type(p, "exit"); },   /* the server's end, which was never the problem */
+    fix: async (p, v) => { await en01Conf(p, v, v.kind === "host" ? ["no logging host " + v.old, "logging host " + v.fs] : ["logging trap informational"]); },
+    proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await en01Grep(p, v); }
+  },
+  "EN-02": {
+    look: async (p, v) => {
+      const ln = await labelsClear(p, "net"); check(ln.n > 0 && !ln.out.length, "EN-02's logical diagram: every name and port dot clear" + (ln.out.length ? " (" + ln.out.join("; ") + ")" : ""));
+      await entGear(p, v.host); for (const l of ["show clock", "show ntp status", "show ntp associations"]) await type(p, l);
+      const o = (await term(p)).split("show clock").pop(); await type(p, "exit");
+      check(/^\*\d\d:\d\d:\d\d\.\d+ UTC Mon Mar 1 1993$/m.test(o) && /Clock is unsynchronized/.test(o), "EN-02 " + v.kind + ": over SSH, " + v.swName + "'s clock says 1 March 1993, unsynchronized");
+      check(new RegExp("~ " + (v.kind === "server" ? v.typo : v.fs).replace(/\./g, "\\.") + "\\s+\\.INIT\\.").test(o), "EN-02 " + v.kind + ": show ntp associations lists the address it asks, never answered");
+      await entSrvLogin(p); await type(p, "cat /etc/chrony/chrony.conf"); const c = (await term(p)).split("cat /etc/chrony/chrony.conf").pop(); await type(p, "exit");
+      check(v.kind === "allow" ? /tidied Fri 20 Nov/.test(c) && c.indexOf(v.src.split(".").slice(0, 3).join(".") + ".0/24") < 0 : /^allow \S+\/16$/m.test(c), "EN-02 " + v.kind + ": chrony's file on the file server read over SSH");
+    },
+    wrong: async (p) => { const S = await entSrvLogin(p); await type(p, "sudo systemctl restart chrony"); await type(p, S.pw); await type(p, "exit"); },   /* chrony restarted with its file as it is */
+    fix: async (p, v) => {
+      if (v.kind === "server") { await en01Conf(p, v, ["no ntp server " + v.typo, "ntp server " + v.fs]); return; }
+      /* the Annex access switch's address off the records, its network allowed in chrony's file, in nano; then chrony restarted */
+      const sws = await rec(p, "The switches"), ip = (sws.match(new RegExp(v.host + " (\\d+\\.\\d+\\.\\d+)\\.\\d+")) || [])[1];
+      check(!!ip, "EN-02: the records give the Annex access switch's address");
+      const S = await entSrvLogin(p); await type(p, "sudo nano /etc/chrony/chrony.conf"); await type(p, S.pw);
+      const txt = await p.$eval(".term .nano-text", (n) => n.value), fixed = txt.replace(/(allow \S+\n)(?![\s\S]*allow )/, "$1allow " + ip + ".0/24\n");
+      check(fixed !== txt, "EN-02: the allow lines found in nano");
+      await p.fill(".term .nano-text", fixed); await p.press(".term .nano-text", "Control+o"); await p.click(".term .nano-ok"); await p.waitForTimeout(40); await p.press(".term .nano-text", "Control+x"); await p.waitForTimeout(40);
+      await type(p, "sudo systemctl restart chrony"); await type(p, "sudo chronyc clients"); await type(p, "exit");
+    },
+    proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await entGear(p, v.host); await type(p, "show ntp status"); await type(p, "exit"); }
+  }
+});
+for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {
+  if (!HOME_TICKETS.concat(OFFICE_TICKETS, BUSINESS_TICKETS, CAMPUS_TICKETS, ENTERPRISE_TICKETS).some((d) => d.id === id)) { check(false, id + ": isn't among the built tickets"); continue; }
   let { p, ctx } = await page(id, seed);
   try {   /* a ticket that stops part way (a button missing, a click that times out) is a named failure, and the next ticket still runs */
   const v = await T(p, () => window.__e4.T.v), gw = await T(p, () => { const r = window.__e4.T.sim.d.router; return r ? r.lan.ip : null; });   /* the business has no home or office router: its gateways are in its records */
   check(await T(p, () => window.__e4.T.def.exhibits(window.__e4.T.sim, window.__e4.T.v)), id + " " + seed + ": fault present at load");
-  if (/^SB-|^CP-\d/.test(id)) check((await T(p, () => window.__e4.T.seed)) === seed, id + " " + seed + ": opens on the business asked for, its fault showing there without moving on to another (" + v.kind + ")");   /* a fault that didn't show would be moved to the next business, and every variant could quietly become one */
+  { const card = await p.$eval("#tk", (n) => n.textContent).catch(() => ""); check(card.length > 40 && !/undefined|NaN|\[object/.test(card), id + " " + seed + ": nothing on the ticket card or its records reads undefined" + (/undefined/.test(card) ? " (" + card.slice(Math.max(0, card.indexOf("undefined") - 80), card.indexOf("undefined") + 10) + ")" : "")); }   /* the campus's backup VLAN said "gateway undefined" until 2 December 2026 */
+  if (/^SB-|^CP-\d|^EN-\d/.test(id)) check((await T(p, () => window.__e4.T.seed)) === seed, id + " " + seed + ": opens on the business asked for, its fault showing there without moving on to another (" + v.kind + ")");   /* a fault that didn't show would be moved to the next business, and every variant could quietly become one */
   await plan.look(p, v);
   const ev0 = await p.$$eval("#notebook li", (l) => l.length); check(ev0 >= 1, id + " " + seed + ": the notebook recorded evidence (" + ev0 + ")");
   /* the board: rungs as the rule says */
@@ -1289,7 +1350,7 @@ for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY 
   check(solvedNow, id + " " + seed + ": solved through the page");
   if (!solvedNow) { await ctx.close(); continue; }   /* the rest needs a solved ticket: record the failure by name, don't crash */
   /* the progress is kept */
-  await p.reload(/^CP-\d/.test(id) ? { timeout: 15000 } : {}); await p.waitForTimeout(350);   /* a campus ticket rebuilds the campus from every work order: about four seconds */
+  await p.reload(/^EN-\d/.test(id) ? { timeout: 120000 } : /^CP-\d/.test(id) ? { timeout: 15000 } : {}); await p.waitForTimeout(350);   /* a campus ticket rebuilds the campus from every work order: about four seconds */
   check(await p.$("#board .solved") !== null, id + ": still solved after a reload");
   const qtext = await p.$eval('#queue [data-t="' + id + '"]', (n) => n.textContent).catch(() => "(not in the queue)");   /* missing from the queue: a named failure, not a crash */
   check(/Solved 1×|solved 1×/.test(qtext), id + ": the queue counts it solved (" + qtext + ")");
@@ -1401,6 +1462,52 @@ if (!process.env.ONLY || process.env.ONLY === "tickets-campus" || process.env.ON
       check(/Tickets at Rafiki HQ and the Training Annex/.test(await p.$eval("#card", (n) => n.textContent)) && !!(await p.$('#card [data-t="CP-01"]')), "campus tickets: the map's Rafiki HQ site lists its tickets");
       check(/Site: Rafiki HQ and the Training Annex/.test(await p.$eval("#labtitle", (n) => n.textContent)), "campus tickets: the map's title names Rafiki HQ");
     } catch (e) { check(false, "campus tickets: stopped: " + String(e.message).split("\n")[0]); }
+    await ctx.close();
+  }
+}
+
+/* Level 5's Ticket Desk: locked until the campus is finished; then its queue, the card, the records, its devices, the shelf and the map */
+if (!process.env.ONLY || process.env.ONLY === "tickets-enterprise" || process.env.ONLY === "enterprise-desk") {   /* enterprise-desk: just this block, for the desk's plants */
+  {
+    const ctx = await B.newContext({ viewport: { width: 1400, height: 900 } });
+    const so = Object.fromEntries(HOME_TICKETS.concat(OFFICE_TICKETS, BUSINESS_TICKETS, CAMPUS_TICKETS.slice(1)).map((d) => [d.id, 1])), dn = Object.fromEntries(JOBS.filter((d) => !d.free).concat(OFFICE_JOBS, BUSINESS_JOBS, CAMPUS_JOBS).map((d) => [d.id, 1]));
+    await ctx.addInitScript(([so, dn]) => { if (!sessionStorage.getItem("seeded")) { localStorage.setItem("e4-network-v1", JSON.stringify({ current: "EN-01", t: { "EN-01": { seed: 11 } }, solved: so })); localStorage.setItem("e4-build-v1", JSON.stringify({ j: {}, done: dn })); sessionStorage.setItem("seeded", "1"); } }, [so, dn]);
+    const p = await ctx.newPage(); p.on("pageerror", (e) => errs.push("enterprise tickets locked: " + e.message)); await p.goto(base + "index.html", { timeout: 120000 }); await p.waitForTimeout(350);
+    if (plant) await p.evaluate(plant);
+    check((await T(p, () => window.__e4.T.def.id)) === "HOME-01", "enterprise tickets: a student with one campus ticket left, EN-01 left as current, lands on HOME-01 (the level is locked)");
+    await p.click('#left [data-level="5"]'); await p.waitForTimeout(60);
+    check(!!(await p.$("#lockpanel")) && (await p.$$('#queue [data-t^="EN-"]')).length === 0, "enterprise tickets: for that student the enterprise's queue is the lock panel, no tickets");
+    await ctx.close();
+  }
+  {
+    const { p, ctx } = await page("EN-01", 2025);
+    p.setDefaultTimeout(30000);
+    try {
+      check((await T(p, () => window.__e4.T.def.id)) === "EN-01", "enterprise tickets: a student who has finished the campus opens EN-01");
+      await p.click('#left [data-level="5"]').catch(() => {}); await p.waitForTimeout(60);
+      const q = await p.$$eval('#queue [data-t^="EN-"]', (l) => l.map((b) => b.dataset.t + ":" + (b.getAttribute("aria-disabled") === "true" ? "off" : "on")));
+      check(q.join(",") === ENTERPRISE_TICKETS.map((d) => d.id + ":on").join(","), "enterprise tickets: the level 5 queue lists the enterprise tickets built (" + q.join(",") + ")");
+      const qt = await p.$eval("#queue", (n) => n.textContent);
+      check(/^Tier 5 · Enterprise · tickets/.test(await p.$eval("#queue li.tier", (n) => n.textContent)) && (ENTERPRISE_TICKETS.length < 15 ? /More tickets on the way/.test(qt) : !/on the way/.test(qt)), "enterprise tickets: the queue's heading says Tier 5 · Enterprise, and that more tickets are on the way while fewer than 15 are built");
+      const jobs = await p.$$eval("#queue a.joblink", (l) => l.map((a) => [a.querySelector(".num").textContent, a.querySelector(".what").textContent]));
+      check(jobs.length === 10 && jobs.every((j) => /^EN-J\d+$/.test(j[0]) && j[1].length > 20), "enterprise tickets: the queue's ten work orders, each with its title (" + jobs.map((j) => j[0]).join(" ") + ")");
+      check(/enterprise network/.test(await p.$eval("#tk .from", (n) => n.textContent)) && /Tier 5 · Enterprise/.test(await p.$eval("#labtitle", (n) => n.textContent)), "enterprise tickets: the card says enterprise network, the title Tier 5 · Enterprise");
+      check(/^Rafiki's records$/.test(await p.$eval("#officeRecs h4", (n) => n.textContent).catch(() => "")) && /by SSH from a desk PC at its inside address/.test(await rec(p, "The firewall")) && /logging host/.test(await rec(p, "Time and logs")), "enterprise tickets: the card carries Rafiki's records, the firewall and time and logs among them");
+      const devs = await p.$$eval("#devtabs button", (l) => l.map((b) => b.dataset.d));
+      check(["sd1", "bpc1", "spc1", "rlap", "fw", "edge", "core1", "brt", "srt", "spine1", "leaf3", "fsrv", "web", "hv1", "tech"].every((d) => devs.indexOf(d) >= 0) && devs.indexOf("router") < 0 && devs.indexOf("rtr") < 0 && devs.indexOf("isp") < 0, "enterprise tickets: the enterprise's devices have buttons, its own and no others (" + devs.join(" ") + ")");
+      const nT = ENTERPRISE_TICKETS.length, L5 = await p.$eval('#left [data-level="5"]', (n) => n.textContent);
+      check(new RegExp("^Level 5 · Enterprise0 of " + nT + " ticket" + (nT === 1 ? "" : "s") + ", 0 of 10 work orders done").test(L5), "enterprise tickets: Level 5 counts its tickets and work orders (" + L5 + ")");
+      await p.goto(base + "lab-bench.html", { timeout: 120000 }); await p.waitForTimeout(350);
+      const shelf = await p.$eval("#left", (n) => n.textContent);
+      check(/Enterprise(?! · locked)/.test(shelf) && !!(await p.$('#left [data-t="EN-01"]')), "enterprise tickets: the troubleshooting shelf lists EN-01 under Enterprise");
+      await p.goto(base + "service-map.html", { timeout: 120000 }); await p.waitForTimeout(350);
+      check(/Site: Rafiki HQ · Level 5: Enterprise/.test(await p.$eval("#labtitle", (n) => n.textContent)), "enterprise tickets: the map's title names Rafiki HQ and Level 5");
+      await p.click('[data-site="hq"]'); await p.waitForTimeout(60);
+      const card = await p.$eval("#card", (n) => n.textContent);
+      check(/Tickets at Rafiki HQ and the Training Annex/.test(card) && /Enterprise tickets here/.test(card) && !!(await p.$('#card [data-t="EN-01"]')) && !!(await p.$('#card [data-t="CP-01"]')), "enterprise tickets: the map's Rafiki HQ site lists the campus's tickets and the enterprise's there");
+      await p.click('[data-site="dc"]'); await p.waitForTimeout(60);
+      check(/No enterprise tickets here yet/.test(await p.$eval("#card", (n) => n.textContent)) && !(await p.$('#card [data-t="EN-01"]')), "enterprise tickets: a Level 5 site with none of its tickets built yet says so, and doesn't list HQ's");
+    } catch (e) { check(false, "enterprise tickets: stopped: " + String(e.message).split("\n")[0]); }
     await ctx.close();
   }
 }

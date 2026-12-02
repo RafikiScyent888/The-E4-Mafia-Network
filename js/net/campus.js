@@ -368,7 +368,7 @@ export function vpnKit(net) {
 /* remote access for the field technicians (Level 5, work order 8): the technicians work from customers' sites and need the file server and the
    ticket system from wherever they are; neither goes on the internet. A remote-access VPN on the firewall, reached at the block's last-but-one
    address (the edge router publishes HTTPS there to the firewall's outside; the desks' pool shortened to stop below it). The records: the
-   VPN's own pool (10.b.250.10 to .250, a /24 no campus network uses), the split tunnel's list, the group policy's and tunnel group's names,
+   VPN's own pool (10.b.251.10 to .250, a /24 no campus network uses on any of the three VLAN sets: 250 is the printers' VLAN on one), the split tunnel's list, the group policy's and tunnel group's names,
    the alias on the client's list, each technician's own login. The field laptop is the first technician's, at a customer's site on its guest
    Wi-Fi: its own address there, the internet straight out through the customer's line */
 const TECHS = [["amara.okafor", "F1eld#Amara7"], ["jonas.berg", "R0ad!Jonas22"], ["priya.nair", "Van#Pr1ya09"]], TECHS2 = [["leo.mensah", "Kerb!Le0x31"], ["sofia.ruiz", "Site#S0fia44"], ["tomas.kral", "Call!T0mas18"]];
@@ -376,7 +376,7 @@ const CUSTOMERS = ["Harbourside Dental", "Millbrook Vets", "Larch Street Bakery"
 export function raKit(net) {
   const p = net.plan, r = rng(net.seed ^ 0x4a11), b = p.vlans.svc.net.split(".")[1], K = p.bgp.block, q = K.last.split("."), at = function (d) { return q.slice(0, 3).concat([+q[3] - d]).join("."); };
   const i = Math.floor(r() * 3), t1 = TECHS[i], t2 = TECHS2[Math.floor(r() * 3)], cust = CUSTOMERS[Math.floor(r() * 3)];
-  p.ra = { pool: "RIT-VPN", start: "10." + b + ".250.10", end: "10." + b + ".250.250", mask: "255.255.255.0", net: "10." + b + ".250.0", split: "RIT-SPLIT", gp: "RIT-FIELD", tg: "RIT-FIELD", alias: "FIELD",
+  p.ra = { pool: "RIT-VPN", start: "10." + b + ".251.10", end: "10." + b + ".251.250", mask: "255.255.255.0", net: "10." + b + ".251.0", split: "RIT-SPLIT", gp: "RIT-FIELD", tg: "RIT-FIELD", alias: "FIELD",
     pub: at(1), poolEnd: at(2), techs: [{ user: t1[0], pw: t1[1] }, { user: t2[0], pw: t2[1] }], customer: cust };
   net.devices.rlap = { id: "rlap", kind: "pc", label: "Field laptop", sub: "away", on: true, os: "windows", user: t1[0].split(".")[0], host: "RIT-FIELD-01",
     remote: { ip: "192.168.20.57", mask: "255.255.255.0", gw: "192.168.20.1", dns: ["192.168.20.1"], server: "192.168.20.1", ssid: cust.split(" ")[0] + "-Guest", pub: "203.0.113.77", where: cust },

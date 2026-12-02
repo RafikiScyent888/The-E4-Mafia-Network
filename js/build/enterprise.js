@@ -1550,7 +1550,7 @@ function rt9Causes(sim, v) {
 function reach9Causes(sim, v) {
   const P = P9(v), w = instOf(sim, P.web), d = instOf(sim, P.db), tc = function (ip, port) { return ip ? sim.route("sd1", ip, { proto: "tcp", port: port, sport: 50000 + port }) : { fail: "none" }; };
   const a = tc(w && w.pub, 443), b = tc(w && w.ip, 22), c = tc(d && d.ip, 22), ok = function (r) { return !r.fail && !!r.cloudDev; };
-  return [C("noinst", !w || !d, "The servers aren't both running yet", "Both are running.", "cloudctl instance list on the file server."),
+  return [C("noinst", !w || !d, "The servers aren't both running yet: there's nothing to reach from the service desk", "Both are running.", "cloudctl instance list on the file server."),
     C("site", !!w && !!d && !ok(a), "From the service desk PC, the web front's site doesn't answer at its public address", "It answers.", "curl -kI https://" + (w && w.pub ? w.pub : "<its public address>") + " from the service desk PC: it times out."),
     C("webssh", !!w && !!d && ok(a) && !ok(b), "From the service desk PC, the web front doesn't answer SSH at its private address", "It answers.", "ssh ubuntu@" + (w ? w.ip : "") + " from the service desk PC: Connection timed out."),
     C("dbssh", !!w && !!d && ok(a) && ok(b) && !ok(c), "From the service desk PC, the database doesn't answer SSH at its private address", "It answers.", "ssh ubuntu@" + (d ? d.ip : "") + " from the service desk PC: Connection timed out.")];
@@ -1558,7 +1558,7 @@ function reach9Causes(sim, v) {
 /* from the internet (the field laptop at a customer's): the web front's SSH and the database stay closed */
 function closed9Causes(sim, v) {
   const P = P9(v), w = instOf(sim, P.web), d = instOf(sim, P.db), tc = function (ip, port) { return ip ? sim.route("rlap", ip, { proto: "tcp", port: port, sport: 50000 + port }) : { fail: "none" }; }, open = function (r) { return !r.fail && !!r.cloudDev; };
-  return [C("noinst", !w || !d, "The servers aren't both running yet", "Both are running.", "cloudctl instance list on the file server."),
+  return [C("noinst", !w || !d, "The servers aren't both running yet: there's nothing to try from the internet", "Both are running.", "cloudctl instance list on the file server."),
     C("webssh", !!w && !!d && open(tc(w.pub, 22)), "From the field laptop, out on the internet, the web front answers SSH at its public address", "It doesn't.", "ssh ubuntu@" + (w && w.pub ? w.pub : "") + " from the field laptop: it answers."),
     C("db", !!w && !!d && !open(tc(w.pub, 22)) && !!d.pub && (open(tc(d.pub, 22)) || open(tc(d.pub, P.dbPort))), "From the field laptop, out on the internet, the database answers at a public address", "It doesn't.", "cloudctl instance list on the file server: the PUBLIC IP column.")];
 }
@@ -1607,7 +1607,7 @@ const EJ9 = {
       "The VPC " + P.vpc + " on " + P.cidr + "; its subnets " + P.pub.name + " (" + P.pub.cidr + ", the web front's) and " + P.priv.name + " (" + P.priv.cidr + ", the database's). The internet gateway " + P.igw + "; the route tables " + P.rtPub + " and " + P.rtPriv + ".",
       "The security groups " + P.sgWeb + " (HTTPS from anywhere; SSH from the campus, " + P.campus + ") and " + P.sgDb + " (the database's port, " + P.dbPort + ", from the web front's group only; SSH from the campus). Nothing else let in.",
       "The servers " + P.web + " (from the image " + P.imgWeb + ", with a public address) and " + P.db + " (from " + P.imgDb + ", no public address). They take the network team's SSH key, never a password.",
-      "The VPN: the VPN gateway " + P.vgw + ", the customer gateway " + P.cgw + " (the edge router's provider A address, where its tunnels start), the connection " + P.vpn + " carrying the campus's " + P.campus + ". On the edge router, by SSH from the service desk PC at " + W.out.edgeIp + ": ISAKMP policy " + P.policy + ", the transform set " + P.ts + ", the profile " + P.prof + ", " + TUN9 + " (described " + P.desc + "), with the provider's settings from cloudctl vpn config. Saved."];
+      "The VPN: the VPN gateway " + P.vgw + ", the customer gateway " + P.cgw + " (the edge router's provider A address, where its tunnels start), the connection " + P.vpn + " carrying the campus's " + P.campus + ". On the edge router, by SSH from the service desk PC at " + W.out.edgeIp + " (user " + p.user + ", password " + p.userPw + ", enable " + p.secret + "): ISAKMP policy " + P.policy + ", the transform set " + P.ts + ", the profile " + P.prof + ", " + TUN9 + " (described " + P.desc + "), with the provider's settings from cloudctl vpn config. Saved."];
   },
   reqs: [
     { id: "vpc", text: "The VPC is made, on the records' block", causes: vpc9Causes,

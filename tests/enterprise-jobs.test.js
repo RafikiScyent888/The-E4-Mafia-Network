@@ -916,8 +916,12 @@ test("EN-J9: cloudctl's view (servers, tables, groups, the VPN up), the edge rou
   assert.match(D("sd1", "ping -n 2 " + d.ip), /Request timed out/);
   /* from the internet: the site answers, SSH doesn't, the database's private address goes nowhere */
   assert.match(D("rlap", "curl -kI https://" + w.pub), /200 OK/); assert.match(D("rlap", "ssh ubuntu@" + w.pub), /Connection timed out/); assert.match(D("rlap", "ssh ubuntu@" + d.ip), /Connection timed out/);
+  /* the database's own port: only from the web front's group, so not from the campus, tunnel or no tunnel */
+  assert.ok(J.sim.route("sd1", d.ip, { proto: "tcp", port: P.dbPort, sport: 55432 }).fail, "the database's port from the campus is shut");
   /* cloudctl only where it's installed, and only while the file server can reach the provider's API */
   ["ssh " + p.srv.user + "@" + p.fw.web.ip, p.srv.pw].forEach((l) => D("sd1", l)); assert.match(D("sd1", "cloudctl vpc list"), /Command 'cloudctl' not found/); D("sd1", "exit");
+  for (const c of J.sim.net.cables.filter((k) => [k.a.dev, k.b.dev].includes("edge") && [k.a.dev, k.b.dev].some((x) => x === "modem" || x === "ont2"))) B.act(J, { t: "pull", cable: c.id });
+  ["ssh " + p.srv.user + "@" + p.srv.fsrv.ip, p.srv.pw].forEach((l) => D("sd1", l)); assert.match(D("sd1", "cloudctl vpc list"), /Could not connect to the endpoint URL/, "both provider lines pulled: the API is out of reach"); D("sd1", "exit");
 });
 
 test("EN-J9: the tempting wrong ways each fail their own line for their own cause", () => {
@@ -958,6 +962,10 @@ test("EN-J9: the tempting wrong ways each fail their own line for their own caus
   { const J = w(sdSwap(0, cl("rtb associate " + P.rtPriv + " --subnet " + P.priv.name), null)); assert.equal(line(J, "reach").cause, "dbssh"); }
   { const J = w(sdSwap(0, cl("cgw create " + P.cgw + " --ip " + P.cgwIp), cl("cgw create " + P.cgw + " --ip " + p.bgp.block.first))); assert.equal(line(J, "tunnel").cause, "far"); }
   { const J = w(sdSwap(1, "ip route " + P.net + " " + P.mask + " " + P.inside.provider, null)); assert.equal(line(J, "reach").cause, "webssh"); }
+  { const J = w(sdSwap(0, cl("igw attach " + P.igw + " --vpc " + P.vpc), null)); assert.equal(line(J, "reach").cause, "site", "no gateway attached: the site doesn't answer"); }
+  { const J = w(sdSwap(0, cl("rtb route add " + P.rtPub + " --dest 0.0.0.0/0 --target " + P.igw), null)); assert.equal(line(J, "reach").cause, "site", "no default route: the site's replies have no way out"); }
+  { const J = w(sdSwap(0, cl("vpn create " + P.vpn + " --vgw " + P.vgw + " --cgw " + P.cgw + " --route " + P.campus), cl("vpn create " + P.vpn + " --vgw " + P.vgw + " --cgw " + P.cgw + " --route 10.99.0.0/16")));
+    assert.equal(line(J, "vgw").cause, "route"); assert.equal(line(J, "reach").cause, "webssh", "the connection's route not the campus: nothing comes back through the tunnel"); }
 });
 
 test("EN-J9: other right ways pass: the route by the tunnel's name, the cloud built in another order, the VPN connection before the servers", () => {

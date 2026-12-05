@@ -3021,8 +3021,8 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
     if (a.t === "place") return place(p, a.dev, a.room);
     if (a.t === "vpnconnect") {   /* the field laptop's Secure client tab (EN-J8): the gateway, the group, the login, Connect */
       await dev(p, a.dev); await tab(p, "Secure client");
-      for (const k of ["server", "group", "user", "pass"]) await p.fill('.win form.devform input[name="' + k + '"]', a[k]);
-      await p.click('.win form.devform button[type="submit"]'); await p.waitForTimeout(80); return;
+      for (const k of ["server", "group", "user", "pass"]) await p.fill('#win form.devform input[name="' + k + '"]', a[k]);
+      await p.click('#win form.devform button[type="submit"]'); await p.waitForTimeout(80); return;
     }
     if (a.t === "sfp") { await dev(p, a.dev); await tab(p, "Physical"); await p.click('.acts:has-text("' + a.slot + ':") button:has-text("in a ' + a.type + ' module")'); await p.waitForTimeout(80); return; }
     if (a.t === "pull") { const i = await p.evaluate((id) => window.__e4b.T.sim.net.cables.findIndex((c) => c.id === id), a.cable); check(i >= 0, "the cable to pull, " + a.cable + ", is in the runs table"); await p.click("#runs tbody tr:nth-child(" + (i + 1) + ") button"); await p.waitForTimeout(40); return; }

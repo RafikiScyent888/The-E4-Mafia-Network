@@ -176,11 +176,14 @@ The owner, 2 December 2026: "Stop", then "Make a save point". Where everything s
 - **Found, to fix on EN-J10's branch:** its test "the gear's own view" types `show ip route <network>`, which the switch doesn't support, and
   then asserts a path is absent, so it passes on "% Invalid input". Use `show ip route` and match the one remaining path.
 - **EN-J7** (`save/level5-en7` 5292401, pushed): all 43 Node plants caught. **EN-J8** (`save/level5-en8` 849e3e7, pushed): the three fixes
-  above and the drive's `#win`; its tests 8 of 8 on the final tree, EN-J6's 5 of 5 with the firewall fix. **EN-J9 and EN-J10:** EN-J8's fixes
-  merged in locally (af235b4, 2b8ff43) but **not pushed**: their tests on the merged EN-J10 tree were running at the save point
-  (scratchpad `en10m/t.log`). If they're lost, merge `save/level5-en8` into each again; EN-J8's drive fix (849e3e7) still to merge into both.
-- **CP-15:** its full drive in 33 sections (`stg/chain2f.sh`): 32 passed, the campus section running at the save point; then `orch6.sh`
-  runs its models, contrast states and page plants and takes it live (Level 4 complete). Then the campus cards' "gateway undefined" fix.
+  above and the drive's `#win`; its tests 8 of 8 on the final tree, EN-J6's 5 of 5 with the firewall fix. **EN-J9 and EN-J10:** EN-J8's
+  fixes and drive fix merged in and pushed (`save/level5-en9` bb0d2b2, `save/level5-en10` 70faaf4), and this branch has them (444c7f1);
+  **their tests on the merged tree haven't run** (the run was cut off by the restart below): EN-J8 to EN-J10's tests on a copy first.
+- **CP-15:** its full drive in 33 sections (`stg/chain2f.sh`): 32 passed; the campus section was running when the container restarted (5
+  December 2026, about 15:08), which stopped every background run. `main` is still at CP-14 (7f6ecfa). To go on: start `stg/orch6.sh` and
+  `stg/chain2f.sh` again (`E4_PIN` set, `nohup setsid`; both skip what already passed): the campus section, then CP-15's models, contrast
+  states and page plants, then it goes live (Level 4 complete). Then the campus cards' "gateway undefined" fix. The Level 5 lanes
+  (`enN1.sh` to `enN4.sh`, `enB.sh`) start the same way. Nothing was restarted at this save point: the owner said "Stop".
 
 ## SAVE POINT (26 November 2026): the weekly limit reached
 

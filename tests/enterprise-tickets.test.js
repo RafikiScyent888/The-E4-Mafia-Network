@@ -422,7 +422,8 @@ test("EN-04: the session as the records have it, saved, and the capture taken ag
     out(T, fix04(T)); assert.equal(T.fixed, false, s + " the session right, the capture still the old one (" + v.kind + ")");
     out(T, read04(T)); assert.equal(T.proven, false, s + " the old capture read again proves nothing");
     out(T, cap04(T)); assert.equal(T.fixed, true, s + " fixed once the capture is taken again");
-    const live = out(T, srv(T, ["sudo tcpdump -i " + v.nic + " -n -c 20", v.plan.srv.pw])); assert.ok(live.indexOf("IP " + v.pc) >= 0, s + " a live capture on the screen shows the PC");
+    /* a live capture on the screen, twice in one session (the second sudo needs no password, so its own line carries the output) */
+    const live = out(T, srv(T, ["sudo tcpdump -i " + v.nic + " -n -c 20", v.plan.srv.pw, "sudo tcpdump -i " + v.nic + " -n -c 20"])); assert.ok(both(live, v.pc), s + " a live capture on the screen shows the PC both ways");
     assert.equal(T.proven, false, s + " a live capture isn't security's file: it proves nothing");
     const o = out(T, read04(T)).split("reading from file").pop(); assert.ok(both(o, v.pc), s + " the new capture holds the PC's traffic both ways"); assert.equal(T.proven, true, s + " read back, it proves it");
     E.guess(T, "right"); assert.equal(T.solved, true);

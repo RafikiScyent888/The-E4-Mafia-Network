@@ -1,0 +1,3 @@
+  /* the backup VLAN isn't routed: its row gives its network and no gateway (it said "gateway undefined" until 2 December 2026) */
+  assert.ok(rows.some((r) => r[0] === "Backup VLAN (not routed)" && r[1] === p.backup.id + " · named " + p.backup.name + " · " + p.backup.net + "/24"), "the backup VLAN's row, with no gateway");
+  assert.ok(!/undefined|null|NaN/.test(all), "nothing on the card reads undefined");

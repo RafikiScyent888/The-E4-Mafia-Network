@@ -36,7 +36,7 @@ const name = function (sim, id) { return String(sim.d[id].label).replace(/^[A-Z]
 export function campusRecords(v, sim) {
   const p = v.plan, V = p.vlans, A = p.annex, S = p.srv, sw = p.sw;
   const at = function (k) { return sw[k] ? sw[k].host + " " + sw[k].ip : null; };
-  const vl = function (x, label) { return x ? [label, x.id + " · named " + x.name + (x.net ? " · " + x.net + "/24 · gateway " + x.gw : "")] : null; };
+  const vl = function (x, label) { return x ? [label, x.id + " · named " + x.name + (x.net ? " · " + x.net + "/24" + (x.gw ? " · gateway " + x.gw : "") : "")] : null; };   /* a VLAN that isn't routed (the backup VLAN) has no gateway to give */
   return [
     ["The switches", "by SSH from a desk PC at their management addresses: " + ["dist1", "dist2", "acc1", "acc2", "acc3", "acc4"].map(at).filter(Boolean).join(" · ") + " · the Annex: " + A.core.host + " " + A.core.ip + " · " + A.acc.host + " " + A.acc.ip + " · the core switches (" + sw.core1.host + ", " + sw.core2.host + ") at their consoles in the data room"],
     ["The edge router", p.edge.host + " · by SSH at " + coreLinks(p)[0].ia + " · its console in the data room · its internet port (" + p.edge.wan.replace("GigabitEthernet", "Gi") + ") takes its address, and the provider's default, from the provider by DHCP"],

@@ -1258,6 +1258,7 @@ for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY 
   try {   /* a ticket that stops part way (a button missing, a click that times out) is a named failure, and the next ticket still runs */
   const v = await T(p, () => window.__e4.T.v), gw = await T(p, () => { const r = window.__e4.T.sim.d.router; return r ? r.lan.ip : null; });   /* the business has no home or office router: its gateways are in its records */
   check(await T(p, () => window.__e4.T.def.exhibits(window.__e4.T.sim, window.__e4.T.v)), id + " " + seed + ": fault present at load");
+  { const card = await p.$eval("#tk", (n) => n.textContent).catch(() => ""); check(card.length > 40 && !/undefined|NaN|\[object/.test(card), id + " " + seed + ": nothing on the ticket card or its records reads undefined" + (/undefined/.test(card) ? " (" + card.slice(Math.max(0, card.indexOf("undefined") - 80), card.indexOf("undefined") + 10) + ")" : "")); }   /* the campus's backup VLAN said "gateway undefined" until 2 December 2026 */
   if (/^SB-|^CP-\d/.test(id)) check((await T(p, () => window.__e4.T.seed)) === seed, id + " " + seed + ": opens on the business asked for, its fault showing there without moving on to another (" + v.kind + ")");   /* a fault that didn't show would be moved to the next business, and every variant could quietly become one */
   await plan.look(p, v);
   const ev0 = await p.$$eval("#notebook li", (l) => l.length); check(ev0 >= 1, id + " " + seed + ": the notebook recorded evidence (" + ev0 + ")");

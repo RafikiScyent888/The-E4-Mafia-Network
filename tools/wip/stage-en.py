@@ -32,10 +32,11 @@ keep = ids[:K]
 if K < 15:
     a = s.index("/* " + "-" * 64 + " EN-%02d */" % (K + 1)); b = s.index("export const ENTERPRISE_TICKETS")
     cut = s[a:b]; s = s[:a] + s[b:]
-    names = set(re.findall(r"^(?:const|function) (\w+)", cut, re.M))   # nothing kept may use a name the cut sections define
+s = s.replace(m.group(0), "export const ENTERPRISE_TICKETS = [" + ", ".join(keep) + "];")
+if K < 15:   # nothing kept may use a name the cut sections define
+    names = set(re.findall(r"^(?:const|function) (\w+)", cut, re.M))
     used = sorted(n for n in names if re.search(r"\b" + n + r"\b", s))
     assert not used, "kept code uses cut names: " + ", ".join(used)
-s = s.replace(m.group(0), "export const ENTERPRISE_TICKETS = [" + ", ".join(keep) + "];")
 wr("js/tickets/enterprise.js", s)
 
 # their tests

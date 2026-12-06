@@ -64,6 +64,10 @@ function onGear(sim, id, lines) {
 
 /* Rafiki's records for the enterprise: the campus's, with the gear reached as the enterprise reaches it (the edge router behind the
    firewall since EN-J6), and what the enterprise's work orders added */
+/* shared by the records and the tickets that need them: the cloud's servers (EN-14), the data hall's switches' addresses (EN-15) */
+const cVals14 = function (o) { return Object.keys(o || {}).map(function (k) { return o[k]; }); };
+const inst14 = function (sim, name) { return cVals14((sim.net.cloud || {}).insts).find(function (i) { return i.name === name && i.state === "running"; }) || null; };
+const dcAddr = function (p, id) { const P = p.dc; if (/^leaf/.test(id)) return P.srv.find(function (S) { return S.leaf === id; }).gw; return P.links.find(function (L) { return L.a === id && L.b === "leaf1"; }).ia; };
 export function enterpriseRecords(v, sim) {
   const p = v.plan, R = campusRecords(v, sim), fs = p.srv.fsrv.ip, W = p.fw;
   const swAt = GEAR.filter(function (id) { return id !== "edge"; }).map(function (id) { const s = id === "anxc" ? p.annex.core : id === "anxa" ? p.annex.acc : p.sw[id]; return s.host + " " + entAddr(p, id); });
@@ -1029,8 +1033,6 @@ const EN13 = {
    or had it pointed at the internet gateway ("one gateway is simpler"), or the database's group was changed to let SSH in only from the web
    front's group ("use the web front as a jump host"). The site still works and the web front still answers SSH through the same tunnel;
    the database times out. The fix: the cloud as the records have it (cloudctl changes take effect at once: nothing to save), then SSH. */
-const cVals14 = function (o) { return Object.keys(o || {}).map(function (k) { return o[k]; }); };
-const inst14 = function (sim, name) { return cVals14((sim.net.cloud || {}).insts).find(function (i) { return i.name === name && i.state === "running"; }) || null; };
 const cloudKey = function (C) {
   const rt = cVals14(C.rtbs).map(function (t) { return [t.name, t.vpc, !!t.main, (t.assoc || []).slice().sort(), t.routes.map(function (r) { return r.dest + ">" + r.target; }).sort()]; }).sort();
   const sg = cVals14(C.sgs).map(function (g) { return [g.name, g.vpc, g.rules.map(function (r) { return JSON.stringify([r.proto, r.from == null ? null : r.from, r.to == null ? null : r.to, r.source || null, r.sg || null]); }).sort()]; }).sort();
@@ -1102,7 +1104,6 @@ const EN14 = {
    the other spine, or on that spine's port to the leaf (the two ends disagree: OSPF stops at EXSTART), or an OSPF cost on the leaf's port
    (both neighbours FULL, one path dearer: the near miss for contrast). The fix: the fabric as the records have it, saved; then the leaf's
    routing table shows both paths. */
-const dcAddr = function (p, id) { const P = p.dc; if (/^leaf/.test(id)) return P.srv.find(function (S) { return S.leaf === id; }).gw; return P.links.find(function (L) { return L.a === id && L.b === "leaf1"; }).ia; };
 const dcSay15 = function (id) { return id.replace(/^spine(\d)$/, "spine switch $1").replace(/^leaf(\d)$/, "leaf switch $1"); };
 const fabricOk = function (sim, P, startup) {   /* every fabric port (both ends of every link, the border) at the default MTU and OSPF's own cost */
   return P.links.concat([P.border]).every(function (L) { return [[L.a, L.ap], [L.b, L.bp]].every(function (e) { const w = sim.d[e[0]] && sim.d[e[0]].sw; if (!w) return true; const c = startup ? w.startup : w; const q = c && c.ports && c.ports["GigabitEthernet0/" + e[1]]; return !q || ((q.mtu || 1500) === 1500 && !q.ospfCost); }); });

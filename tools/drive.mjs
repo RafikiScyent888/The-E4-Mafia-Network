@@ -2474,6 +2474,38 @@ if (!process.env.ONLY || process.env.ONLY === "campus" || process.env.ONLY === "
   await ctx.close();
 }
 
+/* the enterprise complete (5 December 2026: its 10 work orders and 15 tickets all built, EN-15 the last): with every ticket solved and every
+   work order but the last done, finishing the last one finishes Level 5, the last level: its done box says every level is finished, nothing
+   more is coming anywhere (enterprise-desk too: the desk's plants on the levels need it) */
+if (!process.env.ONLY || process.env.ONLY === "enterprise" || process.env.ONLY === "tickets-enterprise" || process.env.ONLY === "enterprise-desk") {
+  const { LEVELS } = await import("../js/desk/levels.js");
+  const net = { t: {}, solved: Object.fromEntries(LEVELS.flatMap((L) => L.tickets).map((id) => [id, 1])) };
+  const lastJob = LEVELS[4].jobs[LEVELS[4].jobs.length - 1];
+  const built = { j: {}, done: Object.fromEntries(LEVELS.slice(0, 4).flatMap((L) => L.jobs).concat(LEVELS[4].jobs.slice(0, -1)).map((id) => [id, 1])) };
+  const ctx = await B.newContext({ viewport: { width: 1400, height: 900 } });
+  await ctx.addInitScript(([n, b]) => { if (!sessionStorage.getItem("seeded")) { localStorage.setItem("e4-network-v1", JSON.stringify(n)); localStorage.setItem("e4-build-v1", JSON.stringify(b)); sessionStorage.setItem("seeded", "1"); } }, [net, built]);
+  const p = await ctx.newPage(); p.setDefaultTimeout(120000); p.on("pageerror", (e) => errs.push("enterprise finished: " + e.message));
+  const tag = "levels, the enterprise finished: ";
+  try {
+    await p.goto(base + "index.html", { timeout: 60000 }); await p.waitForTimeout(350);
+    const before = await p.$eval('#left [data-level="5"]', (n) => n.textContent);
+    check(before === "Level 5 · Enterprise15 of 15 tickets, 9 of 10 work orders done", tag + "before the last work order, Level 5 counts 15 of 15 tickets and 9 of 10 work orders, and says nothing more is coming (" + before + ")");
+    await p.click('#left [data-level="5"]'); await p.waitForTimeout(60);
+    check(!/on the way|built later/i.test(await p.$eval("#queue", (n) => n.textContent)), tag + "the desk's queue for the enterprise says nothing more is coming");
+    await p.goto(base + "build.html", { timeout: 60000 }); await p.waitForTimeout(350);
+    await p.evaluate((id) => { const c = window.__e4b; c.openJob(id, true, 2026); const J = c.T; J.def.solve(J.v, J.sim).forEach((a) => c.act(a)); }, lastJob);
+    await p.click("#doCheck"); await p.waitForTimeout(400);   /* the real button: it's what counts a job done */
+    const box = await p.$eval("#check", (n) => n.textContent);
+    check(/Level 5 finished/.test(box) && /every level finished: the home level, the small office, the small business, the campus and the enterprise level\./.test(box) && !/on the way|so far|still being built|level 6/.test(box), tag + lastJob + "'s done box says Level 5 is finished, and every level (" + box.slice(box.indexOf("Level 5"), box.indexOf("Level 5") + 120) + ")");
+    await p.goto(base + "index.html", { timeout: 60000 }); await p.waitForTimeout(350);
+    const L5 = await p.$eval('#left [data-level="5"]', (n) => n.textContent);
+    check(/Finished: 15 of 15 tickets, 10 of 10 work orders/.test(L5) && !/on the way/.test(L5), tag + "Level 5 says finished, 15 of 15 tickets and 10 of 10 work orders (" + L5 + ")");
+    const all = await p.$$eval('#left [data-level]', (l) => l.map((n) => n.textContent));
+    check(all.length === 5 && all.every((t) => /Finished: /.test(t)), tag + "every level says finished (" + all.map((t) => t.slice(0, 40)).join(" | ") + ")");
+  } catch (e) { check(false, tag + "stopped: " + String(e.message).split("\n")[0]); }
+  await ctx.close();
+}
+
 /* the small office complete (18 October 2026: its 10 work orders and 15 tickets all built): with every ticket solved and every work
    order but the last done, finishing the last one finishes the level and opens the small business (19 October 2026) */
 if (!process.env.ONLY || process.env.ONLY === "office") {
@@ -3369,7 +3401,7 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
       try {
         const L = await lv(p, 5);
         const nT5 = LEVELS[4].tickets.length, nJ5 = LEVELS[4].jobs.length, parts5 = [nT5 ? "0 of " + nT5 + " ticket" + (nT5 === 1 ? "" : "s") : "", "0 of " + nJ5 + " work order" + (nJ5 === 1 ? "" : "s")].filter(Boolean).join(", ");
-        check(!L.locked && L.text === "Level 5 · Enterprise" + parts5 + " done · " + LEVELS[4].coming, tag + "Level 5 is open on the Ticket Desk, counts its work orders and says more are coming (" + L.text + ")");
+        check(!L.locked && L.text === "Level 5 · Enterprise" + parts5 + " done" + (LEVELS[4].coming ? " · " + LEVELS[4].coming : "") && !/on the way/.test(LEVELS[4].coming ? "" : L.text), tag + "Level 5 is open on the Ticket Desk, counts its tickets and work orders, and says more are coming only while it's still being built (" + L.text + ")");
         await p.click('#left [data-level="5"]'); await p.waitForTimeout(60);
         check((await p.$$('#left a[href="build.html#job=EN-J1"]')).length === 1, tag + "the desk links the enterprise's work orders into Build");
         await p.click('#left a[href="build.html#job=EN-J1"]'); await p.waitForTimeout(400);

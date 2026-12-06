@@ -36,8 +36,9 @@ export const LEVELS = [
      23 November 2026, so it no longer carries planned */
   { n: 4, id: "campus", name: "Campus", the: "the campus", tickets: CAMPUS_TICKETS.map(function (t) { return t.id; }), jobs: CAMPUS_JOBS.map(function (d) { return d.id; }) },
   /* 10 work orders and 15 tickets, as planned 24 November 2026 (the owner: "Yes to the Level 5 plan, build it out"), going live stage by
-     stage, smallest first */
-  { n: 5, id: "enterprise", name: "Enterprise", the: "the enterprise level", tickets: ENTERPRISE_TICKETS.map(function (t) { return t.id; }), jobs: ENTERPRISE_JOBS.map(function (d) { return d.id; }), planned: 25, coming: "more tickets on the way" }   /* every work order built (EN-J10, 2 December 2026); the tickets one at a time, smallest first (EN-01 first) */
+     stage, smallest first: every work order built by 2 December 2026 (EN-J10 the last), every ticket by 5 December 2026 (EN-15 the last),
+     so it no longer carries planned. The last level: finishing it finishes the network */
+  { n: 5, id: "enterprise", name: "Enterprise", the: "the enterprise level", tickets: ENTERPRISE_TICKETS.map(function (t) { return t.id; }), jobs: ENTERPRISE_JOBS.map(function (d) { return d.id; }) }
 ];
 const TITLES = {}; HOME_TICKETS.concat(JOBS, OFFICE_JOBS, OFFICE_TICKETS, BUSINESS_JOBS, BUSINESS_TICKETS, CAMPUS_JOBS, CAMPUS_TICKETS, ENTERPRISE_JOBS, ENTERPRISE_TICKETS).forEach(function (d) { TITLES[d.id] = d.title; });
 export function titleOf(id) { return TITLES[id] || ""; }

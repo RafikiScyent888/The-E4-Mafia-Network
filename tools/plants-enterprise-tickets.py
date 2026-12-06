@@ -15,7 +15,9 @@ PAGE = [
  ("the map's Rafiki HQ site lists no enterprise tickets", "js/desk/left.js", "const entHere = isOpen(5) ? ", "const entHere = false ? "),
  ("the map's sites take every enterprise ticket as theirs", "js/desk/left.js", "return t.level === 5 && (ENT_AT[t.site] || t.site) === s.id; })", "return t.level === 5; })"),
  ("Level 5 counts none of its tickets", "js/desk/levels.js", "tickets: ENTERPRISE_TICKETS.map(function (t) { return t.id; }), jobs: ENTERPRISE_JOBS", "tickets: [], jobs: ENTERPRISE_JOBS"),
- ("Level 5 says nothing more is coming while tickets are still being built", "js/desk/levels.js", ', planned: 25, coming: "more tickets on the way" }', ", planned: 25 }"),
+ ("Level 5 waits for a 26th piece (still being built)", "js/desk/levels.js", "jobs: ENTERPRISE_JOBS.map(function (d) { return d.id; }) }", "jobs: ENTERPRISE_JOBS.map(function (d) { return d.id; }), planned: 26 }"),
+ ("Level 5's old wording put back: more tickets on the way", "js/desk/levels.js", "jobs: ENTERPRISE_JOBS.map(function (d) { return d.id; }) }", "jobs: ENTERPRISE_JOBS.map(function (d) { return d.id; }), coming: \"more tickets on the way\" }"),
+ ("the last level's done box says nothing of every level finished", "js/build/app.js", 'if (!J.def.free && finished(Lv, progress()) && !LEVELS[Lv.n]) box.appendChild(', 'if (false) box.appendChild('),
  ("a level 5 ticket opens while its level is locked", "js/desk/app.js", "  if (!isOpen(def.level || 1)) def = HOME_TICKETS[0];", ""),
  ("EN-01: the records give the switches without their addresses", "js/tickets/enterprise.js", 'return s.host + " " + entAddr(p, id); });', "return s.host; });"),
  ("EN-01: show logging never says where it logs to", "js/net/swcli.js", '  hosts.forEach(function (h) { L.push("        Logging to " + h + "  (udp port 514, audit disabled,"', '  [].forEach(function (h) { L.push("        Logging to " + h + "  (udp port 514, audit disabled,"'),
@@ -165,6 +167,37 @@ NODE += [
 ]
 PAGE += [
  ("EN-12: the records leave out the branch's VPN", "js/tickets/enterprise.js", '    p.vpn ? ["The branch\'s VPN", ', '    false ? ["The branch\'s VPN", '),
+]
+NODE += [
+ ("EN-13: a firewall not as the records have it counts", "js/tickets/enterprise.js", "fixed(sim, v) { const f = sim.d.fw.sw; return raKey(f, v.R) === v.ra0 && raKey(f.startup, v.R) === v.ra0 && EN13.reach(sim, v); },", "fixed(sim, v) { const f = sim.d.fw.sw; return raKey(f.startup, v.R) === v.ra0 && EN13.reach(sim, v); },"),
+ ("EN-13: the fix unsaved counts", "js/tickets/enterprise.js", "fixed(sim, v) { const f = sim.d.fw.sw; return raKey(f, v.R) === v.ra0 && raKey(f.startup, v.R) === v.ra0 && EN13.reach(sim, v); },", "fixed(sim, v) { const f = sim.d.fw.sw; return raKey(f, v.R) === v.ra0 && EN13.reach(sim, v); },"),
+ ("EN-13: a ping from an HQ desk proves it", "js/tickets/enterprise.js", '(f.cmd === "ping" || f.cmd === "tracert") && f.dev === "rlap" && (f.replies > 0 || f.ok === true)', '(f.cmd === "ping" || f.cmd === "tracert") && (f.replies > 0 || f.ok === true)'),
+ ("EN-13: the secure client sends everything through the tunnel", "js/net/sim.js", "if (V.up && (V.full || (V.split || []).some(function (q) { return sameSubnet(dst, q.net, q.mask); }))) {", "if (V.up) {"),
+ ("EN-13: a wrong option left without its reason", "js/tickets/enterprise.js", 'why: "The desks at HQ open the job sheets: the service desk PC reaches the file server." }', 'why: "" }'),
+]
+PAGE += [
+ ("EN-13: the records leave out remote access", "js/tickets/enterprise.js", '    p.ra ? ["Remote access (the field laptops)", ', '    false ? ["Remote access (the field laptops)", '),
+]
+NODE += [
+ ("EN-14: a cloud not as the records have it counts", "js/tickets/enterprise.js", "fixed(sim, v) { return cloudKey(sim.net.cloud) === v.c0 && EN14.reach(sim, v) && EN14.rest(sim, v); },", "fixed(sim, v) { return EN14.reach(sim, v) && EN14.rest(sim, v); },"),
+ ("EN-14: the web front answering proves it", "js/tickets/enterprise.js", 'f.cmd === "ssh" && f.answered === true && f.cloud === v.P.db && f.host === v.dbIp && ', 'f.cmd === "ssh" && f.answered === true && '),
+ ("EN-14: replies through the VPN gateway need no route back", "js/net/cloud.js", 'return { ok: false, why: "vpn-route", inst: I.name };\n    const back = rtLookup(C, T, pk.src); if (!back || back.target !== G.name || back.state !== "active") return { ok: false, why: "no-route-back", inst: I.name };', 'return { ok: false, why: "vpn-route", inst: I.name };'),
+ ("EN-14: a rule naming another group lets in anything", "js/net/cloud.js", 'if (r.sg) { const src = vals(C.insts).find(function (i) { return i.ip === pk.src && i.state === "running"; }); return !!src && src.sgs.indexOf(r.sg) >= 0; }', 'if (r.sg) return true;'),
+ ("EN-14: a wrong option left without its reason", "js/tickets/enterprise.js", 'why: "A server that wants another key still answers: Permission denied (publickey). This one doesn\'t answer at all: Connection timed out." }', 'why: "" }'),
+]
+PAGE += [
+ ("EN-14: the records leave out the cloud", "js/tickets/enterprise.js", "    p.cloud && sim && sim.net.cloud && sim.net.cloud.vpcs[p.cloud.vpc] ? (function (P) {", "    false ? (function (P) {"),
+]
+NODE += [
+ ("EN-15: a port not as the records have it counts", "js/tickets/enterprise.js", "fixed(sim, v) { return fabricOk(sim, v.P, false) && fabricOk(sim, v.P, true) && EN15.two(sim, v); },", "fixed(sim, v) { return fabricOk(sim, v.P, true) && EN15.two(sim, v); },"),
+ ("EN-15: the fix unsaved counts", "js/tickets/enterprise.js", "fixed(sim, v) { return fabricOk(sim, v.P, false) && fabricOk(sim, v.P, true) && EN15.two(sim, v); },", "fixed(sim, v) { return fabricOk(sim, v.P, false) && EN15.two(sim, v); },"),
+ ("EN-15: one path proves it", "js/tickets/enterprise.js", '"/24 \\\\[110/(\\\\d+)\\\\] via [\\\\d.]+, \\\\S+\\\\n\\\\s+\\\\[110/\\\\1\\\\] via ", "m").test(devOut(f)) && EN15.two(sim, v); },', '"/24 \\\\[110/(\\\\d+)\\\\] via ", "m").test(devOut(f)); },'),
+ ("EN-15: OSPF takes no notice of an MTU mismatch", "js/net/ospf.js", '(m.f.mtu || 1500) !== (o.f.mtu || 1500) ? "EXSTART" : "FULL"', 'false ? "EXSTART" : "FULL"'),
+ ("EN-15: a switch takes no notice of ip ospf cost", "js/net/sim.js", "ifs.push({ name: f.name, ip: f.ip, mask: f.mask, area: st.area, cost: rec.ospfCost || ospfCost(mbps, O.refBw),", "ifs.push({ name: f.name, ip: f.ip, mask: f.mask, area: st.area, cost: ospfCost(mbps, O.refBw),"),
+ ("EN-15: a wrong option left without its reason", "js/tickets/enterprise.js", 'why: "Every VM host has one port, on its own leaf, by design: it\'s the leaf\'s two uplinks, one to each spine, that should have kept it reachable." }', 'why: "" }'),
+]
+PAGE += [
+ ("EN-15: the records leave out the data hall", "js/tickets/enterprise.js", '    p.dc && sim && sim.d.spine1 && !sim.d.spine1.boxed ? (function (P) {', '    false ? (function (P) {'),
 ]
 AAA = [
  ("the records' passwords faint on the enterprise card", "css/e4.css", ".office-recs dd { margin: 0; color: var(--ink);", ".office-recs dd { margin: 0; color: #9aa3b5;", "EN-01 the card with Rafiki's records"),

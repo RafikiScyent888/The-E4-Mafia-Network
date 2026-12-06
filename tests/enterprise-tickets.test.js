@@ -1122,6 +1122,7 @@ test("EN-13: the firewall as the records have it, saved, and the laptop connecti
     out(T, fix13(T)); assert.equal(T.fixed, false, s + " the firewall put right, the laptop still on its old settings (" + v.kind + ")");
     out(T, conn13(T)); assert.equal(T.fixed, true, s + " fixed once the laptop connects again"); assert.equal(T.proven, false);
     out(T, [on("rlap")("ipconfig")]); assert.equal(T.proven, false, s + " ipconfig proves nothing");
+    assert.match(out(T, [on("sd1")("ping " + v.fs)]), /Reply from \S+: bytes=/); assert.equal(T.proven, false, s + " a ping from an HQ desk proves nothing: it never touched the tunnel");
     assert.match(out(T, ping13(T)), /Reply from \S+: bytes=/, s + " replies"); assert.equal(T.proven, true, s + " it proves it");
     assert.match(out(T, [on("rlap")("tracert -d " + v.fs)]), new RegExp("^\\s+1\\s.*\\s" + esc13(v.W.out.ip) + "$", "m"), s + " through the tunnel");
     E.guess(T, "right"); assert.equal(T.solved, true);
@@ -1135,6 +1136,9 @@ test("EN-13: the tempting wrong fixes don't: the laptop reconnected, the firewal
     out(T, conn13(T)); assert.equal(T.fixed, false, s + " only reconnected"); assert.ok(EN13.exhibits(T.sim, v));
     out(T, onFw(T, ["reload", ""]).concat(conn13(T))); assert.equal(T.fixed, false, s + " reloaded"); assert.ok(EN13.exhibits(T.sim, v));
     const U = E.open(EN13, s); out(U, fix13(U, false).concat(conn13(U))); assert.equal(U.fixed, false, s + " not saved"); out(U, ping13(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    /* fixed and saved, then the whole tunnel tried on top without saving: the saved file is the records', what's running isn't */
+    const Z = E.open(EN13, s); out(Z, fix13(Z).concat(onFw(Z, ["configure terminal", "group-policy " + v.R.gp + " attributes", "split-tunnel-policy tunnelall", "exit", "end"], false), conn13(Z)));
+    assert.equal(Z.fixed, false, s + " saved right, then changed again and not saved"); out(Z, ping13(Z)); assert.equal(Z.proven, false); assert.match(Z.partial || "", /isn't as the records have it/, s + " Mason: as the records have it");
     if (v.kind !== "pool") {   /* the whole tunnel: it works, and every customer's web traffic now goes the long way round through HQ */
       const X = E.open(EN13, s); out(X, onFw(X, ["configure terminal", "group-policy " + v.R.gp + " attributes", "split-tunnel-policy tunnelall", "exit", "end"], true).concat(conn13(X)));
       assert.equal(X.fixed, false, s + " everything through the tunnel"); out(X, ping13(X)); assert.equal(X.proven, false); assert.match(X.partial || "", /isn't as the records have it/, s + " Mason: as the records have it");

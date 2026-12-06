@@ -1221,6 +1221,7 @@ test("EN-14: the cloud as the records have it fixes it, at once; SSH from the se
     out(T, dbSsh(T)); assert.equal(T.proven, false, s + " a timeout proves nothing");
     out(T, [on("sd1")("ssh ubuntu@" + v.webIp)]); assert.equal(T.proven, false, s + " the web front proves nothing");
     out(T, fix14(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false);
+    out(T, [on("sd1")("ssh ubuntu@" + v.webIp)]); assert.equal(T.proven, false, s + " the web front answering proves nothing, even once it's fixed");
     assert.match(out(T, dbSsh(T)), /Permission denied \(publickey\)/, s + " it answers"); assert.equal(T.proven, true, s + " it proves it");
     E.guess(T, "right"); assert.equal(T.solved, true);
     assert.ok(EN14.summary(v).cause.length > 60 && EN14.summary(v).fix.length > 40);

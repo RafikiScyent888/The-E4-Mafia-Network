@@ -1321,6 +1321,7 @@ test("EN-15: the fabric as the records have it, saved, fixes it; the leaf's rout
     out(T, rt15(T)); assert.equal(T.proven, false, s + " one path proves nothing");
     out(T, fix15(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false);
     out(T, onDc(T, v.leafAddr, ["show ip ospf neighbor"])); assert.equal(T.proven, false, s + " the neighbours prove nothing");
+    out(T, onDc(T, v.leafAddr, ["show ip route | include " + v.farNet])); assert.equal(T.proven, false, s + " one line of the table (the first path only) proves nothing");
     assert.ok(two15(out(T, rt15(T)), v), s + " two paths"); assert.equal(T.proven, true, s + " it proves it");
     E.guess(T, "right"); assert.equal(T.solved, true);
     assert.ok(EN15.summary(v).cause.length > 60 && EN15.summary(v).fix.length > 40);
@@ -1332,6 +1333,9 @@ test("EN-15: the tempting wrong fixes don't: the leaf reloaded, OSPF cleared; th
     const T = E.open(EN15, s), v = T.v;
     out(T, onDc(T, v.leafAddr, ["clear ip ospf process", "y", "reload", ""])); assert.equal(T.fixed, false, s + " cleared and reloaded"); assert.ok(EN15.exhibits(T.sim, v), s + " still one path");
     const U = E.open(EN15, s); out(U, fix15(U, false)); assert.equal(U.fixed, false, s + " not saved"); out(U, rt15(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    /* fixed and saved, then an equal cost tried on both uplinks without saving: still two equal paths, the saved file the records', what's running not */
+    const Z = E.open(EN15, s); out(Z, fix15(Z).concat(onDc(Z, v.leafAddr, ["configure terminal"].concat(v.P.up.flatMap((n) => ["interface GigabitEthernet0/" + n, "ip ospf cost 5"]), ["end"]), false)));
+    assert.equal(Z.fixed, false, s + " saved right, then changed again and not saved"); assert.ok(two15(out(Z, rt15(Z)), v), s + " two paths"); assert.equal(Z.proven, false); assert.match(Z.partial || "", /isn't as the records have it/, s + " Mason: as the records have it");
     if (v.kind !== "cost") {   /* the other end raised to 9000 to match: the neighbours finish, both paths come back, and the fabric isn't the records' */
       const X = E.open(EN15, s), oth = v.kind === "leaf" ? [v.spineAddr, v.spinePort] : [v.leafAddr, v.leafPort];
       out(X, onDc(X, oth[0], ["configure terminal", "interface " + oth[1], "ip mtu 9000", "end"], true)); assert.equal(X.fixed, false, s + " both ends at 9000");

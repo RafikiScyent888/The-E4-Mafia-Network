@@ -228,6 +228,11 @@ test("EN-J2: the tempting wrong ways each fail their own line for their own caus
   J = T((a) => a.filter((x) => x.line !== "sudo ip link set eno3 up")); assert.equal(line(J, "capture").cause, "down", "eno3 never brought up");
   J = T((a) => a.map((x) => (/tcpdump .* -w /.test(x.line || "") ? Object.assign({}, x, { line: x.line.replace(M.file, "servicedesk.pcap") }) : x))); assert.equal(line(J, "capture").cause, "none", "written to the home folder: refused");
   J = T(drop("anxa", "copy running-config startup-config")); assert.equal(line(J, "saved").ok, false, "one switch unsaved");
+  /* found by the plants (2 December 2026): no case had the user missing, the user in another group, or the informs aimed elsewhere */
+  J = T(drop("acc3", user)); assert.equal(line(J, "v3").cause, "nouser", "the monitoring user never made on one switch"); assert.equal(line(J, "polled").cause, "notyet", "so the server got no answer from it");
+  J = T((a) => inBlk(a, p, "acc2", (x) => (x.line === user ? [Object.assign({}, x, { line: "snmp-server group OPS-V3 v3 priv" }), Object.assign({}, x, { line: user.replace(" " + M.group + " v3 ", " OPS-V3 v3 ") })] : x)).flat());
+  assert.equal(line(J, "v3").cause, "usergroup", "the monitoring user put in another group");
+  J = T(swap("dist2", host, host.replace(fs, p.srv.bksrv.ip))); assert.equal(line(J, "traps").cause, "wronghost", "informs sent to the backup server"); assert.equal(MON.trapFrom(J.sim, "fsrv", srcOf2(J, "dist2")), false, "so none reached the file server");
 });
 
 test("EN-J2: other right ways pass: the SNMP settings in ~/.snmp/snmp.conf, snmpwalk, the source without both, another spare port, -Z root", () => {

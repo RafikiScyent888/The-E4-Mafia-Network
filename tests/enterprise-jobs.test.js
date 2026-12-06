@@ -1105,8 +1105,10 @@ test("EN-J10: the gear's own view: two equal paths on every leaf, three neighbou
   const tr = D("sd1", "tracert -d " + P.srv[1].ip); assert.match(tr, new RegExp(esc(P.border.ib))); assert.match(tr, new RegExp(esc(P.srv[1].ip) + "\\s*$", "m"));
   /* a spine's fabric ports shut, as a maintenance window takes it out: leaf 2 down to one path, the hosts still reach each other; opened again, two */
   sshOn(J, l2.ia, ["configure terminal", "interface range gi0/1 - 3", "shutdown", "end"]);
-  const [rt1] = sshOn(J, s2l2.replace(/\d+$/, (x) => String(+x + 1)), ["show ip route " + P.srv[0].net]);
-  assert.doesNotMatch(rt1, new RegExp("via " + esc(s1l2))); assert.match(D("hv3", "ping -c 2 " + P.srv[0].ip), /2 received/, "spine 1 out: still through spine 2");
+  /* the whole table (the switch has no show ip route <network>: typed, it says "% Invalid input", which a doesNotMatch alone would pass) */
+  const [rt1] = sshOn(J, s2l2.replace(/\d+$/, (x) => String(+x + 1)), ["show ip route"]);
+  assert.match(rt1, new RegExp("^O\\s+" + esc(P.srv[0].net) + "/24 \\[110/\\d+\\] via " + esc(s2l2) + ", GigabitEthernet0/24$", "m"), "spine 1 out: leaf 2's one path left to " + P.srv[0].net + ", through spine 2");
+  assert.doesNotMatch(rt1, new RegExp("via " + esc(s1l2) + ",")); assert.match(D("hv3", "ping -c 2 " + P.srv[0].ip), /2 received/, "spine 1 out: still through spine 2");
   assert.equal(line(J, "ecmp").cause, "one"); assert.equal(line(J, "spine").cause, "s2", "spine 1 still shut: the check's own try of spine 2 off leaves nothing between the leaves");
   /* opened again from spine 1's console (over SSH the shut ports were the way in): both paths back, the spine line met again */
   const C1 = (l) => B.act(J, { t: "cmd", dev: "tech", line: l, cli: true });

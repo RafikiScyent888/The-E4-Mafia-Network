@@ -177,6 +177,23 @@ The owner, 6 December 2026: "Now lets go back to finishing up the e4 mafia netwo
   tests. Logs in the scratchpad's `ent/`. They go live after EN-J1 to EN-J10, one at a time.
 - **Then:** the campus cards' "gateway undefined" fix goes live on its own, on `main` as CP-15 leaves it (the fix is only on this branch:
   `js/tickets/campus.js` line 39, and the drive's "nothing on the ticket card reads undefined" check).
+- **The owner, 6 December 2026, on Level 5's tickets: "One at a time, like Levels 3 and 4".** So each goes live alone, smallest first,
+  from a tree staged for it: `tools/wip/stage-en.py K SRC DEST` cuts every ticket after EN-K out of the finished tree (its section, its
+  tests, its drive plan, its contrast states) and keeps shared code at its live version until the ticket that needs it (`engine.js` until
+  EN-13; `swcli.js` and Level 5 complete until EN-15). The plant script skips a ticket not yet on the desk and picks Level 5's wording
+  plants by how many are built. Staged for every K and checked: each tree imports, its tickets and levels tests pass (K = 1, 13, 14), every
+  plant's anchor holds. The records' helpers for the cloud and the data hall moved above the records (a tree before EN-14 keeps them).
+- **CP-15's models case**, run for the first time, failed 3 of 223: the 8-port switch's grid of link lights was drawn lit for every port
+  with a plug, whatever the simulation said (fixed in `js/desk/model3d.js`: each port's LINK light follows its link), and the check sampled
+  the 2F access switch's port 2 where other cables cover it (now in Front close-up; a planted dark port 2 is caught). On
+  `save/level4-tickets` (e844210, b595cab) and CP-15's staged tree; its models re-run.
+- **A slip, fixed forward:** e844210 on `save/level4-tickets` carried the instructor PIN in two go-live scripts' PIN-scan lines; b595cab
+  takes it out (every scan now reads `E4_PIN`), and the branch head holds no PIN. The commit itself still has it in history; rewriting
+  the branch needs the owner's word.
+- **How everything goes live** (the scratchpad's scripts, copies in `tools/wip/l5-golive/`; all restart-safe, `E4_PIN` set, `nohup
+  setsid`): `stg/orch6.sh` (CP-15), `gw.sh` (the gateway fix, its unit test and drive check each shown to fail first), `orchL5.sh` (EN-J1
+  to EN-J10: own checks, a tree merged with `save/level4-tickets`, full unit tests, the full drive in 34 sections, the models), `orchT.sh`
+  (EN-01 to EN-15 as above, with the full drive at EN-01, EN-13 and EN-15). Each writes LIVE or BLOCKED to `stg/orch.log`.
 
 ## SAVE POINT (2 December 2026, night): all fifteen Level 5 tickets built
 

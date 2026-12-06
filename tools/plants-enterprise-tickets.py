@@ -28,6 +28,9 @@ _src = open("js/tickets/enterprise.js").read()
 _m = re.search(r"export const ENTERPRISE_TICKETS = \[([^\]]*)\];", _src)
 _ids = [x.strip() for x in _m.group(1).split(",") if x.strip()]
 PAGE += [(t[:2] + "-" + t[2:] + ": left off the desk", "js/tickets/enterprise.js", _m.group(0), "export const ENTERPRISE_TICKETS = [" + ", ".join(x for x in _ids if x != t) + "];") for t in _ids]
+# a tree staged for one ticket going live (tools/wip/stage-en.py) has fewer than 15: Level 5 isn't complete there, so its old wording plant
+# stands in for the three that hold Level 5 complete (and the plants of tickets not yet on the desk are skipped, in run below)
+_L5DONE = ("Level 5 waits for a 26th piece (still being built)", "Level 5's old wording put back: more tickets on the way", "the last level's done box says nothing of every level finished")
 NODE = [
  ("the kept enterprise handed to every ticket as one network", "js/tickets/enterprise.js", "  const sim = new Sim(JSON.parse(k.net));", "  const sim = k.sim || (k.sim = new Sim(JSON.parse(k.net)));"),
  ("the kept enterprise without the simulation's counts", "js/tickets/enterprise.js", "  sim.n = k.n; sim.ver = k.ver; sim.turns = JSON.parse(k.turns); sim.arp = JSON.parse(k.arp);", "  sim.n = k.n;"),
@@ -199,6 +202,8 @@ NODE += [
 PAGE += [
  ("EN-15: the records leave out the data hall", "js/tickets/enterprise.js", '    p.dc && sim && sim.d.spine1 && !sim.d.spine1.boxed ? (function (P) {', '    false ? (function (P) {'),
 ]
+if len(_ids) < 15:
+    PAGE = [x for x in PAGE if x[0] not in _L5DONE] + [("Level 5 says nothing more is coming while tickets are still being built", "js/desk/levels.js", ', planned: 25, coming: "more tickets on the way" }', ", planned: 25 }")]
 AAA = [
  ("the records' passwords faint on the enterprise card", "css/e4.css", ".office-recs dd { margin: 0; color: var(--ink);", ".office-recs dd { margin: 0; color: #9aa3b5;", "EN-01 the card with Rafiki's records"),
 ]
@@ -207,6 +212,8 @@ bad = 0
 def run(kind, name, f, a, b, extra=None):
     global bad
     if only and not any(o in name for o in only): return
+    mt0 = re.match(r"(EN-\d\d):", name)
+    if mt0 and mt0.group(1).replace("-", "") not in _ids: print("SKIPPED · " + kind + " · " + name + " · its ticket isn't on the desk here", flush=True); return
     src = open(f).read()
     assert src.count(a) == 1, (name, src.count(a))
     bak = f + ".plant-bak"; shutil.copy(f, bak)

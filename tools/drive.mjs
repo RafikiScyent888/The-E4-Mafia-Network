@@ -931,6 +931,14 @@ const cp11Login = async (p, v) => {
   await dev(p, v.pc); await tab(p, "Command Prompt");
   for (const l of ["ssh " + (m ? m[1] : "?") + "@" + (ip || "?"), m ? m[2] : "?", "enable", s2 || "?"]) await type(p, l);
 };
+/* CP-15: SSH to the 2F access switch from the manager's PC (the bench is cut off), everything read off the card */
+const cp15Login = async (p) => {
+  const ssh = await rec(p, "Remote logins (SSH)"), sws = await rec(p, "The switches"), sec = await rec(p, "Enable secret");
+  const m = ssh.match(/^user (\S+) · password (\S+)$/), ip = (sws.match(/RIT-ACC-2F (\d+\.\d+\.\d+\.\d+)/) || [])[1], s2 = (sec.match(/^(\S+)/) || [])[1];
+  await dev(p, "mgr"); await tab(p, "Command Prompt");
+  for (const l of ["ssh " + (m ? m[1] : "?") + "@" + (ip || "?"), m ? m[2] : "?", "enable", s2 || "?"]) await type(p, l);
+};
+const cp15Bounce = async (p, v) => { await cp15Login(p); for (const l of ["configure terminal"].concat(v.ports.flatMap((n) => ["interface gi0/" + n, "shutdown", "no shutdown"]), ["end", "exit"])) await type(p, l); };
 const cp11Conf = async (p, v, lines) => { await cp11Login(p, v); for (const l of ["configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"])) await type(p, l); };
 /* CP-12: SSH from the manager's PC (it works) to the file server, its login off the card */
 const cp12Login = async (p, v) => {
@@ -1214,6 +1222,33 @@ Object.assign(PLAN, {
     wrong: async (p, v) => { await dev(p, "anxc"); await tab(p, "Physical"); if (v.kind === "sx") await p.click('.cabs li:has-text("ibre") button:text-is("Swap the LC pair over at this end")'); else await p.click('.phys button:text-is("Swap in a 1000BASE-SX module")'); await p.waitForTimeout(60); },
     fix: async (p, v) => { await dev(p, "anxc"); await tab(p, "Physical"); await p.click('.phys button:text-is("Swap in a ' + v.mod14 + ' module")'); await p.waitForTimeout(60); },
     proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, v.pc); await tab(p, "Command Prompt"); await type(p, "ping 8.8.8.8"); }
+  },
+  "CP-15": {
+    look: async (p, v) => {
+      check(!(await p.$('#net [data-d="dsw"]')), "CP-15: the " + v.box + " isn't on the logical diagram (it isn't in the records)");
+      const ln = await labelsClear(p, "net"); check(ln.n > 0 && !ln.out.length, "CP-15's logical diagram: every name and port dot clear" + (ln.out.length ? " (" + ln.out.join("; ") + ")" : ""));
+      await p.click("#vPhy"); await p.waitForTimeout(60);
+      const lp = await labelsClear(p, "plan"); check(lp.n > 0 && !lp.out.length, "CP-15's floor plan: every name clear" + (lp.out.length ? " (" + lp.out.join("; ") + ")" : ""));
+      const BX = (await import("../js/net/campus.js")).CAMPUS_ROOM_BOX.bench;
+      const at = await p.$eval('#plan [data-d="dsw"] rect.tile', (r) => { const b = r.getBBox(), m = r.getCTM(), s = r.ownerSVGElement.getCTM(); const x = b.x + b.width / 2, y = b.y + b.height / 2; const q = s.inverse().multiply(m); return [q.a * x + q.c * y + q.e, q.b * x + q.d * y + q.f]; }).catch(() => [0, 0]);
+      check(at[0] > BX[0] && at[0] < BX[2] && at[1] > BX[1] && at[1] < BX[3], "CP-15's floor plan: the " + v.box + " is drawn on the technicians' bench (" + at.map(Math.round) + ")");
+      await dysClear(p, "CP-15"); await planBothFonts(p, "CP-15"); await p.click("#vLog"); await p.waitForTimeout(40);
+      await cp15Login(p); for (const l of ["show interfaces status", "show interfaces status err-disabled", "show port-security interface gi0/1"]) await type(p, l);
+      const o = (await term(p)).split("show interfaces status").slice(1).join("show interfaces status"); await type(p, "exit");
+      check(v.ports.every((n) => new RegExp("^Gi0/" + n + "\\s+\\S+\\s+err-disabled\\s+bpduguard", "m").test(o)) && (v.kind === "loop" || /^Gi0\/2\s.*connected/m.test(o)), "CP-15 " + v.kind + ": over SSH, the bench port" + (v.ports.length > 1 ? "s" : "") + " err-disabled, the reason bpduguard");
+      check(/Port Status\s+: Secure-down/.test(o) && /Security Violation Count\s+: 0/.test(o), "CP-15: port security says it didn't shut the port");
+      await dev(p, "dsw"); await tab(p, "Physical"); await p.click('.cabs li:has-text("2F access switch") button:text-is("Look at the plug") >> nth=0'); await p.waitForTimeout(60);
+    },
+    /* the port(s) shut and opened with the switch still on the bench: straight back down (the loop's, one at a time: port security) */
+    wrong: async (p, v) => { await cp15Bounce(p, v); },
+    afterWrong: async (p) => { const v = await T(p, () => window.__e4.T.v), why = await T(p, () => { const sw = window.__e4.T.sim.d.acc2.sw, v = window.__e4.T.v; return v.ports.map((n) => { const r = sw.psRun["GigabitEthernet0/" + n]; return r && r.err ? r.why : null; }); });
+      check(why.every((w) => w === (v.kind === "customer" ? "bpduguard" : "psecure")), "CP-15 " + v.kind + ": bounced with the switch still there, the port" + (v.ports.length > 1 ? "s go" : " goes") + " straight back down (" + why.join(", ") + ")"); },
+    fix: async (p, v) => {
+      await dev(p, "dsw"); await tab(p, "Physical"); await p.click('.phys button:has-text("Take the")'); await p.waitForTimeout(80);
+      check(!(await p.$('#devtabs [data-d="dsw"]')) && /Taken away/.test(await p.$eval(".phys", (n) => n.textContent).catch(() => "")), "CP-15: taken away, the " + v.box + " has no device button, and its tab says it's gone");
+      await cp15Bounce(p, v);
+    },
+    proof: async (p) => { await dev(p, "bn1"); await tab(p, "Command Prompt"); await type(p, "ping 8.8.8.8"); }
   }
 });
 
@@ -1349,7 +1384,7 @@ if (!process.env.ONLY || process.env.ONLY === "tickets-campus" || process.env.ON
       await p.click('#left [data-level="4"]').catch(() => {}); await p.waitForTimeout(60);
       const q = await p.$$eval('#queue [data-t^="CP-"]', (l) => l.map((b) => b.dataset.t + ":" + (b.getAttribute("aria-disabled") === "true" ? "off" : "on")));
       check(q.join(",") === CAMPUS_TICKETS.map((d) => d.id + ":on").join(","), "campus tickets: the level 4 queue lists the campus tickets built (" + q.join(",") + ")");
-      check(/^Tier 4 · Campus · tickets/.test(await p.$eval("#queue li.tier", (n) => n.textContent)) && /More tickets on the way/.test(await p.$eval("#queue", (n) => n.textContent)), "campus tickets: the queue's heading says Tier 4 · Campus, and more tickets on the way");
+      check(/^Tier 4 · Campus · tickets/.test(await p.$eval("#queue li.tier", (n) => n.textContent)) && !/on the way|built later/i.test(await p.$eval("#queue", (n) => n.textContent)), "campus tickets: the queue's heading says Tier 4 · Campus, and nothing more is coming (all 15 built)");
       const jobs = await p.$$eval("#queue a.joblink", (l) => l.map((a) => [a.querySelector(".num").textContent, a.querySelector(".what").textContent]));
       check(jobs.length === 10 && jobs.every((j) => /^CP-J\d+$/.test(j[0]) && j[1].length > 20), "campus tickets: the queue's ten work orders, each with its title (" + jobs.map((j) => j[0] + ":" + j[1].length).join(" ") + ")");
       check(/campus network/.test(await p.$eval("#tk .from", (n) => n.textContent)) && /Tier 4 · Campus/.test(await p.$eval("#labtitle", (n) => n.textContent)), "campus tickets: the card says campus network, the title Tier 4 · Campus");
@@ -2030,7 +2065,38 @@ if (!process.env.ONLY || process.env.ONLY === "business" || process.env.ONLY ===
     await p.goto(base + "index.html"); await p.waitForTimeout(350);
     const L3 = await p.$eval('#left [data-level="3"]', (n) => n.textContent), L4 = await p.$eval('#left [data-level="4"]', (n) => n.textContent);
     check(/Finished: 15 of 15 tickets, 10 of 10 work orders/.test(L3), tag + "Level 3 says finished, 15 of 15 tickets and 10 of 10 work orders (" + L3 + ")");
-    const nT4b = LEVELS[3].tickets.length; check(L4 === "Level 4 · Campus0 of " + nT4b + " ticket" + (nT4b === 1 ? "" : "s") + ", 0 of " + LEVELS[3].jobs.length + " work orders done · " + LEVELS[3].coming && !/built later/.test(L4) && !(await p.$eval('#left [data-level="4"]', (n) => n.parentNode.classList.contains("locked"))), tag + "Level 4 is open, counts its tickets and work orders, and says more are on the way (" + L4 + ")");
+    const nT4b = LEVELS[3].tickets.length; check(L4 === "Level 4 · Campus0 of " + nT4b + " ticket" + (nT4b === 1 ? "" : "s") + ", 0 of " + LEVELS[3].jobs.length + " work orders done" + (LEVELS[3].coming ? " · " + LEVELS[3].coming : "") && !/built later/.test(L4) && !(await p.$eval('#left [data-level="4"]', (n) => n.parentNode.classList.contains("locked"))), tag + "Level 4 is open, counts its tickets and work orders, and says more are on the way (" + L4 + ")");
+  } catch (e) { check(false, tag + "stopped: " + String(e.message).split("\n")[0]); }
+  await ctx.close();
+}
+
+/* the campus complete (23 November 2026: its 10 work orders and 15 tickets all built, CP-15 the last): with every ticket solved and every
+   work order but the last done, finishing the last one finishes Level 4; the enterprise level is still built later (campus-desk too: the
+   desk's plants on the levels need it) */
+if (!process.env.ONLY || process.env.ONLY === "campus" || process.env.ONLY === "tickets-campus" || process.env.ONLY === "campus-desk") {
+  const { LEVELS } = await import("../js/desk/levels.js");
+  const net = { t: {}, solved: Object.fromEntries(LEVELS.slice(0, 4).flatMap((L) => L.tickets).map((id) => [id, 1])) };
+  const lastJob = LEVELS[3].jobs[LEVELS[3].jobs.length - 1];
+  const built = { j: {}, done: Object.fromEntries(LEVELS.slice(0, 3).flatMap((L) => L.jobs).concat(LEVELS[3].jobs.slice(0, -1)).map((id) => [id, 1])) };
+  const ctx = await B.newContext({ viewport: { width: 1400, height: 900 } });
+  await ctx.addInitScript(([n, b]) => { if (!sessionStorage.getItem("seeded")) { localStorage.setItem("e4-network-v1", JSON.stringify(n)); localStorage.setItem("e4-build-v1", JSON.stringify(b)); sessionStorage.setItem("seeded", "1"); } }, [net, built]);
+  const p = await ctx.newPage(); p.setDefaultTimeout(20000); p.on("pageerror", (e) => errs.push("campus finished: " + e.message));
+  const tag = "levels, the campus finished: ";
+  try {
+    await p.goto(base + "index.html", { timeout: 60000 }); await p.waitForTimeout(350);
+    const before = await p.$eval('#left [data-level="4"]', (n) => n.textContent);
+    check(before === "Level 4 · Campus15 of 15 tickets, 9 of 10 work orders done", tag + "before the last work order, Level 4 counts 15 of 15 tickets and 9 of 10 work orders, and says nothing more is coming (" + before + ")");
+    await p.click('#left [data-level="4"]'); await p.waitForTimeout(60);
+    check(!/on the way|built later/i.test(await p.$eval("#queue", (n) => n.textContent)), tag + "the desk's queue for the campus says nothing more is coming");
+    await p.goto(base + "build.html", { timeout: 60000 }); await p.waitForTimeout(350);
+    await p.evaluate((id) => { const c = window.__e4b; c.openJob(id, true, 2026); const J = c.T; J.def.solve(J.v, J.sim).forEach((a) => c.act(a)); }, lastJob);
+    await p.click("#doCheck"); await p.waitForTimeout(400);   /* the real button: it's what counts a job done */
+    const box = await p.$eval("#check", (n) => n.textContent);
+    check(/Level 4 finished/.test(box) && /Enterprise is still being built/.test(box) && !/on the way|so far/.test(box), tag + lastJob + "'s done box says Level 4 is finished and the enterprise level is still being built (" + box.slice(box.indexOf("Level 4"), box.indexOf("Level 4") + 70) + ")");
+    await p.goto(base + "index.html", { timeout: 60000 }); await p.waitForTimeout(350);
+    const L4 = await p.$eval('#left [data-level="4"]', (n) => n.textContent), L5 = await p.$eval('#left [data-level="5"]', (n) => n.textContent);
+    check(/Finished: 15 of 15 tickets, 10 of 10 work orders/.test(L4), tag + "Level 4 says finished, 15 of 15 tickets and 10 of 10 work orders (" + L4 + ")");
+    check(/built later/.test(L5), tag + "Level 5 says it's built later (" + L5 + ")");
   } catch (e) { check(false, tag + "stopped: " + String(e.message).split("\n")[0]); }
   await ctx.close();
 }
@@ -2704,7 +2770,7 @@ if (!process.env.ONLY || process.env.ONLY === "campus") {
       const { p, ctx } = await cpage("index.html", { net: solvedTo(3), build: { j: {}, done: doneTo(3) } }); const tag = "campus levels, the small business finished: ";
       try {
         const L = await lv(p, 4);
-        const nT4 = LEVELS[3].tickets.length; check(!L.locked && new RegExp("0 of " + nT4 + " ticket" + (nT4 === 1 ? "" : "s") + ", 0 of " + LEVELS[3].jobs.length + " work orders done · more tickets on the way").test(L.text), tag + "Level 4 is open on the Ticket Desk, counts its tickets and work orders and says more tickets are coming (" + L.text + ")");
+        const nT4 = LEVELS[3].tickets.length; check(!L.locked && new RegExp("0 of " + nT4 + " ticket" + (nT4 === 1 ? "" : "s") + ", 0 of " + LEVELS[3].jobs.length + " work orders done" + (LEVELS[3].coming ? " · " + LEVELS[3].coming : "$")).test(L.text), tag + "Level 4 is open on the Ticket Desk, counts its tickets and work orders and says more tickets are coming (" + L.text + ")");
         await p.click('#left [data-level="4"]'); await p.waitForTimeout(60);
         check((await p.$$('#left a[href="build.html#job=CP-J1"]')).length === 1, tag + "the desk links the campus's work orders into Build");
         await p.click('#left a[href="build.html#job=CP-J1"]'); await p.waitForTimeout(400);

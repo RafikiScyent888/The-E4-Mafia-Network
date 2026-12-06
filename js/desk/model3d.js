@@ -184,7 +184,10 @@ function build(S) {
     if (p.plug === "none") { if (plug && !plug.userData.bare) removePlug(plug); closeJaw(jack); }   /* a module in its slot with nothing plugged into it stays (SO-J10) */
     else if (p.plug === "out") { if (plug) pullOut(jack, plug, p.damage && DAMAGE[p.damage]); }
     else if (plug && p.damage) relay(plug, DAMAGE[p.damage]);
-    if (p.lights) jackLeds(jack, p.lights);
+    if (p.lights) {
+      jackLeds(jack, p.lights);
+      g.traverse(function (o) { if (o.userData.kind === "led" && o.userData.role === "LINK " + p.name) paint(o, p.lights === "amber" ? COL.ledAmber : null, p.lights !== "off"); });   /* a light of its own for the port, apart from its jack (the 8-port switch's grid) */
+    }
   });
   const blink = [];
   S.leds.forEach(function (l) {

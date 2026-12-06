@@ -45,12 +45,24 @@ test("Rafiki's records on an enterprise card carry the switches' and routers' ad
   const T = E.open(EN01, seeds[0]), p = T.v.plan, rows = enterpriseRecords(T.v, T.sim), all = rows.map((r) => r[0] + ": " + r[1]).join("\n");
   for (const x of [p.secret, p.console, p.user, p.userPw, p.srv.fsrv.ip, p.srv.pw, p.fw.ins.ip, p.fw.out.edgeIp].concat(["core1", "core2", "dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "anxc", "anxa"].map((k) => entAddr(p, k)))) assert.ok(all.indexOf(x) >= 0, "the records give " + x);
   assert.ok(rows.some((r) => r[0] === "Time and logs" && r[1].indexOf("logging host " + p.srv.fsrv.ip) >= 0 && /informational/.test(r[1])), "time and logs: the file server, at the default level");
+  /* the firewall has a row of its own (its addresses alone prove nothing: the edge router's row and others carry them too) */
+  assert.ok(rows.some((r) => r[0] === "The firewall" && r[1].indexOf(p.fw.ins.ip) >= 0), "the firewall's own row, with its inside address");
   assert.ok(!/undefined|null|NaN/.test(all), "nothing on the card reads undefined");
   const f = on("sd1");
   for (const k of ["core1", "core2", "dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "anxc", "anxa"]) {   /* every switch at the address the records give it (core switch 2 at its end of its link to core switch 1: its link to the edge router was retired with the firewall) */ assert.match(out(T, ssh(T, entAddr(p, k)).concat([f("show running-config")])), new RegExp("hostname " + (k === "anxa" ? p.annex.acc.host : k === "anxc" ? p.annex.core.host : p.sw[k].host)), "SSH to " + k); E.act(T, f("exit")); }
   assert.match(out(T, ssh(T, p.fw.out.edgeIp).concat([f("show running-config")])), new RegExp("hostname " + p.edge.host), "SSH to the edge router at its end of the firewall's link"); E.act(T, f("exit"));
   assert.match(out(T, [f("ssh " + p.user + "@" + p.fw.ins.ip), f(p.userPw), f("enable"), f(p.secret), f("show running-config")]), new RegExp("hostname " + p.fw.host), "SSH to the firewall"); E.act(T, f("exit"));
   assert.match(out(T, toSrv(T).concat([f("hostname")])), new RegExp(p.srv.fsrv.host), "SSH to the file server");
+});
+
+/* Mason's rung 2 is the principle that decides it, stated generally: it never shares four words running with any option on the board, so it
+   can't point at one cause (the board's own wording is what a student would match) */
+const runs4 = (x) => { const w = x.toLowerCase().replace(/[^a-z0-9' ]+/g, " ").split(/\s+/).filter(Boolean), r = new Set(); for (let i = 0; i + 4 <= w.length; i++) r.add(w.slice(i, i + 4).join(" ")); return r; };
+for (const D of ENTERPRISE_TICKETS) test(D.id + ": rung 2 shares no four words running with any option on its board", () => {
+  for (const s of seedsOf(D, 1)) {
+    const T = E.open(D, s), r2 = runs4(D.rung2(T.v, T.sim));
+    for (const o of D.options(T.v, T.sim)) { const hit = [...runs4(o.text)].filter((x) => r2.has(x)); assert.deepEqual(hit, [], D.id + " " + s + ": rung 2 shares \"" + hit[0] + "\" with the option: " + o.text); }
+  }
 });
 
 test("EN-01: the fault shows: nothing new from the switch in the file server's log, the other devices' lines still arriving, and show logging on the switch says why", () => {
@@ -100,6 +112,22 @@ test("EN-01: the logging put back as the records have it, saved, fixes it; a new
     out(T, onGear(T, v.dev, ["no logging trap"], true)); assert.equal(T.fixed, true, s + " no logging trap");
     out(T, srv(T, ["tail -n 30 /var/log/syslog"])); assert.equal(T.proven, true, s + " tail shows the new line");
     const U = E.open(EN01, s); out(U, onGear(U, v.dev, ["logging trap notifications"], true)); assert.equal(U.fixed, true, s + " notifications are enough");
+  }
+});
+
+test("EN-01: once it's fixed, only the switch's own new line proves it: another access switch's lines, or a line of its own from before Friday, prove nothing", () => {
+  for (const s of seedsOf(EN01)) {
+    const T = E.open(EN01, s), v = T.v;
+    out(T, fix01(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")");
+    /* another access switch logs from its records address, so grep finds its lines (a distribution or core switch's carry another address) */
+    const acc = ["acc1", "acc2", "acc3", "acc4"].find((k) => k !== v.dev), aip = entAddr(v.plan, acc);
+    const g = out(T, srv(T, ["grep " + aip + " /var/log/syslog"])); assert.ok(g.split("\n").some((l) => l.split(" ")[3] === aip), s + " grep shows another access switch's lines");
+    assert.equal(T.proven, false, s + " another access switch's lines prove nothing");
+    /* the switch's own line from before Friday, found by its time: it was there when the ticket opened */
+    const stamp = v.seen[0].slice(0, 15), o = out(T, srv(T, ["grep \"" + stamp + "\" /var/log/syslog"])), shown = o.split("\n").filter((l) => l.split(" ")[3] === v.src);
+    assert.ok(shown.length > 0 && shown.every((l) => v.seen.indexOf(l) >= 0), s + " grep by its time shows only the switch's old line");
+    assert.equal(T.proven, false, s + " a line from before Friday proves nothing");
+    out(T, look01(T)); assert.equal(T.proven, true, s + " the new line proves it");
   }
 });
 
@@ -316,6 +344,16 @@ test("EN-03: the tempting wrong fixes don't: the switch reloaded, the server's s
   }
 });
 
+test("EN-03: the user put right isn't the fix while the switch keeps a group the records don't have, or the records' group lowered to authentication only", () => {
+  for (const s of seedsOf(EN03)) {
+    const T = E.open(EN03, s), v = T.v, M = v.plan.mon;
+    out(T, onGear(T, v.dev, ["snmp-server group " + v.grp + " v3 priv"], true)); out(T, fix03(T));
+    assert.equal(T.fixed, false, s + " the user right, an extra group left (" + v.kind + ")"); out(T, look03(T)); assert.equal(T.proven, false); assert.match(T.partial || "", /group the records don't have/, s + " Mason: one group");
+    const U = E.open(EN03, s); out(U, onGear(U, v.dev, ["snmp-server group " + M.group + " v3 auth"], true)); out(U, fix03(U));
+    assert.equal(U.fixed, false, s + " the user right, the records' group lowered to auth (" + v.kind + ")");
+  }
+});
+
 test("EN-03: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
   const T = E.open(EN03, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
   assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
@@ -384,6 +422,8 @@ test("EN-04: the session as the records have it, saved, and the capture taken ag
     out(T, fix04(T)); assert.equal(T.fixed, false, s + " the session right, the capture still the old one (" + v.kind + ")");
     out(T, read04(T)); assert.equal(T.proven, false, s + " the old capture read again proves nothing");
     out(T, cap04(T)); assert.equal(T.fixed, true, s + " fixed once the capture is taken again");
+    const live = out(T, srv(T, ["sudo tcpdump -i " + v.nic + " -n -c 20", v.plan.srv.pw])); assert.ok(live.indexOf("IP " + v.pc) >= 0, s + " a live capture on the screen shows the PC");
+    assert.equal(T.proven, false, s + " a live capture isn't security's file: it proves nothing");
     const o = out(T, read04(T)).split("reading from file").pop(); assert.ok(both(o, v.pc), s + " the new capture holds the PC's traffic both ways"); assert.equal(T.proven, true, s + " read back, it proves it");
     E.guess(T, "right"); assert.equal(T.solved, true);
     assert.ok(EN04.summary(v).cause.length > 60 && EN04.summary(v).fix.length > 40);
@@ -400,6 +440,10 @@ test("EN-04: the tempting wrong fixes don't: a new capture alone, eno3 bounced, 
     const W = E.open(EN04, s), vid = W.sim.d[v.sw].sw.ports["GigabitEthernet0/" + v.src].access;
     out(W, onGear(W, v.sw, ["no monitor session " + v.session, "monitor session " + v.session + " source vlan " + vid, "monitor session " + v.session + " destination interface gi0/" + v.dst], true).concat(cap04(W)));
     assert.equal(W.fixed, false, s + " the whole VLAN mirrored"); out(W, read04(W)); assert.equal(W.proven, false); assert.match(W.partial || "", /isn't the records' one/, s + " Mason: the PC's port alone");
+    /* the VLAN added first, then the PC's port both ways: the switch takes the port after the VLAN (it refuses only the other order) */
+    const X = E.open(EN04, s);
+    out(X, onGear(X, v.sw, ["no monitor session " + v.session, "monitor session " + v.session + " source vlan " + vid, "monitor session " + v.session + " source interface gi0/" + v.src, "monitor session " + v.session + " destination interface gi0/" + v.dst], true).concat(cap04(X)));
+    assert.equal(X.fixed, false, s + " the PC's port with its VLAN beside it"); out(X, read04(X)); assert.equal(X.proven, false); assert.match(X.partial || "", /isn't the records' one/, s + " Mason: the PC's port alone");
   }
 });
 

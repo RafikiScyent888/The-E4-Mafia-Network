@@ -133,7 +133,7 @@ const EN01 = {
     ];
   },
   rung1(v) { return "Compare the two ends: on the file server, grep /var/log/syslog for " + v.swName + "'s address (the records have it), and for another switch's. Then SSH to " + v.swName + ": show logging."; },
-  rung2() { return "A device sends a log line to each log host it's given, and only lines as severe as its trap level or more: both are in its own configuration, and show logging says them. A configuration change is a notification, level 5."; },
+  rung2() { return "A device sends a log line to each log host it's given, and only lines as severe as its trap level or more: both are in its own configuration, and show logging says them. The line logged for a change to the configuration is at level 5, notifications."; },
   fixHints(v) { return ["show logging on " + v.swName + ": where it sends its lines, and from what level.", "The records: every device logs to the file server, at the default level, informational.", "Leaving configuration mode is a line logged: once it's right, look for that line on the file server. Then save."]; },
   /* the fault shows: the switch sends nothing to the file server, everything else still does */
   exhibits(sim, v) { const sw = sim.d[v.dev].sw; return (v.kind === "host" ? (sw.logHosts || []).indexOf(v.fs) < 0 : trapLv(sw) < 5) && !!v.src && online(sim, "sd1"); },
@@ -933,7 +933,7 @@ const EN12 = {
     ]);
   },
   rung1(v) { return "SSH to the branch router (by the leased line, at " + v.brAddr + "): show interfaces Tunnel0, show crypto isakmp sa, show crypto ipsec sa, show ip ospf neighbor; then the same on the edge router, and each one's VPN settings against the records."; },
-  rung2() { return "A site-to-site VPN comes up in stages: each end must reach the other's public address by a way out to the internet; IKE authenticates with the same pre-shared key at both ends; then IPsec needs a transform set both ends offer. How far it gets says which stage failed."; },
+  rung2() { return "A site-to-site VPN comes up in stages: each end must reach the other's public address by a way out to the internet; IKE authenticates the two ends with one pre-shared key, typed identically at each; then IPsec needs a transform set both ends offer. How far it gets says which stage failed."; },
   fixHints(v) { return ["How far the tunnel gets: show crypto isakmp sa and show crypto ipsec sa on each end.", "The records: the key, the policy and the transform set, the same at both ends; the branch's host route to HQ's public address.", "Put the branch router back as the records have it, and save."]; },
   tunUp(sim) { const t = (sim.tunnels().brt || {}).Tunnel0; return !!t && !!t.up; },
   exhibits(sim, v) { return !EN12.tunUp(sim); },
@@ -1081,7 +1081,7 @@ const EN14 = {
     ]);
   },
   rung1(v) { return "From the service desk PC: ssh to each server's private address (which one answers?). On the file server: cloudctl rtb show " + v.P.rtPriv + " and cloudctl sg show " + v.P.sgDb + ", against the records and against the web front's."; },
-  rung2() { return "A cloud server is reached only if its security group lets the traffic in, and answered only if its own subnet's route table sends the reply back the way it came: for the campus, through the VPN gateway."; },
+  rung2() { return "A cloud server is reached only if its security group lets the traffic in, and answered only if the route table of its own subnet sends the reply back the way it came: for the campus, by way of the VPN gateway."; },
   fixHints(v) { return ["The web front answers through the same tunnel: what's different about the database's subnet and group?", "The records: each subnet's route table, each group's rules.", "Put the cloud back as the records have it. cloudctl's changes take effect at once: there's nothing to save. Then try SSH again."]; },
   proves(f, sim, v) { return f.cmd === "ssh" && f.answered === true && f.cloud === v.P.db && f.host === v.dbIp && !!sim.d[f.dev] && sim.d[f.dev].kind !== "server" && EN14.reach(sim, v); },
   proofText: "SSH from a campus PC to the database's private address answering (Permission denied (publickey))",

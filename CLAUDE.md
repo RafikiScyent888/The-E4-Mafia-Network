@@ -158,6 +158,26 @@ The owner, 2 December 2026: "Keep building, start Level 5's tickets." Network+ V
     keeps none); EN-J8's drive filling the secure client's form in `.win` (the window is `#win`). And EN-J7's 43 Node plants are all caught
     after its wrong-ways test was strengthened.
 
+## SAVE POINT (6 December 2026): E4 resumed after the Core 1 sims work
+
+The owner, 6 December 2026: "Now lets go back to finishing up the e4 mafia network." Where everything stands:
+
+- **CP-15:** `stg/chain2f.sh` and `stg/orch6.sh` started again (`E4_PIN` set, `nohup setsid`): the full drive's campus section (the
+  other 32 sections passed), then the models, contrast states and page plants, then CP-15 live with Level 4 complete. `main` is at CP-14
+  (7f6ecfa) until then.
+- **The Level 5 lanes** (`enN1.sh` to `enN4.sh`, `enB.sh`) started again; they wait at the gate while CP-15's checks run.
+- **EN-J10's test fixed** (`save/level5-en10` c034f1c, pushed, merged here): "the gear's own view" reads `show ip route` and matches leaf 2's
+  one path left (it had typed `show ip route <network>` and passed on "% Invalid input"); shown to fail with spine 1 never shut.
+- **This branch** (ab66d16, pushed): Level 5 complete (no `planned`, no "more tickets on the way"; the last level's done box says every level
+  is finished; the drive finishes Level 5 through the page; `tests/levels.test.js` holds it, failing on the old file); EN-13 to EN-15's
+  9 contrast states; their 16 Node plants and 3 page plants, and 3 page plants for Level 5 complete. EN-13's plants found two gaps, both
+  closed by tests (a firewall fixed and saved, then changed again unsaved; a ping from an HQ desk counted as the proof), passing clean.
+- **The checks for this branch** run in the scratchpad's `enT.sh` (restart-safe, `E4_PIN` set): EN-07 to EN-15's and EN-J8 to EN-J10's
+  tests, the Node plants in groups, then (after `enN4 done`) the drive, the desk, the contrast states, the page plants, then the full unit
+  tests. Logs in the scratchpad's `ent/`. They go live after EN-J1 to EN-J10, one at a time.
+- **Then:** the campus cards' "gateway undefined" fix goes live on its own, on `main` as CP-15 leaves it (the fix is only on this branch:
+  `js/tickets/campus.js` line 39, and the drive's "nothing on the ticket card reads undefined" check).
+
 ## SAVE POINT (2 December 2026, night): all fifteen Level 5 tickets built
 
 The owner, 2 December 2026: "Stop", then "Make a save point". Where everything stands:

@@ -16,7 +16,7 @@ assert s.count(a2) == 1
 s = s.replace(a2, a2 + "\n  - Level 4 complete with it: `planned` and \"more tickets on the way\" gone (`js/desk/levels.js`); the drive finishes Level 4 through the\n    page (every ticket solved, every work order but the last done, the last one finished: the done box says Level 4 is finished and the\n    enterprise level is still being built; Level 5 says built later); `tests/levels.test.js` holds Level 4 complete.\n  - **Checks, on its tree:** " + res)
 open(f, "w").write(s)
 PY
-grep -rl "3693" "$D" --exclude-dir=node_modules && { echo "PIN FOUND"; exit 1; } || true
+grep -rlF "${E4_PIN:?}" "$D" --exclude-dir=node_modules && { echo "PIN FOUND"; exit 1; } || true
 find "$D" -name "*.orig" | grep . && { echo "ORIG FOUND"; exit 1; } || true
 bash /home/user/e4-sbt/tools/wip/golive.sh "$D" "Level 4: CP-15, the technicians' bench off the network since this morning (BPDU guard: a customer's managed switch on the bench, or an unmanaged one looping the bench's two ports; taken away on its Physical tab, then the ports shut and opened); Level 4 complete; for every level: BPDU guard before port security, BPDUs through an unmanaged switch, show interfaces status err-disabled with its reasons
 

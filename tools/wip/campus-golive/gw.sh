@@ -35,7 +35,7 @@ assert s.count(a) == 1
 s = s.replace(a, "- **The campus ticket cards' backup VLAN row** said \"gateway undefined\" (the backup VLAN isn't routed, so it has no gateway): it now gives a gateway only where there is one (`js/tickets/campus.js`), and the drive checks that nothing on any ticket card or its records reads undefined, shown to fail on the code before the fix. Live 6 December 2026, on its own. Checks: the campus tickets' unit tests (the new one shown to fail first); the CP-01 drive " + dr + " checks on three campuses; contrast " + aa + ".\n" + a)
 open(f, "w").write(s)
 PY
-grep -rl "3693" "$d/new" --exclude-dir=node_modules && { say "BLOCKED gateway fix: PIN found in the tree"; exit 1; }
+grep -rlF "${E4_PIN:?}" "$d/new" --exclude-dir=node_modules && { say "BLOCKED gateway fix: PIN found in the tree"; exit 1; }
 bash /home/user/e4-sbt/tools/wip/golive.sh "$d/new" "Campus ticket cards: the backup VLAN's row no longer says gateway undefined
 
 The backup VLAN isn't routed, so it has no gateway: the row gives one only where there is one. A unit test and the drive now check that

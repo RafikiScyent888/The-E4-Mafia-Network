@@ -1460,6 +1460,9 @@ const place = async (p, d, room) => { await p.selectOption("#bmDev", d); await p
 const lay = async (p, a, ap, b, bp) => { await p.selectOption("#bmAd", a); await p.selectOption("#bmAp", ap); await p.selectOption("#bmBd", b); await p.selectOption("#bmBp", bp); await p.click("#bmLay"); await p.waitForTimeout(40); };
 const checkJob = async (p) => { await p.click("#doCheck"); await p.waitForTimeout(40); return p.$eval("#check", (n) => n.textContent); };
 const BJ = (p, f) => p.evaluate(f);
+/* the floor plan's room names that aren't inside any room's box (a band's title, across its rooms, is no room's name) */
+const roomNamesOutside = (p) => p.evaluate(() => { const rooms = [...document.querySelectorAll("#plan rect.room")].map((r) => r.getBBox());
+  return [...document.querySelectorAll("#plan text.rl")].filter((t) => !/, ACROSS |, NEXT DOOR$/.test(t.textContent)).filter((t) => { const b = t.getBBox(), x = b.x + 2, y = b.y + b.height / 2; return !rooms.some((r) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height); }).map((t) => t.textContent); });
 const J3crossed = (t) => /has power \(its light is on\), but no link/.test(t);
 for (const job of ["J1", "J2", "J3", "J4", "J5", "J6", "J7", "J8", "J9", "J10", "FB"].filter((k) => !process.env.ONLY || k === process.env.ONLY)) for (const seed of [11, 2025, 777777, 3]) {
   if (seed === 3 && job !== "J3") continue;   /* house 3 has the camera with the heater: J3 is driven on both cameras */
@@ -3097,6 +3100,14 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         await dev(p, "brt"); await tab(p, "Physical"); await p.waitForTimeout(150);
         const ph = await p.$eval("#win", (n) => n.textContent);
         check(/GE 0\/9: a module, its label 1000BASE-LX · 1310 nm · single-mode · up to 10 km, its bail latch blue/.test(ph), tag + "the branch router's Physical tab says what's on it: the LX module in GE 0/9, its blue latch");
+        /* both drawings (6 December 2026: a plant drawing the leased line straight across the diagram, and one leaving a band's boxes off the
+           floor plan, went unseen): the branch a block of its own with the line a stub at each end saying where it goes; every room's name in its box */
+        await p.click("#vLog"); await p.waitForTimeout(80);
+        const tags3 = await p.evaluate(() => [...document.querySelectorAll("#net text.pl")].map((t) => t.textContent));
+        check(tags3.indexOf("To the edge router") >= 0 && tags3.indexOf("To the branch router") >= 0 && (await p.$$("#net rect.zone")).length >= 2, tag + "the logical diagram: the branch a block of its own, the leased line a stub at each end saying where it goes (" + tags3.filter((t) => /^To /.test(t)).join(", ") + ")");
+        await p.click("#vPhy"); await p.waitForTimeout(80);
+        const outside3 = await roomNamesOutside(p);
+        check(outside3.length === 0 && (await p.evaluate(() => [...document.querySelectorAll("#plan text.rl")].some((t) => /BRANCH, ACROSS TOWN/.test(t.textContent)))), tag + "the floor plan: the branch's band, every room's name inside its room's box (" + outside3.join(", ") + ")");
       }
       if (job === "EN-J2") {   /* the 1F access switch from the service desk: the mirror and its port, the monitoring user; the server: the old community gone, the port up, a capture refused in a home folder */
         const L = (l) => step(p, { t: "cmd", dev: "sd1", line: l });

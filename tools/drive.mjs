@@ -136,6 +136,22 @@ const planRunsClear = (p) => p.evaluate(() => {
     if (along > 80) out.push(ends.join("-") + " run along a wall for " + Math.round(along) + " units"); });
   return { runs: runs, out: out };
 });
+/* one run against every other on the floor plan (7 December 2026): the longest stretch it lies within 3 units of another, outside the device tiles
+   (they cover a run's ends). Not a rule for every run: the plans' bundles share a lane on purpose (the service desk's three runs, the risers);
+   a run given its own route to keep clear of another is held to it. */
+const runOnRuns = (p, ends) => p.evaluate((ends) => {
+  const svg = document.getElementById("plan"), TB = [...svg.querySelectorAll(".pdev rect.tile")].map((o) => o.getBoundingClientRect());
+  const inT = (pt) => TB.some((b) => pt.x > b.left - 1 && pt.x < b.right + 1 && pt.y > b.top - 1 && pt.y < b.bottom + 1);
+  const R = [...svg.querySelectorAll("path[data-ends]")].map((pa) => { const L = pa.getTotalLength(), M = pa.getScreenCTM(), N = Math.max(20, Math.ceil(L / 2)), a = [];
+    for (let s = 0; s <= N; s++) { const q = pa.getPointAtLength(L * s / N), pt = new DOMPoint(q.x, q.y).matrixTransform(M); a.push({ x: pt.x, y: pt.y, t: inT(pt) }); }
+    return { ends: pa.dataset.ends, a, k: Math.hypot(M.a, M.b), step: L / N }; });
+  const key = (e) => e.split(" ").sort().join(" "), mine = R.filter((r) => key(r.ends) === key(ends));   /* either way round it was laid; a run drawn in pieces is each of them */
+  if (!mine.length) return { found: false, len: 0, other: "" };
+  let len = 0, other = "";
+  mine.forEach((me) => R.forEach((r) => { if (key(r.ends) === key(ends)) return; let cur = 0;
+    me.a.forEach((pt) => { const on = !pt.t && r.a.some((q) => Math.hypot(q.x - pt.x, q.y - pt.y) < 3 * me.k); cur = on ? cur + me.step : 0; if (cur > len) { len = cur; other = r.ends; } }); }));
+  return { found: true, len: len, other: other };
+}, ends);
 const planBothFonts = async (p, what) => {
   for (const dys of [false, true]) {
     if (dys) { await p.click("#dys"); await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(150); }
@@ -3223,7 +3239,8 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         const e = await term(p), cut = (a2, b2) => e.slice(e.lastIndexOf(a2), b2 ? e.lastIndexOf(b2) : undefined);
         const ik = cut("show crypto isakmp sa", "show crypto ipsec sa"), ip = cut("show crypto ipsec sa", "show interfaces tunnel 0"), tn = cut("show interfaces tunnel 0", "show ip ospf neighbor"), nb = cut("show ip ospf neighbor", "show ip route"), rt = cut("show ip route");
         check(new RegExp(esc(VPn.C.ours) + "\\s+" + esc(VPn.hqPub) + "\\s+QM_IDLE\\s+\\d+ ACTIVE").test(ik), tag + "show crypto isakmp sa on the edge router, over SSH from the service desk: QM_IDLE to the branch's address");
-        check(/transform: esp-256-aes esp-sha256-hmac ,/.test(ip) && /#pkts encaps: 0,/.test(ip), tag + "show crypto ipsec sa on the edge router: ESP with AES 256 and SHA-256, nothing through it while the line is up");
+        const sasIn = ip.slice(ip.indexOf("inbound esp sas:"), ip.indexOf("inbound ah sas:")), sasOut = ip.slice(ip.indexOf("outbound esp sas:"));   /* both directions' SAs, each with its transform (a plant took the inbound one's away and the outbound one still matched) */
+        check(ip.indexOf("inbound esp sas:") >= 0 && ip.indexOf("outbound esp sas:") >= 0 && /transform: esp-256-aes esp-sha256-hmac ,/.test(sasIn) && /transform: esp-256-aes esp-sha256-hmac ,/.test(sasOut) && /#pkts encaps: 0,/.test(ip), tag + "show crypto ipsec sa on the edge router: an inbound and an outbound ESP SA, each with AES 256 and SHA-256, nothing through it while the line is up");
         check(/Tunnel0 is up, line protocol is up/.test(tn) && /Tunnel protocol\/transport IPSEC\/IP/.test(tn) && new RegExp("Tunnel protection via IPSec \\(profile \"" + VPn.prof + "\"\\)").test(tn), tag + "show interfaces tunnel 0 on the edge router: up, IPsec, protected by the records' profile");
         check(new RegExp(esc(VPn.tun.br) + "\\s+Tunnel0").test(nb), tag + "show ip ospf neighbor on the edge router: the branch router across the tunnel");
         check(new RegExp("^O\\s+" + esc(BRn.lan.net) + "/24 \\[110/\\d+\\] via " + esc(BRn.link.br) + ", GigabitEthernet0/9$", "m").test(rt), tag + "show ip route on the edge router: the branch by the leased line, not the tunnel");
@@ -3234,6 +3251,7 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         check((await p.$$eval("#net [data-d]", (ns) => ns.map((n) => n.dataset.d))).indexOf("bont") >= 0, tag + "the logical diagram: the branch's fibre ONT on it");
         await p.click("#vPhy"); await p.waitForTimeout(40);
         check((await p.$$eval("#plan [data-d]", (ns) => ns.map((n) => n.dataset.d))).indexOf("bont") >= 0, tag + "the floor plan: the branch's fibre ONT in the branch office");
+        const ro = await runOnRuns(p, "bont brt"); check(ro.found && ro.len <= 16, tag + "the floor plan: the branch router's run to its fibre ONT keeps clear of every other run (drawn as an ordinary run it rides on the leased line out of the router)" + (ro.len > 16 ? " (on " + ro.other + " for " + Math.round(ro.len) + " units)" : "") + (ro.found ? "" : " (no such run)"));
       }
       if (job === "EN-J6") {   /* from the service desk: a ping out, then the firewall over SSH (names and levels, routes, the list, packet-tracer, what it tracks), curl to the
          website; from the web server's own console: the file server out of reach; the firewall's Physical tab; both drawings carry the firewall and the web server */

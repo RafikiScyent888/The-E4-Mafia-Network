@@ -16,7 +16,7 @@ const N = Number(process.env.SEEDS || 3);
 const seeds = Array.from({ length: N }, (_, i) => 6100 + i * 7919);
 /* the seeds, with more added until every variant of the ticket is among them */
 const seedsOf = (def, n) => { const base = seeds.slice(0, n || seeds.length); if (!def.kinds) return base; const kind = (s) => rng(hash(def.id + ":" + s)).pick(def.kinds), have = new Set(base.map(kind)), extra = [];
-  for (let s = 6101; have.size < def.kinds.length && s < 6101 + 40000; s += 7919) if (!have.has(kind(s))) { have.add(kind(s)); extra.push(s); }
+  for (let s = 6101; have.size < def.kinds.length && s < 6101 + 7919 * 40; s += 7919) if (!have.has(kind(s))) { have.add(kind(s)); extra.push(s); }
   return base.concat(extra); };
 const on = (dev) => (line) => ({ t: "cmd", dev: dev, line: line });
 const out = (T, acts) => acts.map((a) => (E.act(T, a) || {}).out || "").join("");
@@ -512,6 +512,9 @@ test("EN-05: the branch router's OSPF as the records have it, saved, fixes it; a
     out(T, trace05(T)); assert.equal(T.proven, false, s + " a trace by the tunnel proves nothing");
     out(T, fix05(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false, s + " not proven until a trace");
     out(T, [on("sd1")("tracert -d " + v.gw)]); assert.equal(T.proven, false, s + " a trace from HQ proves nothing");
+    out(T, [on(v.pc)("tracert -d " + v.plan.branch.link.hq.replace(/\.37$/, ".49"))]); assert.equal(T.proven, false, s + " a branch desk's trace to the tunnel's far end (by the tunnel) proves nothing");
+    assert.ok(EN05.viaLine(T.sim, v, "spc1", v.fs), s + " the shop's counter reaches HQ over the line");
+    out(T, [on("spc1")("tracert -d " + v.fs)]); assert.equal(T.proven, false, s + " the shop's trace over the line isn't a branch desk's: it proves nothing");
     const t = out(T, trace05(T)); assert.match(t, new RegExp("^\\s+2\\s.*" + v.line.hq.replace(/\./g, "\\.") + "$", "m"), s + " over the line"); assert.equal(T.proven, true, s + " a branch desk's trace over the line proves it");
     E.guess(T, "right"); assert.equal(T.solved, true);
     assert.ok(EN05.summary(v).cause.length > 60 && EN05.summary(v).fix.length > 40);
@@ -599,9 +602,20 @@ test("EN-06: put right at its source and both desks asking again fixes it; a bra
     out(T, [on("bpc1")("ping -n 2 " + v.fs)]); assert.equal(T.proven, false, s + " not fixed yet: one desk's ping proves nothing"); assert.match(T.partial || "", /the other still has what it got/, s + " Mason: the other desk");
     out(T, [on("bpc2")("ipconfig /renew")]); assert.equal(T.fixed, true, s + " both desks asked again");
     out(T, [on("sd1")("ping -n 2 " + v.gw)]); assert.equal(T.proven, false, s + " a ping from HQ proves nothing");
+    out(T, [on("bpc1")("ping -n 2 " + v.gw)]); assert.equal(T.proven, false, s + " a ping inside the branch proves nothing");
     out(T, [on("bpc2")("ping -n 2 " + v.fs)]); assert.equal(T.proven, true, s + " a branch desk's ping to HQ proves it");
     E.guess(T, "right"); assert.equal(T.solved, true);
     assert.ok(EN06.summary(v).cause.length > 60 && EN06.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-06: once it's fixed, the server's file changed again and not restarted isn't the fix: what it runs isn't what it would start with", () => {
+  for (const s of seedsOf(EN06)) {
+    const T = E.open(EN06, s), v = T.v;
+    out(T, fix06(T).concat(renew06())); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")");
+    const cur = T.sim.d.fsrv.lx.files[DHC]; out(T, dhEdit(T, cur + "\n# checked by the network team\n", false));
+    assert.equal(T.fixed, false, s + " the file changed, the service not restarted");
+    out(T, dhEdit(T, T.sim.d.fsrv.lx.files[DHC])); assert.equal(T.fixed, true, s + " restarted on it, fixed again");
   }
 });
 
@@ -702,6 +716,12 @@ test("EN-07: the tempting wrong fixes don't: the routers reloaded, the counter a
     /* a static route of the student's own on the shop router, to the branch router: it works, and won't follow the network */
     const W = E.open(EN07, s); out(W, onShop(W, ["configure terminal", "no ip route " + v.sn.net + " " + v.sn.mask + " " + v.vpn + (v.kind === "floating" ? " 120" : ""), "ip route " + v.sn.net + " " + v.sn.mask + " " + v.plan.shop.link.br, "end"], true));
     if (v.kind !== "metric" || EN07.reach(W.sim, W.v)) { assert.equal(W.fixed, false, s + " a static route of your own"); out(W, ping07(W)); assert.equal(W.proven, false); assert.match(W.partial || "", /typed by hand/, s + " Mason: by hand"); }
+    /* the real fix, then a host route of the student's own to the file server: the longest match beats EIGRP's network route */
+    const X = E.open(EN07, s); out(X, fix07(X)); assert.equal(X.fixed, true, s + " fixed first (" + v.kind + ")");
+    const nh = ((out(X, onShop(X, ["show ip route"])).split("\n").find((l) => l.indexOf(v.sn.net) >= 0 && / via /.test(l)) || "").match(/ via (\d+\.\d+\.\d+\.\d+)/) || [])[1];
+    assert.ok(nh, s + " the shop router's route to HQ's servers names its next hop");
+    out(X, onShop(X, ["configure terminal", "ip route " + v.fs + " 255.255.255.255 " + nh, "end"], true));
+    assert.ok(EN07.reach(X.sim, X.v) && !EN07.usesEigrp(X.sim, X.v), s + " the counter still reaches the file server, by the host route"); assert.equal(X.fixed, false, s + " a host route of your own isn't the fix");
   }
 });
 
@@ -841,6 +861,7 @@ test("EN-09: the weights as the records have them, saved, fix it; a desk's trace
     out(T, trace09()); assert.equal(T.proven, false, s + " a trace through B proves nothing");
     out(T, fix09(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false);
     out(T, onEdge(T, ["show ip bgp summary"])); assert.equal(T.proven, false, s + " the summary proves nothing");
+    out(T, [on("sd1")("tracert -d " + v.G.B.peer)]); assert.equal(T.proven, false, s + " a trace to Provider B's own address goes by B: it proves nothing");
     out(T, trace09("fin")); assert.equal(T.proven, true, s + " a desk's trace out through A proves it");
     E.guess(T, "right"); assert.equal(T.solved, true);
     assert.ok(EN09.summary(v).cause.length > 60 && EN09.summary(v).fix.length > 40);
@@ -1073,6 +1094,7 @@ test("EN-12: the branch router's VPN as the records have it, saved, fixes it; OS
     out(T, nbr12(T)); assert.equal(T.proven, false, s + " the neighbours before the fix prove nothing");
     out(T, fix12(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false);
     out(T, onBr12(T, ["show crypto isakmp sa"])); assert.equal(T.proven, false, s + " the IKE SA proves nothing");
+    assert.match(out(T, onBr12(T, ["show ip ospf neighbor | exclude Tunnel"])), /FULL\//, s + " the leased line's neighbour FULL"); assert.equal(T.proven, false, s + " the leased line's neighbour alone proves nothing");
     assert.match(out(T, nbr12(T)), /FULL\/\S+\s+\S+\s+\S+\s+Tunnel0/, s + " a neighbour across the tunnel"); assert.equal(T.proven, true, s + " it proves it");
     E.guess(T, "right"); assert.equal(T.solved, true);
     assert.ok(EN12.summary(v).cause.length > 60 && EN12.summary(v).fix.length > 40);

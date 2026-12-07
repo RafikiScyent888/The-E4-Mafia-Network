@@ -955,6 +955,25 @@ test("EN-J8: the tempting wrong ways each fail their own line for their own caus
   { const J = w(drop((x) => x.t === "vpnconnect")); assert.equal(line(J, "connect").cause, "notyet"); assert.equal(line(J, "reach").cause, "notconn"); }
 });
 
+test("EN-J8: three more held (Node plants found them untested): a clientless policy refuses the client; the outside list doesn't judge the VPN's traffic; a standard list with words after its address is refused", () => {
+  const s = seeds[0], o = () => B.open(EJ8, s), p = o().v.plan, W = p.fw;
+  /* the group policy allowing only the browser (clientless): the secure client is refused, for that reason */
+  { const J = o(); const acts = solve8(J, (a) => a.map((x) => (x.t === "cmd" && x.line === "vpn-tunnel-protocol ssl-client" ? Object.assign({}, x, { line: "vpn-tunnel-protocol ssl-clientless" }) : x)));
+    let r = null; for (const a of acts) { const q = B.act(J, a); if (a.t === "vpnconnect") r = q; }
+    assert.equal(r.result.ok, false); assert.equal(r.result.why, "proto"); assert.equal(line(J, "connect").cause, "proto", line(J, "connect").ev); }
+  /* the outside list naming each site instead of the campus (a right way in EN-J6): the VPN's traffic still reaches the file server, since the
+     firewall doesn't judge decrypted VPN traffic by the interface's list */
+  { const J = o(); run(J, EJ8.solve(J.v));
+    sshOn(J, W.ins.ip, ["configure terminal", "no access-list " + W.acl + " extended permit ip " + W.campus + " 255.255.0.0 any", "access-list " + W.acl + " extended permit ip " + p.branch.lan.net + " " + p.branch.lan.mask + " any", "end"]);
+    assert.ok(!J.sim.d.fw.sw.acls[W.acl].lines.some((e) => e.src && e.src.ip === W.campus), "the campus line is gone");
+    const r = line(J, "reach"); assert.equal(r.cause, null, "the file server still answers through the tunnel: " + r.ev); }
+  /* a standard list with anything after its address is refused, and the list stays empty */
+  { const J = o(); run(J, EJ8.solve(J.v));
+    const [, , a1, a2, , sh] = sshOn(J, W.ins.ip, ["configure terminal", "access-list T9 standard permit any " + W.campus + " 255.255.0.0", "access-list T9 standard permit " + W.campus + " 255.255.0.0 any", "access-list T9 standard permit host " + p.srv.fsrv.ip + " any", "end", "show access-list T9"]);
+    assert.match(a1, /% Invalid input detected/); assert.match(a2, /% Invalid input detected/);
+    assert.match(sh, /access-list T9; 0 elements/, "nothing went into the list"); }
+});
+
 test("EN-J8: other right ways pass: the pool's mask left to its default, each user given the policy too, the gateway typed as a web address", () => {
   const s = seeds[0], o = () => B.open(EJ8, s), p = o().v.plan, R = p.ra;
   const f = (a) => {

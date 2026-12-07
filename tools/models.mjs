@@ -418,7 +418,7 @@ CO.push(async () => {
       await led(p, "CP-15 customer's switch port 1 (the access switch's port shut)", "1", "link", "off");
       await physical(p, "dsw", "Lower row lights"); await led(p, "CP-15 customer's switch port 2 (bench PC 1)", "2", "link", "green");
       await physical(p, "acc2", "Front close-up"); await led(p, "CP-15 2F access switch port 1 (err-disabled)", "1", "link", "off");
-      await physical(p, "acc2", "Lower row lights"); await led(p, "CP-15 2F access switch port 2 (bench PC 2)", "2", "link", "green");
+      await led(p, "CP-15 2F access switch port 2 (bench PC 2)", "2", "link", "green");   /* in Front close-up: in Lower row lights the cables of ports 5 and 6 cover it */
     }
     await ctx.close();
   }

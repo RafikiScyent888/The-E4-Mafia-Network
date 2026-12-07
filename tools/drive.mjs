@@ -3240,7 +3240,7 @@ if (!process.env.ONLY || process.env.ONLY === "campus") {
       if (job === "CP-J2") { const o = await ssh(p, plan, plan.sw.dist1.ip, ["show spanning-tree vlan " + plan.vlans.svc.id]); check(/This bridge is the root/.test(o.slice(o.lastIndexOf("show spanning-tree"))), tag + "show spanning-tree on distribution switch 1: This bridge is the root"); }
       if (job === "CP-J2" && seed === 11) {   /* the Physical tabs: the MSW-3900X says its model is borrowed; a desk PC has its own */
         await dev(p, "dist1"); await tab(p, "Physical"); await p.waitForTimeout(400);
-        check(/Drawn with the MSW-2800G's model until photographs of the MSW-3900X come/.test(await p.$eval(".win-body", (n) => n.textContent)), tag + "distribution switch 1's Physical tab says it's drawn with the MSW-2800G's model until the MSW-3900X's photographs come");
+        { const pt = await p.$eval(".win-body", (n) => n.textContent); check(/Printed on the front: LAYER 3 MANAGED SWITCH, MODEL: MSW-3900X/.test(pt) && !/Drawn with the MSW-2800G/.test(pt) && !!(await p.$(".m3d-canvas, .m3d-still")), tag + "distribution switch 1's Physical tab: the MSW-3900X's own model (from the owner's photograph), its print in words"); }
         await dev(p, "sd1"); await tab(p, "Physical"); await p.waitForTimeout(400);
         check(/What you can see on it[\s\S]*LAN: cable plugged in/.test(await p.$eval(".win-body", (n) => n.textContent)), tag + "the service desk PC has its Physical tab, its model and words");
       }
@@ -3311,7 +3311,7 @@ if (!process.env.ONLY || process.env.ONLY === "campus") {
         await p.click("#vPhy"); await p.waitForTimeout(80);
         const pnames = await p.evaluate(() => [...document.querySelectorAll("#plan text")].map((t) => t.textContent));
         check(pnames.indexOf("File server") >= 0 && pnames.indexOf("Backup server") >= 0, tag + "the floor plan: the file server in the data room, the backup server in the 2F closet");
-        if (seed === 11) { await dev(p, "bksrv"); await tab(p, "Physical"); await p.waitForTimeout(200); const pt = await p.$eval(".win-body", (n) => n.textContent); check(/3D model is still to be built: it waits for photographs/.test(pt) && /port 2 \(eno2\)/.test(pt), tag + "the backup server's Physical tab: its cables, and its 3D model waiting for photographs, said so"); }
+        if (seed === 11) { await dev(p, "bksrv"); await tab(p, "Physical"); await p.waitForTimeout(200); const pt = await p.$eval(".win-body", (n) => n.textContent); check(/On its front display: rit-backup/.test(pt) && /Port 2 \(eno2\) on its back: cable plugged in/.test(pt) && !/still to be built/.test(pt), tag + "the backup server's Physical tab: its own model, its name and address on its display, its cables on its back, in words"); }
       }
       if (job === "CP-J10") {   /* every desk's lease from the file server, seen from the desks; the server over SSH: running, enabled, its leases; the relays and the edge router */
         const S = plan.srv, R = plan.dhcp.resv, sv = async (lines) => { for (const l of ["ssh " + S.user + "@" + S.fsrv.ip, S.pw].concat(lines)) await step(p, { t: "cmd", dev: "sd1", line: l }); const out = await term(p); await step(p, { t: "cmd", dev: "sd1", line: "exit" }); return out; };
@@ -3589,9 +3589,9 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         await p.click("#vPhy"); await p.waitForTimeout(40); const pn = await p.$$eval("#plan [data-d]", (ns) => ns.map((n) => n.dataset.d)), pt = await p.$eval("#plan", (n) => n.textContent);
         check(HALL.every((id) => pn.indexOf(id) >= 0) && /DATA HALL \(BASEMENT\)/.test(pt) && /UP THE RISER TO CORE SWITCH 1/.test(pt) && /TO THE DATA HALL/.test(pt), tag + "the floor plan: the hall's band, its eight devices, the riser's run labelled at each end");
         await dev(p, "spine1"); await tab(p, "Physical"); await p.waitForTimeout(150);
-        check(/Drawn with the MSW-2800G's model until photographs of the MSW-3900X come/.test(await p.$eval("#win", (n) => n.textContent)), tag + "spine switch 1's Physical tab: drawn with the managed switch's model, and says so");
+        check(/Printed on the front: LAYER 3 MANAGED SWITCH, MODEL: MSW-3900X/.test(await p.$eval("#win", (n) => n.textContent)), tag + "spine switch 1's Physical tab: the MSW-3900X's own model, its print in words");
         await dev(p, "hv1"); await tab(p, "Physical"); await p.waitForTimeout(80);
-        check(/This rack server's 3D model is still to be built: it waits for photographs of a real one/.test(await p.$eval("#win", (n) => n.textContent)), tag + "VM host 1's Physical tab: its 3D model waits for photographs, and says so");
+        check(/On its front display: rit-hv1/.test(await p.$eval("#win", (n) => n.textContent)), tag + "VM host 1's Physical tab: the rack server's model, its name on its display, in words");
       }
       if (job === "EN-J9") {   /* the service desk's sessions refused nothing; the provider's own settings on the page; the site and both servers from the service desk;
          the edge router's two tunnels; the field laptop shut out of SSH; the cloud's Account tab; the cloud on the logical diagram, not the floor plan */
@@ -3650,7 +3650,7 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         await dev(p, "web"); await tab(p, "Console");
         for (const l of ["", S.user, S.pw, "ping -c 2 " + fs]) await type(p, l);
         check(/2 packets transmitted, 0 received, 100% packet loss/.test((await term(p)).split("ping -c 2 " + fs).pop()), tag + "ping from the web server's console to the file server: nothing comes back (the screened subnet can't call the inside)");
-        await dev(p, "fw"); await tab(p, "Physical"); check(/The firewall's 3D model is still to be built: it waits for photographs/.test(await p.$eval("#win", (n) => n.textContent)), tag + "the firewall's Physical tab says its model waits for photographs");
+        await dev(p, "fw"); await tab(p, "Physical"); { const fwt = await p.$eval("#win", (n) => n.textContent); check(/Printed on the front: FW-2110, SECURITY APPLIANCE/.test(fwt) && /Port GE 0\/0, Gi0\/0: cable plugged in/.test(fwt) && !/still to be built/.test(fwt), tag + "the firewall's Physical tab: its own model, its print and its cables in words"); }
         await p.click("#vLog"); await p.waitForTimeout(60);
         check((await p.$$eval("#net [data-d]", (ns) => ns.map((n) => n.dataset.d))).filter((d) => d === "fw" || d === "web").length === 2, tag + "the logical diagram: the firewall and the web server on it");
         await p.click("#vPhy"); await p.waitForTimeout(40);

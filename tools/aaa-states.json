@@ -2449,7 +2449,7 @@
   "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
  },
  {
-  "name": "enterprise: EN-J6 done, the firewall's Physical tab: its model waits for photographs, its cables listed",
+  "name": "enterprise: EN-J6 done, the firewall's Physical tab: its model and its words, its cables listed",
   "page": "build.html",
   "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J6',true,4242); const J=c.T, p=J.v.plan, W=p.fw, S=p.srv, fs=S.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>c.act(a)); c.check(); document.querySelector('#vLog').click(); on('fw','Physical');",
   "wait": "document.fonts.status === 'loaded'"

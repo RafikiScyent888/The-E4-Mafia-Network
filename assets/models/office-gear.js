@@ -72,27 +72,63 @@ export function sfpCage(name, o = {}) {
   }
   return named(g, "port:" + name, { type: "sfp" });
 }
-/* An SFP transceiver with its LC duplex patch cord plugged in: the metal body (most of it inside the cage),
-   the bail latch, the LC duplex plug, its boot and the cord. Built like every plug here: its front (into the
-   cage) at +z, the cord leaving towards -z; plugInto turns it round */
+/* An SFP transceiver with its LC duplex patch cord plugged in, matched to the owner's photograph of two
+   SFP+ modules (7 December 2026): the brushed metal body (most of it inside the cage), its label on top
+   (the type, the wavelength and fibre, LC DUPLEX, a barcode; the photo's "SMF/MMF" on one label is made
+   right for each module), the window and the spring fingers on its sides, the collar where it leaves the
+   cage, the face with its LC receptacle (two square bores, the ceramic sleeves in them), and the bail: a
+   wire loop round the face with its coloured sleeve along the top (blue for the single-mode LX, black for
+   the multimode SX and SR, as photographed). Then the LC duplex plug: two LC bodies with their latch levers,
+   beige for multimode and blue for single-mode as the standard has them, the duplex clip, the boot, the cord.
+   Built like every plug here: its front (into the cage) at +z, the cord leaving towards -z; plugInto turns it
+   round. o.cable: the cord's colour (yellow single-mode); o.fiber "SMF" | "MMF"; o.bail; o.type: the label's
+   lines; o.bare: a module in its slot with nothing plugged into it */
 export function sfpModule(o = {}) {
   const g = new THREE.Group(), body = mat(0xc9ccd0, { metal: 0.9, rough: 0.28, brushed: "z" }), jc = o.cable == null ? 0xd9dbdd : o.cable;
+  const smf = o.fiber ? o.fiber === "SMF" : (o.cable === 0xf2c200 || o.bail === 0x2f6fd0);
   g.add(at(box(13.4, 8.5, 46, body), 0, 0, 7));                                     /* 30 inside the cage, 16 out of it */
   g.add(at(box(13.8, 8.9, 3, mat(0xb4b7bb, { metal: 0.85, rough: 0.34 })), 0, 0, -14.5));   /* the collar where it leaves the cage */
-  const bail = new THREE.Mesh(new THREE.TorusGeometry(6.2, 0.55, 6, 24, Math.PI), mat(o.bail || 0x1d1e21, { rough: 0.5 }));
-  bail.rotation.set(0, 0, Math.PI); bail.position.set(0, -2.6, -16.4); bail.rotation.x = -0.25; g.add(bail);
+  /* its label on top (inside the cage once it's in), the type and fibre written out */
+  const lines = o.type || (smf ? ["1000BASE-LX SFP", "1310 nm · SMF · LC DUPLEX"] : ["1000BASE-SX SFP", "850 nm · MMF · LC DUPLEX"]);
+  const lab = label(lines.concat(["S/N: " + COVERED]), { w: 30, h: 11, barcode: "sfp-" + lines[0], bg: "#f1f0eb" });
+  lab.rotation.set(-Math.PI / 2, 0, -Math.PI / 2); lab.position.set(0, 4.26, 13); g.add(lab);
+  const fing = mat(0xd6d9dd, { metal: 0.95, rough: 0.24 });
+  [-1, 1].forEach(function (sd) {
+    g.add(at(box(0.1, 1.8, 1.8, mat(0x0b0c0d, { rough: 1 })), sd * 6.72, 0.2, -3));  /* the window in each side */
+    for (let k = 0; k < 4; k++) g.add(at(box(0.5, 1.2, 0.9, fing), sd * 6.85, -2.4 + k * 1.6, -11.6));   /* the spring fingers by the collar */
+  });
+  for (let k = 0; k < 4; k++) g.add(at(box(1.2, 0.5, 0.9, fing), -3.6 + k * 2.4, 4.4, -11.6));
+  /* the face and its LC receptacle: two square bores with the ceramic sleeves in them */
   const face = new THREE.Group(); face.position.z = -16.05; g.add(face);
   face.add(at(box(12.6, 7.6, 0.2, mat(0x16171a, { rough: 0.7 })), 0, 0, 0));
-  /* the LC duplex plug: two latched LC bodies on a clip, the boot, the cord (o.bare: a module in its slot with nothing plugged into it) */
+  [-3.125, 3.125].forEach(function (x) {
+    face.add(at(box(4.6, 4.6, 0.3, mat(0x050506, { rough: 1 })), x, -0.2, -0.1));
+    const sl = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.2, 16), mat(0xf1efe8, { rough: 0.3 })); sl.rotation.x = Math.PI / 2; face.add(at(sl, x, -0.2, 0.5));
+  });
+  face.add(at(box(1.4, 5.2, 0.6, mat(0x26282c, { rough: 0.6 })), 0, -0.2, -0.2));   /* the divider between the bores */
+  /* the bail: the wire round the face, its sleeve along the top */
+  const wire = mat(0xd3d6da, { metal: 0.95, rough: 0.22 });
+  [-1, 1].forEach(function (sd) {
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 7.6, 10), wire);
+    arm.position.set(sd * 7.05, 1.4, -15.4); arm.rotation.x = -0.36; g.add(arm);
+  });
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 14.1, 10), wire); bar.rotation.z = Math.PI / 2; bar.position.set(0, 4.95, -16.75); g.add(bar);
+  const sleeve = rbox(10.6, 2.7, 2.7, 1.2, mat(o.bail || 0x1d1e21, { rough: 0.45 })); sleeve.position.set(0, 4.95, -16.75); sleeve.userData.role = "bail"; g.add(sleeve);
   named(g, "plug:SFP", { type: "sfp-module", bare: !!o.bare });
   if (o.bare) return g;
-  const lc = mat(o.plug || 0x2a2c30, { rough: 0.45 });
-  [-3.125, 3.125].forEach(function (x) { g.add(at(box(4.5, 4.5, 11, lc), x, 0, -21.5)); g.add(at(box(2.2, 0.8, 7, lc), x, 2.75, -22, -0.18, 0, 0)); });
-  g.add(at(rbox(12.4, 7, 7, 1, lc), 0, 0.4, -29.5));                                 /* the duplex clip */
+  /* the LC duplex plug: two latched LC bodies, beige multimode or blue single-mode, on their clip; the boot; the cord */
+  const lc = mat(o.plug || (smf ? 0x2f63c4 : 0xd9cdb0), { rough: 0.42 }), clipM = mat(o.plug || (smf ? 0x2a58b0 : 0xcfc2a2), { rough: 0.45 });
+  [-3.125, 3.125].forEach(function (x) {
+    g.add(at(box(4.5, 4.5, 11, lc), x, -0.2, -21.5));
+    const lever = box(2.4, 0.7, 8, lc); lever.position.set(x, 2.55, -21.4); lever.rotation.x = -0.2; g.add(lever);   /* the latch lever */
+    g.add(at(box(2.4, 1.4, 1.2, lc), x, 3.15, -25.1));                                /* its thumb pad */
+  });
+  g.add(at(rbox(12.4, 7, 7, 1, clipM), 0, 0.2, -29.5));                               /* the duplex clip */
+  g.add(at(rbox(6.2, 1.6, 6, 0.7, clipM), 0, 4.2, -28.6, -0.15, 0, 0));               /* its trigger */
   const L = 22, geo = tubeVar(new THREE.LineCurve3(V(0, 0, -33), V(0, 0, -33 - L)), { n: 80, m: 24, up: V(0, 1, 0),
     radius: function (t) { const zz = t * L, r = THREE.MathUtils.lerp(4.2, 2.0, zz / L) + (zz > 4 && Math.sin(zz * 2.2) > 0.4 ? -0.3 : 0); return [r * 1.25, r]; } });
-  g.add(new THREE.Mesh(geo, lc));
-  g.userData.exitZ = -33 - L + 2; g.userData.cable = { r: 1.6, flat: true, color: jc, text: o.text || "OM3 50/125 µm  ·  LC-LC DUPLEX  ·  LSZH", ink: "rgba(30,30,30,0.5)" };
+  g.add(new THREE.Mesh(geo, clipM));
+  g.userData.exitZ = -33 - L + 2; g.userData.cable = { r: 1.6, flat: true, color: jc, text: o.text || (smf ? "OS2 9/125 µm  ·  LC-LC DUPLEX  ·  LSZH" : "OM3 50/125 µm  ·  LC-LC DUPLEX  ·  LSZH"), ink: "rgba(30,30,30,0.5)" };
   return g;
 }
 
@@ -458,3 +494,4 @@ export function techLaptop(o = {}) {
   }
   return named(g, "device:Your laptop", { type: "laptop", w: 324, h: 230, d: 226 });
 }
+export { shapeRR, slotHole, inkPlane, usbIcon, powerIcon };   /* the drawing helpers, shared with the rack gear (rack-gear.js) */

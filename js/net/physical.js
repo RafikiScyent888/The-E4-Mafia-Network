@@ -9,7 +9,7 @@ import { prompt } from "./cmd.js";
 import { POE, SFP_MODULES } from "./sim.js";
 
 /* the model each device is drawn with (the old router in HOME-10 is a home router too) */
-export const MODEL_OF = { modem: "modem", router: "router", rogue: "router", switch: "switch", pc: "pc", laptop: "laptop", intruder: "laptop", printer: "printer", camera: "camera", tv: "tv", mesh: "mesh", injector: "injector", meet: "switch", mpc: "pc", mgr: "pc", hire: "pc", bpc: "pc", sd1: "pc", hd1: "pc", bn1: "pc", bn2: "pc", fin: "pc", tr1: "pc", tr2: "pc", cl1: "pc", cl2: "pc", pr1: "printer", pr3: "printer" };   /* the campus's desks and printers too */   /* the office's meeting room (SO-04): an old 5-port switch in the same housing, and a desktop */
+export const MODEL_OF = { printer2: "labelPrinter", modem: "modem", router: "router", rogue: "router", switch: "switch", pc: "pc", laptop: "laptop", intruder: "laptop", printer: "printer", camera: "camera", tv: "tv", mesh: "mesh", injector: "injector", meet: "switch", mpc: "pc", mgr: "pc", hire: "pc", bpc: "pc", sd1: "pc", hd1: "pc", bn1: "pc", bn2: "pc", fin: "pc", tr1: "pc", tr2: "pc", cl1: "pc", cl2: "pc", pr1: "printer", pr3: "printer" };   /* the campus's desks and printers too */   /* the office's meeting room (SO-04): an old 5-port switch in the same housing, and a desktop */
 
 /* each model's network ports: the name printed on the model, and the sim's port at that device */
 const PORTS = {
@@ -35,17 +35,26 @@ const PORTS = {
   /* the dome cameras (SB-J5): the waterproof RJ45 coupler on the end of each one's pigtail */
   domeCeiling: [["LAN", "LAN"]], domeWall: [["LAN", "LAN"]],
   /* the closet cabinet (SB-J6): no ports of its own; what it holds has them */
-  cabinet: [], cabinetOpen: []
+  cabinet: [], cabinetOpen: [],
+  /* the campus's layer 3 switch (MSW-3900X): the same ports as the office's switch, SFP 25 to 28 printed under its slots */
+  l3sw: Array.from({ length: 24 }, function (_, i) { return [String(i + 1), String(i + 1)]; }).concat([["CONSOLE", "CONSOLE"], ["SFP1", "SFP1"], ["SFP2", "SFP2"], ["SFP3", "SFP3"], ["SFP4", "SFP4"]]),
+  /* the firewall (FW-2110): GE 0/0 to GE 0/7 printed over and under its ports, CONSOLE */
+  fw: Array.from({ length: 8 }, function (_, i) { return ["GE 0/" + i, "Gi0/" + i]; }).concat([["CONSOLE", "CONSOLE"]]),
+  /* a rack server: ports 1 to 4 on its back, eno1 to eno4 */
+  server: [1, 2, 3, 4].map(function (n) { return [String(n), "eno" + n]; }),
+  /* SB-14's label printer: NETWORK on its back */
+  labelPrinter: [["NETWORK", "NET"]]
 };
 /* what the installer wrote on the panel's tabs, from his map */
 const TAB = { front: "FRONT", open: "OPEN", manager: "MGR", meeting: "MEET" };
 const INJ = { injector: true, injectorDual: true };
-const SAY_PORT = { brouter: function (p) { return p === "CONSOLE" ? "CON (console)" : "Port GE " + p.slice(2) + (+p.slice(4) >= 8 ? " (SFP slot)" : "") + ", " + p; }, switch: function (p) { return "Port " + p; }, switch8: function (p) { return "Port " + p; }, msw: function (p) { return /^\d+$/.test(p) ? "Port " + p : p; }, rack: function (p) { return "Patch panel port " + p.slice(1); } };
+const SAY_PORT = { fw: function (p) { return p === "CONSOLE" ? "CONSOLE (console)" : "Port " + p + ", " + p.replace("GE ", "Gi"); }, server: function (p) { return "Port " + p + " (eno" + p + ") on its back"; }, labelPrinter: function () { return "NETWORK, on its back"; }, brouter: function (p) { return p === "CONSOLE" ? "CON (console)" : "Port GE " + p.slice(2) + (+p.slice(4) >= 8 ? " (SFP slot)" : "") + ", " + p; }, switch: function (p) { return "Port " + p; }, switch8: function (p) { return "Port " + p; }, msw: function (p) { return /^\d+$/.test(p) ? "Port " + p : p; }, rack: function (p) { return "Patch panel port " + p.slice(1); } };
+SAY_PORT.l3sw = function (p) { return /^\d+$/.test(p) ? "Port " + p : /^SFP\d$/.test(p) ? "SFP " + (24 + +p.slice(3)) + " (gi0/" + (24 + +p.slice(3)) + ")" : p; };   /* its slots by the numbers printed under them */
 
 export function physicalState(sim, id) {
   const x = sim.d[id]; if (!x) return null;
-  if (x.fw) return null;   /* the firewall (Level 5, work order 6): its model waits for photographs of a real one; its Physical tab says so */
-  const model = x.kind === "patchpanel" ? "rack" : x.kind === "jack" ? "wallplate" : x.kind === "injector" ? (x.dual ? "injectorDual" : "injector") : x.kind === "mswitch" ? "msw" : x.kind === "brouter" ? "brouter" : x.kind === "bap" ? "ceilingAP" : x.kind === "dcam" ? (x.mount === "ceiling" ? "domeCeiling" : "domeWall") : x.kind === "techlaptop" ? "techlaptop" : x.kind === "cabinet" ? (x.open ? "cabinetOpen" : "cabinet") : x.kind === "switch" && x.ports === 8 ? "switch8" : x.kind === "ont" ? "ont" : MODEL_OF[id]; if (!model) return null;   /* build mode's PoE+ injector is the dual-port one; the office has the managed switch and an old 8-port */
+  /* the firewall, the rack servers, the campus's layer 3 switch and SB-14's label printer: built from the owner's photographs of 7 December 2026 */
+  const model = x.fw ? "fw" : x.kind === "server" ? "server" : x.kind === "patchpanel" ? "rack" : x.kind === "jack" ? "wallplate" : x.kind === "injector" ? (x.dual ? "injectorDual" : "injector") : x.kind === "mswitch" ? (x.sw && x.sw.os === "l3switch" ? "l3sw" : "msw") : x.kind === "brouter" ? "brouter" : x.kind === "bap" ? "ceilingAP" : x.kind === "dcam" ? (x.mount === "ceiling" ? "domeCeiling" : "domeWall") : x.kind === "techlaptop" ? "techlaptop" : x.kind === "cabinet" ? (x.open ? "cabinetOpen" : "cabinet") : x.kind === "switch" && x.ports === 8 ? "switch8" : x.kind === "ont" ? "ont" : MODEL_OF[id]; if (!model) return null;   /* build mode's PoE+ injector is the dual-port one; the office has the managed switch and an old 8-port */
   const ports = [], leds = [], says = [], opts = {};
   /* the device an injector output powers right now (its PoE light lit), or null */
   const feeds = function (port) { const c = sim.cableAt(id, port); if (!c) return null; const o = c.a.dev === id ? c.b.dev : c.a.dev; return sim.d[o] && sim.d[o].poe && sim.on(o) && sim.poeSource(o) === x ? o : null; };
@@ -85,8 +94,9 @@ export function physicalState(sim, id) {
     L("POWER", "Power", on ? "on" : "off");
     if (x.print) { opts.title = x.print[0]; opts.under = x.print.slice(1); }
     opts.plugged = ports.map(function (p) { return p.plug !== "none"; });
-  } else if (model === "msw") {
-    L("SYSTEM", "SYSTEM", on ? "on" : "off"); L("POWER", "POWER", on ? "on" : "off"); L("PSU", "Power supply", on ? "on" : "off"); L("FAN", "Fan", on ? "on" : "off");
+  } else if (model === "msw" || model === "l3sw") {
+    L("SYSTEM", model === "l3sw" ? "STATUS" : "SYSTEM", on ? "on" : "off"); L("POWER", "POWER", on ? "on" : "off"); L("PSU", "Power supply", on ? "on" : "off"); L("FAN", "Fan", on ? "on" : "off");
+    if (model === "l3sw") L("SYST", "SYST", on ? "on" : "off");
     opts.plugged = ports.slice(0, 24).map(function (p) { return p.plug !== "none"; }); opts.console = ports[24].plug !== "none";
     /* the SFP slots (SO-10): a module drawn wherever the switch has one, its bail latch the module's colour, with its cord when a
        fibre is in it (SO-J10: a module just put in has none) */
@@ -95,6 +105,17 @@ export function physicalState(sim, id) {
     opts.sfpBare = [0, 1, 2, 3].map(function (k) { return !!slot(k) && !corded(k); });
     opts.sfpBail = [0, 1, 2, 3].map(function (k) { const m = slot(k); return m ? (m.bail === "blue" ? 0x2f6fd0 : 0x1d1e21) : null; });
     opts.sfpText = [0, 1, 2, 3].map(function (k) { const c = sim.cableAt(id, "SFP" + (k + 1)); return c && c.jacket ? c.jacket + "  ·  LC-LC DUPLEX" : null; });
+  } else if (model === "fw") {   /* the firewall: power and status lit while it runs; no standby pair, so HA dark; no alarm */
+    L("POWER", "POWER", on ? "on" : "off"); L("STATUS", "STATUS", on ? "on" : "off"); L("HA", "HA", "off"); L("ALARM", "ALARM", "off", "red");
+    opts.plugged = ports.slice(0, 8).map(function (p) { return p.plug !== "none"; }); opts.lights = ports.slice(0, 8).map(function (p) { return p.lights === "green"; }); opts.console = ports[8].plug !== "none";
+  } else if (model === "server") {   /* a rack server: its lights, its ports on the back, its name and address on the front display */
+    const net = on && ports.some(function (p) { return p.link; }), a1 = on ? sim.addr(id) : null;   /* the display shows the address it has now, as a real one does */
+    L("PWR", "PWR", on ? "on" : "off"); L("HDD", "HDD", on ? "on" : "off"); L("NET", "NET", net ? "on" : "off"); L("ID", "ID", "off", "blue"); L("PSU", "Power supplies", on ? "on" : "off");
+    opts.plugged = ports.map(function (p) { return p.plug !== "none"; }); opts.lights = ports.map(function (p) { return p.lights === "green"; }); opts.on = on;
+    opts.lcd = on ? [x.host || id, (a1 && a1.ip) || "no address"] : ["", ""];
+  } else if (model === "labelPrinter") {   /* SB-14's label printer: its power light and its port's lights */
+    L("POWER", "POWER", on ? "on" : "off");
+    opts.cable = ports[0].plug !== "none"; opts.link = ports[0].link; opts.on = on;
   } else if (model === "brouter") {
     /* the business router: its status lights, each copper port's plug and lights, the SFP slots' modules and their LNK/ACT lights, the console cable */
     const act = on && ports.some(function (p) { return p.link; });
@@ -195,7 +216,7 @@ export function physicalState(sim, id) {
   }
   if (model === "wallplate") { says.push("A data/voice wall plate: nothing plugged into its ETHERNET or TELEPHONE jack. Its run goes back through the wall to the closet."); return { id: id, model: model, label: x.label, ports: ports, leds: leds, opts: opts, says: says }; }
   ports.forEach(function (p) {
-    if (model === "laptop" || model === "mesh" || model === "msw" || model === "brouter" || model === "techlaptop") { if (p.plug === "none") return; }
+    if (model === "laptop" || model === "mesh" || model === "msw" || model === "l3sw" || model === "fw" || model === "server" || model === "brouter" || model === "techlaptop") { if (p.plug === "none") return; }
     if (model === "techlaptop" && p.name === "USB-C") { const c = sim.cableAt(id, "USB-C"), o = c && (c.a.dev === id ? c.b.dev : c.a.dev); says.push("USB-C: the USB serial adapter is plugged in, its console cable running to the " + (o ? sim.d[o].label.replace(/^([A-Z])(?=[a-z]+(\s|$))/, function (m) { return m.toLowerCase(); }) : "switch") + "'s CONSOLE port."); return; }
     let s = p.label + ": ";
     if (p.coax) s += p.plug === "in" ? "the coax connector is screwed on snugly." : "the coax connector is loose, backed off its thread.";
@@ -212,21 +233,22 @@ export function physicalState(sim, id) {
   if (model === "laptop" && ports[0].plug === "none") says.push("ETHERNET: empty (this laptop is on Wi-Fi). On screen: Command Prompt, waiting for a command.");
   if (model === "techlaptop") { if (ports[0].plug === "none") says.push("ETHERNET: empty."); if (ports[1].plug === "none") says.push("USB-C: empty (the console cable isn't plugged in)."); says.push("On screen: " + opts.title.replace(/\s+\u00b7\s+/g, ", ") + (x.tftp.on ? ". " + opts.screen.filter(Boolean).join(". ") + "." : ".")); }
   if (model === "mesh") says.push("No network cables: it reaches the router over Wi-Fi.");
-  if (model === "msw") Object.keys(x.sfp || {}).forEach(function (k) { const m = x.sfp[k] && SFP_MODULES[x.sfp[k]]; if (m) says.push(k + ": a module, its label " + m.label + ", its bail latch " + m.bail + "."); });
+  if (model === "msw" || model === "l3sw") Object.keys(x.sfp || {}).forEach(function (k) { const m = x.sfp[k] && SFP_MODULES[x.sfp[k]], n = +k.slice(3); if (m) says.push((model === "l3sw" ? "SFP " + (24 + n) + " (gi0/" + (24 + n) + ")" : k) + ": a module, its label " + m.label + ", its bail latch " + m.bail + "."); });
   if (model === "ont") says.push("Printed on its front: FIBER ONT, BUSINESS TERMINAL. The provider's fibre is in its FIBER PORT underneath.");   /* the photographed home ONT's housing (the owner, 1 December 2026) */
   if (model === "brouter") { [8, 9].forEach(function (n) { const m = x.sfp && x.sfp["Gi0/" + n] && SFP_MODULES[x.sfp["Gi0/" + n]]; if (m) says.push("GE 0/" + n + ": a module, its label " + m.label + ", its bail latch " + m.bail + "."); }); if (!ports.some(function (p) { return p.plug !== "none"; })) says.push("Nothing plugged into it yet."); says.push("Printed on the front: BUSINESS ROUTER, MODEL: BR-4200; WAN 0/8 and WAN 0/9 over the SFP slots. Its settings are on its command line, not on lights or buttons."); }
   const cab = (model === "msw" || model === "brouter") && sim.d.cab && sim.d.cab.holds.indexOf(id) >= 0 ? sim.d.cab : null;   /* in the closet cabinet (SB-J6) */
   if (cab) says.push("It's in the closet cabinet: the door is " + (cab.open ? "open, so its ports can be reached." : (cab.locked ? "shut and locked" : "shut") + ", so its ports can't be reached until the door is opened."));
   if (model === "msw") { if (!ports.some(function (p) { return p.plug !== "none"; })) says.push("Nothing plugged into it yet."); says.push("Printed on the front: MANAGED SWITCH 24-PORT + 4 SFP, MODEL: MSW-2800G. Its settings are on its command line, not on lights or buttons."); }
+  if (model === "l3sw") { if (!ports.some(function (p) { return p.plug !== "none"; })) says.push("Nothing plugged into it yet."); says.push("Printed on the front: LAYER 3 MANAGED SWITCH, MODEL: MSW-3900X. Its four fibre slots are SFP 25 to SFP 28 (gi0/25 to gi0/28). Its settings are on its command line, not on lights or buttons."); }
+  if (model === "fw") { if (!ports.some(function (p) { return p.plug !== "none"; })) says.push("Nothing plugged into it yet."); says.push("Printed on the front: FW-2110, SECURITY APPLIANCE. Its eight network ports are GE 0/0 to GE 0/7; its two SFP+ cages hold dust plugs. Its settings are on its command line."); }
+  if (model === "server") { says.push(on ? "On its front display: " + opts.lcd[0] + ", " + opts.lcd[1] + "." : "No power: its front display is dark."); if (!ports.some(function (p) { return p.plug !== "none"; })) says.push("No network cables in its ports yet."); says.push("Its network ports are on its back, ports 1 to 4 (eno1 to eno4), beside the management port; both power supplies are corded."); }
+  if (model === "labelPrinter") says.push("A desktop label printer on the counter, a roll of labels in its bay. Its network port is on its back; nothing on it gives its address: that's on its control panel page.");
   if (x.labelText) says.push("Its label: " + x.labelText + ".");
   if (model === "printer") says.push("Control panel screen: " + opts.screen.status + ", IP address " + opts.screen.ip + ".");
   if (model === "tv") says.push("Screen: Network Status, wired (LAN) " + (opts.screen.connected ? "connected" : "not connected") + "; " + opts.screen.rows.slice(0, 3).map(function (r) { return r[0] + " " + r[1]; }).join("; ") + ".");
   if (model === "camera") { says.push("Printed beside its port: " + (x.draw > POE.af.pd ? "PoE+ 802.3at, up to " + x.draw + " W (heater on)" : "PoE 802.3af") + " (it takes its power down the cable). Its label gives the model and says the address is set by DHCP; the hardware address is covered."); if (!on) says.push("No power: the camera is dark."); else if (sim.poeShort(id)) says.push("Its status light blinks amber: running on limited power."); }
   if (model === "injector") says.push("Its label: " + (x.std === "passive" ? "SINGLE-PORT PASSIVE PoE INJECTOR, OUTPUT 24V ⎓ 1A" : x.std === "at" ? "SINGLE-PORT GIGABIT PoE+ INJECTOR, IEEE 802.3at, OUTPUT 54V ⎓ 0.56A (30W)" : "SINGLE-PORT GIGABIT PoE INJECTOR, IEEE 802.3af, OUTPUT 48V ⎓ 0.32A (15.4W)") + ".");
   if (model === "injectorDual") says.push("Its label: DUAL-PORT GIGABIT PoE+ INJECTOR, IEEE 802.3at. Total PoE power budget DC 54V ⎓ 1.1A (60W); port max DC 54V ⎓ 0.56A (30W). Each DATA IN carries on only to the DATA + POWER OUT with the same number.");
-  /* the campus's layer 3 switch (MSW-3900X): photographs of it haven't come yet (asked for 15 November 2026), so it's drawn with the
-     MSW-2800G's model, the ports and lights where this switch has them, and the words say so: never passed off as its own */
-  if (model === "msw" && x.sw && x.sw.os === "l3switch") says.unshift("Drawn with the MSW-2800G's model until photographs of the MSW-3900X come: its ports and lights are in the same places, so what they show is this switch's.");
   return { id: id, model: model, label: x.label, ports: ports, leds: leds, opts: opts, says: says };
 }
 

@@ -160,3 +160,34 @@ test("HOME-13: the injector's unplugged adapter or its passive label shows, the 
   }
   assert.equal(seen.size, 2);
 });
+
+/* The owner's photographs of 7 December 2026: the firewall, the rack servers, the campus's layer 3 switch and SB-14's label printer each
+   get their own model, set from the simulation, and say so in words: never the stand-in's words again */
+import * as TE from "../js/tickets/engine.js";
+import { ENTERPRISE_TICKETS } from "../js/tickets/enterprise.js";
+import { BUSINESS_TICKETS } from "../js/tickets/business.js";
+test("the firewall, the rack servers, the layer 3 switches and the label printer: their own models, lights and words from the simulation", () => {
+  const T = TE.open(ENTERPRISE_TICKETS.find((d) => d.id === "EN-10"), 11), sim = T.sim;
+  const F = physicalState(sim, "fw");
+  assert.equal(F.model, "fw"); assert.deepEqual(F.leds.map((l) => l.role + ":" + l.state), ["POWER:on", "STATUS:on", "HA:off", "ALARM:off"]);
+  F.ports.slice(0, 8).forEach((p, i) => { const c = sim.cableAt("fw", "Gi0/" + i); assert.equal(p.plug !== "none", !!c, "GE 0/" + i + " drawn as the simulation cables it"); });
+  assert.match(F.says.join(" "), /Printed on the front: FW-2110, SECURITY APPLIANCE/);
+  for (const id of ["fsrv", "bksrv", "web", "hv1"]) {
+    const S = physicalState(sim, id), x = sim.d[id], ip = sim.addr(id).ip;
+    assert.ok(/^\d+\.\d+\.\d+\.\d+$/.test(ip), id + " has an address");
+    assert.equal(S.model, "server", id); assert.deepEqual(S.opts.lcd, [x.host, ip], id + ": its display shows its own name and the address it has now");
+    S.ports.forEach((p, i) => assert.equal(p.plug !== "none", !!sim.cableAt(id, "eno" + (i + 1)), id + " port " + (i + 1)));
+    assert.match(S.says.join(" "), new RegExp("On its front display: " + x.host));
+  }
+  for (const id of ["dist1", "core1", "anxc", "spine1", "leaf2"]) {
+    const S = physicalState(sim, id); assert.equal(S.model, "l3sw", id);
+    assert.ok(!/Drawn with the MSW-2800G/.test(S.says.join(" ")), id + ": the stand-in's words are gone");
+    assert.match(S.says.join(" "), /LAYER 3 MANAGED SWITCH, MODEL: MSW-3900X/);
+  }
+  assert.equal(physicalState(sim, "acc1").model, "msw", "an access switch is still the office's managed switch");
+  assert.match(physicalState(sim, "anxc").says.join(" "), /SFP 25 \(gi0\/25\): a module, its label 1000BASE-LX/, "the Annex core's slot said by the number printed under it");
+  const B = TE.open(BUSINESS_TICKETS.find((d) => d.id === "SB-14"), 11), L = physicalState(B.sim, "printer2");
+  assert.equal(L.model, "labelPrinter"); assert.equal(L.ports[0].plug, "in"); assert.equal(L.opts.link, true);
+  B.sim.apply({ t: "unplug", cable: B.sim.cablesOf("printer2")[0].id, end: B.sim.cablesOf("printer2")[0].a.dev === "printer2" ? "a" : "b" });
+  const L2 = physicalState(B.sim, "printer2"); assert.equal(L2.ports[0].plug, "out"); assert.equal(L2.opts.link, false, "unplugged: its link light dark");
+});

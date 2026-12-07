@@ -14,6 +14,7 @@ import * as END from "../assets/models/endpoints.js";
 import * as TOOL from "../assets/models/tools.js";
 import * as OFF from "../assets/models/office-gear.js";
 import * as BIZ from "../assets/models/business-gear.js";
+import * as RACK from "../assets/models/rack-gear.js";
 
 /* how a cable lies on the bench behind its plug: [x, y, dz] back from the jacket's end, dropping to the bench */
 const RUN_L = [[0, -0.6, 8], [0, -2.0, 18], [-3, -2.55, 34], [-14, -2.55, 62], [-36, -2.55, 100], [-64, -2.55, 140]];
@@ -21,6 +22,26 @@ const RUN_R = [[0, -0.6, 8], [0, -2.0, 18], [3, -2.55, 34], [14, -2.55, 62], [36
 const RUN_SIDE = [[0, -0.6, 8], [0, -2.0, 18], [0.5, -2.55, 40], [2, -2.55, 80], [3, -2.55, 120]];
 const RUN_L11 = [[0, -0.6, 6], [0, -1.8, 14], [-3, -2.4, 28], [-12, -2.4, 54], [-30, -2.4, 90], [-56, -2.4, 130]];
 const MODELS = [
+  { id: "l3sw", view: [0.0, 0.16, 1], light: [0.4, 1.3, 1.0], frame: [-245, 0, 120, 245, 50, 160], group: "Rack gear (7 December 2026)", name: "Layer 3 switch (MSW-3900X), as photographed", build: function () { return RACK.l3Switch({ plugged: Array.from({ length: 24 }, function () { return false; }) }); },
+    photo: "From your photo of the 24-port switch with four fibre slots, front (7 December 2026).", shows: ["The black 1U front and black ears", "POWER, STATUS, FAN, MODE, SYST, the console port and the PSU light", "24 ports in two blocks, odd on top, even below", "The four SFP slots, 25 to 28"] },
+  { id: "l3sw-cabled", view: [0.42, 0.42, 1], light: [0.5, 1.3, 1.0], frame: [-250, 0, -160, 250, 50, 300], group: "Rack gear (7 December 2026)", name: "Layer 3 switch, cabled", build: function () { return RACK.l3Switch({ plugged: Array.from({ length: 24 }, function (_, i) { return i < 4 || i === 9; }), sfp: [0xf2c200, null, null, null], sfpBail: [0x2f6fd0, null, null, null], console: true }); },
+    photo: "The same switch as the campus has it: patch cords, a single-mode fibre, the console cable.", shows: ["Cords in ports 1 to 4 and 10", "A blue-latched LX module with a yellow cord in SFP 25"] },
+  { id: "fw", view: [0.0, 0.16, 1], light: [0.4, 1.3, 1.0], frame: [-245, 0, 110, 245, 50, 150], group: "Rack gear (7 December 2026)", name: "Firewall (FW-2110), as photographed", build: function () { return RACK.firewall({ plugged: [false, false, false, false, false, false, false, false] }); },
+    photo: "From your photo of the firewall appliance, front (7 December 2026).", shows: ["The grey chassis, charcoal front, black ears", "POWER, STATUS, HA, ALARM; the power button", "CONSOLE, USB, eight ports GE 0/0 to 0/7, two SFP+ cages with dust plugs"] },
+  { id: "fw-cabled", view: [0.42, 0.42, 1], light: [0.5, 1.3, 1.0], frame: [-250, 0, -160, 250, 50, 300], group: "Rack gear (7 December 2026)", name: "Firewall, cabled", build: function () { return RACK.firewall({ console: true }); },
+    photo: "As the enterprise has it: outside, inside and the screened subnet cabled.", shows: ["Cables in GE 0/0 to 0/2", "The console cable"] },
+  { id: "srv", view: [-0.62, 0.3, 1], light: [0.4, 1.3, 1.0], frame: [-245, 0, 280, 245, 90, 340], group: "Rack gear (7 December 2026)", name: "Rack server (2U), as photographed", build: function () { return RACK.rackServer({ lcd: ["rit-files", "10.20.30.10"] }); },
+    photo: "From your photo of the 2U rack server, front (7 December 2026).", shows: ["The controls, the display with the server's name and address", "The top grille", "Eleven drive bays and a vent"] },
+  { id: "srv-rear", view: [0.5, 0.3, -1], light: [0.5, 1.3, -1.0], frame: [-245, 0, -360, 245, 90, -300], group: "Rack gear (7 December 2026)", name: "Rack server, rear (not in the photo)", build: function () { return RACK.rackServer({ lcd: ["rit-files", "10.20.30.10"] }); },
+    photo: "The rear isn't in the photo: drawn as usual for a server like it.", shows: ["Ports 1 to 4 (eno1 to eno4), MGMT, VGA, serial, USB", "Two power supplies with their cords"] },
+  { id: "lp", view: [0.9, 0.5, 1], light: [0.5, 1.3, 1.0], frame: [-90, 0, -110, 90, 150, 140], group: "Rack gear (7 December 2026)", name: "Label printer, as photographed", build: function () { return RACK.labelPrinter({ link: true }); },
+    photo: "From your photo of the label printer (7 December 2026).", shows: ["The black body, grey sides with their ovals", "The roll on its spindle with its clear flange", "The power light, the lit button, FEED", "A label coming out of the slot"] },
+  { id: "lp-back", view: [0.6, 0.35, -1], light: [0.5, 1.3, -1.0], frame: [-90, 0, -130, 90, 80, -60], group: "Rack gear (7 December 2026)", name: "Label printer, its back (not in the photo)", build: function () { return RACK.labelPrinter({ link: true }); },
+    photo: "The back: this one is on the network, so it has an Ethernet port (the photo's is USB).", shows: ["NETWORK with its lights, the adapter's socket, both cords"] },
+  { id: "sfp2", view: [0.55, 0.55, 1], light: [0.5, 1.3, 1.0], frame: [-36, 0, -40, 36, 12, 24], group: "Rack gear (7 December 2026)", name: "SFP+ modules, as photographed", build: function () { return RACK.sfpPair(); },
+    photo: "From your photo of two SFP+ modules (7 December 2026).", shows: ["The brushed bodies, their labels, the windows and spring fingers", "The LC receptacles with their ceramic sleeves", "The wire bails, blue (single-mode) and black (multimode) sleeves"] },
+  { id: "lccord", view: [0, 0.32, 1], light: [0.5, 1.3, 1.0], frame: [-150, 0, -140, 150, 20, 230], group: "Rack gear (7 December 2026)", name: "LC duplex cord (OM3), as photographed", build: function () { return RACK.lcCordCoil(); },
+    photo: "From your photo of the coiled aqua cord (7 December 2026).", shows: ["The aqua OM3 jacket, coiled, four ties", "Its print", "LC duplex at both ends (the photo's SC and LC mix isn't a real cord)"] },
   { id: "modem", view: [0.95, 0.42, -1.0], light: [0.6, 1.3, -1.0], frame: [-60, 0, -110, 60, 180, 90], group: "Network gear", name: "Cable modem", build: GEAR.cableModem,
     photo: "From your photo of the cable modem, front and back, cables plugged in as photographed.",
     shows: ["The rounded top, the glossy face: POWER, DS, US (green), ONLINE (blue), LINK/ACT", "Back: the label (serial and MAC covered), CABLE IN with the white coax screwed on, the yellow ETHERNET port with its yellow cable, RESET, the power cord", "Vent rows near the top of each side, the slatted panel below them"],

@@ -3017,7 +3017,11 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
       if (a.line === "^X") { await p.press(".term .nano-text", "Control+x"); await p.waitForTimeout(40); return; }
       return type(p, a.line);
     }
-    if (a.t === "cmd" && !a.cli) { if ((await p.$eval("#devtabs [aria-pressed=true]", (n) => n.dataset.d).catch(() => "")) !== a.dev) { await dev(p, a.dev); await tab(p, "Command Prompt"); } return type(p, a.line); }
+    if (a.t === "cmd" && !a.cli) {   /* a desk's own Command Prompt: back to that tab when another of the same device's tabs is open (the field laptop's Secure client, EN-J8) */
+      if ((await p.$eval("#devtabs [aria-pressed=true]", (n) => n.dataset.d).catch(() => "")) !== a.dev) { await dev(p, a.dev); await tab(p, "Command Prompt"); }
+      else if (!(await p.$('.win-tabs button[aria-selected="true"]:text-is("Command Prompt")'))) await tab(p, "Command Prompt");
+      return type(p, a.line);
+    }
     if (a.t === "lay") return lay(p, a.a.dev, a.a.port, a.b.dev, a.b.port);   /* the file server's eno3 to the 1F access switch (EN-J2): the Lay form */
     /* the branch (EN-J3): the router out of its box and your laptop carried there (the Place form), a module from the van in each router's slot
        (its Physical tab), the console cable pulled (the runs table), the branch router's own console (your laptop's serial terminal) */
@@ -3111,7 +3115,7 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         if (a.line === "sudo ss -ulpn") { const o = (await term(p)).split("sudo ss -ulpn").pop(); check(/0\.0\.0\.0:514 .*"rsyslogd"/.test(o) && /0\.0\.0\.0:123 .*"chronyd"/.test(o), tag + "sudo ss -ulpn on the file server: rsyslogd on UDP 514 and chronyd on 123, open to the network"); }
         if (a.line === "show ntp status" && !ntp++) check(new RegExp("Clock is synchronized, stratum 3, reference is " + esc(fs) + "\\b").test((await term(p)).split("show ntp status").pop()), tag + "show ntp status on the edge router, over SSH: synchronized to the file server, stratum 3");
       }
-      const tconsole = await term(p);
+      const tconsole = (await p.$(".term pre")) ? await term(p) : "";   /* the last step's terminal: none when it ended on a form (the field laptop's Secure client, EN-J8) */
       check(!refused.test(tconsole), tag + "no line was refused on the file server's console" + (refused.test(tconsole) ? " (" + tconsole.match(refused)[0] + ")" : ""));
       if (job === "EN-J6") check(!/^ERROR:/m.test(tconsole), tag + "no line refused on the console with ERROR:" + (/^ERROR:.*$/m.test(tconsole) ? " (" + tconsole.match(/^ERROR:.*$/m)[0] + ")" : ""));
       if (job === "EN-J1") check((new Set((tconsole.split("tail -n 20").pop().match(/^Nov \d+ [\d:]+ (10\.[\d.]+) \d+: .*%SYS-5-CONFIG_I/gm) || []).map((l) => l.split(" ")[3]))).size >= 5, tag + "tail on the file server: configuration lines arriving from the gear's addresses");

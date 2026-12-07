@@ -699,6 +699,14 @@ test("EN-J6: an interface without a name passes nothing, even with a level and a
   const pk = { proto: "tcp", src: "10.0.0.5", dst: "8.8.8.8", port: 443, sport: 50443 };
   assert.deepEqual(FW.fwVerdict(r, g0, g1, pk, false), { ok: false, why: "nameif" });
   r.ifs[g0].nameif = "inside"; assert.equal(FW.fwVerdict(r, g0, g1, pk, false).ok, true, "named, higher to lower passes");
+  /* two interfaces at one level pass nothing between them until same-security-traffic is permitted (a Node plant found it untested) */
+  r.ifs[g1].sec = 100; assert.deepEqual(FW.fwVerdict(r, g0, g1, pk, false), { ok: false, why: "same-level" }); r.sameSec = true; assert.equal(FW.fwVerdict(r, g0, g1, pk, false).ok, true);
+});
+
+test("EN-J6: the screened subnet raised to the inside's level, same-level traffic not permitted: nothing crosses between them either way", () => {
+  const s = seeds[0], J = B.open(EJ6, s), p = J.v.plan, W = p.fw; run(J, solve6(J, conSwap(0, "security-level 50", "security-level 100")));
+  const a = J.sim.route("sd1", W.web.ip, { proto: "tcp", port: 443, sport: 50443 }), b = J.sim.route("web", p.srv.fsrv.ip, { proto: "tcp", port: 22, sport: 50022 });
+  assert.equal(a.fail, "blocked"); assert.equal(a.fw, "same-level", "the service desk can't reach the web server"); assert.equal(b.fail, "blocked"); assert.equal(b.fw, "same-level", "nor the web server the file server");
 });
 
 test("EN-J6: other right ways pass: each site's own networks in the list, port numbers for names, the website mapped one to one, a static default as well as OSPF, more inspected", () => {

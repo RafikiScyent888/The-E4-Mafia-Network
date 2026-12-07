@@ -36,7 +36,7 @@ export function open(def, seed) {
 /* rebuild the network for a saved ticket and replay what changed it */
 export function restore(def, saved) {
   const T = open(def, saved.seed);
-  for (const a of saved.net || []) { if (a.t === "cmd" && a.at === undefined) stamp(T.sim, a); apply(T, a, true); T.net.push(a); }   /* progress saved before the log was stamped: stamped as it replays */
+  for (const a of saved.net || []) { if (a.t === "cmd" && a.at === undefined) stamp(T.sim, a); apply(T, a, true); T.net.push(a); }   /* kept as well as replayed, so the next save holds everything done before a reload; progress saved before the log was stamped is stamped as it replays */
   Object.assign(T, { reds: saved.reds || [], struck: saved.struck || [], wrong: saved.wrong || 0, rung: saved.rung || 0, diagnosed: !!saved.diagnosed, proven: !!saved.proven, solved: !!saved.solved, evidence: saved.evidence || [], fixHint: saved.fixHint || 0, notes: saved.notes || "", proofAt: saved.proofAt == null ? null : saved.proofAt });
   T.fixed = def.fixed(T.sim, T.v);
   return T;

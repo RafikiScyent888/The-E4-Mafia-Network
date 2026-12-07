@@ -7,6 +7,8 @@ PLANTS = [
  ("the ONT's ETHERNET light lit with no link", "js/net/physical.js", 'L("ETHERNET", "ETHERNET", eth ? "on" : "off");', 'L("ETHERNET", "ETHERNET", "on");'),
  ("the ONT's Ethernet plug not following the cable", "js/net/physical.js", '  ont: [["ETHERNET", "ETH"]],', '  ont: [],'),
  ("the ONT printed HOME TERMINAL", "js/desk/model3d.js", 'return GEAR.fiberOnt({ sub: o.sub });', 'return GEAR.fiberOnt({});'),
+ ("the label printer left without a Physical tab", "js/net/pages.js", 'k === "ont" || id === "printer2" ? [["physical", "Physical"]] : [];', 'k === "ont" ? [["physical", "Physical"]] : [];'),
+ ("the firewall's runs bent across the next column", "assets/models/rack-gear.js", "bend.concat([[x - 8, 3.05, zb]", "[[x - 20, Y0 + 6, D / 2 + 70]].concat([[x - 8, 3.05, zb]"),
  ("the firewall drawn as the office switch", "js/desk/model3d.js", "fw: { build: function (o) { return RACK.firewall(", "fw: { build: function (o) { return OFF.managedSwitch("),
  ("the firewall's ports read off the wrong interfaces", "js/net/physical.js", 'return ["GE 0/" + i, "Gi0/" + i];', 'return ["GE 0/" + i, "Gi0/" + (7 - i)];'),
  ("the firewall's HA light lit with no standby pair", "js/net/physical.js", 'L("HA", "HA", "off");', 'L("HA", "HA", "on");'),

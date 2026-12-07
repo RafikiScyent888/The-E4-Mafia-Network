@@ -164,8 +164,8 @@ The owner, 10 November 2026: "create a save point here." Where everything stands
   relay. See the CP-J10 notes in "Level 4, the campus" below.
 - **Level 4's tickets went live one at a time, smallest first (the owner's order):** CP-01, CP-02, CP-03, CP-04, CP-05, CP-06, CP-07, CP-08, CP-09, CP-10, CP-11, CP-12, CP-13, CP-14, CP-15 live (23 November to 6 December 2026), each after its own checks on a tree staged from its own commit (unit tests, its drive, its contrast states and plants). **Level 4 is complete: all 10 work orders and 15 tickets, live 6 December 2026, so it no longer carries `planned`.** See "Level 4, the campus" below for each ticket.
 - **The campus ticket cards' backup VLAN row** said "gateway undefined" (the backup VLAN isn't routed, so it has no gateway): it now gives a gateway only where there is one (`js/tickets/campus.js`), and the drive checks that nothing on any ticket card or its records reads undefined, shown to fail on the code before the fix. Live 6 December 2026, on its own. Checks: the campus tickets' unit tests (the new one shown to fail first); the CP-01 drive 132 checks on three campuses; contrast 7 states, 30136 text runs.
-- **Level 5 (Enterprise) goes live a work order at a time, smallest first:** EN-J1 live 6 December 2026 (unit tests 718 of 718, the full drive 9415 checks, the models 223).
-- **Next, in the owner's order:** EN-J2, then the rest of Level 5's work orders, then its 15 tickets. The owner, 17 November 2026: "Please keep building it all out.
+- **Level 5 (Enterprise) goes live a work order at a time, smallest first:** EN-J1 live 6 December 2026 (unit tests 718 of 718, the full drive 9415 checks, the models 223); EN-J2 live 7 December 2026 (unit tests 723 of 723, the full drive 9487 checks, the models 223).
+- **Next, in the owner's order:** EN-J3, then the rest of Level 5's work orders, then its 15 tickets. The owner, 17 November 2026: "Please keep building it all out.
   We will come back and make changes once I go through it." 
 - **The container was rebuilt on 15 November 2026:** the worktrees were made again from the pushed branches, and the browser
   is now Chromium 1243 (`/opt/pw-browsers/chromium`): run the drive, AAA and models tools with `CHROME=/opt/pw-browsers/chromium`.
@@ -4233,6 +4233,53 @@ words until all 25 are built; it opens once the campus is finished (before EN-J1
   the reload. The campus finished block now expects Level 5 open. Contrast: 5 states ("enterprise: EN-J1 ..." and "levels: build, the
   enterprise's work orders"). Plants: `tools/plants-enterprise-node.py` (in a throwaway copy, `SEEDS=1`), `tools/plants-enterprise-page.py`
   (`E4_PIN` and `CHROME` set).
+
+### EN-J2, watching the network: SNMPv3 and a mirrored port (built 26 November 2026, on `save/level5-en2`)
+
+- **The job:** an auditor found the 2019 installer's community strings on every device, one read-write; the security team wants a capture
+  of the service desk PC's traffic. Lines: no community left (causes: a read-write one, then a read-only one); SNMPv3 on all 11 (`GEAR`)
+  with the records' group requiring encryption and the records' user (no group, a group without priv, no user, the user in another group,
+  authentication or privacy not as the records say); polled from the file server as that user at authPriv (only asked with a community;
+  never); informs to the file server when the configuration changes, one from each arrived (no host, another host, v3 traps, another
+  version or user, notifications off, nothing arrived); the service desk PC's port mirrored both ways to a port cabled to the file server's
+  eno3 (eno3 cabled elsewhere, the port shut, no session, a whole VLAN, another port, one direction); the capture saved as the records say
+  (eno3 down, no file, another computer's traffic, one direction); everyone still works; all saved. The starting campus: EN-J1 done, then
+  `monKit` (the records `plan.mon`, eno3 on the file server with no address and down, snmptrapd running for the monitoring user) and the
+  template (`public` on all 11, a read-write community on the access switches, saved).
+- **The gear** (`js/net/swcli.js`, `rtcli.js`): `snmp-server` community, group (v1, v2c, v3 noauth/auth/priv), user (only its keys kept;
+  never in the running configuration, as on the real gear: `show snmp user`), host (traps or informs, version, user or community), enable
+  traps, location, contact, and their `no` forms; `show snmp` (community, group, user, host, engineID). The switch: `monitor session`
+  (source interface or VLAN, both, rx or tx; destination), `show monitor session`, "monitoring" in `show interfaces status`. Leaving
+  configuration mode queues a notification for each host when config notifications are on (`sw.trapq`); `cmd.js` delivers it after the
+  command (`MON.notify`). Pipe filters now take a regular expression, as the real gear does (`| include snmp|monitor`); text that isn't
+  one is taken as typed. `saveConfig` saves a device (for a starting network).
+- **The server** (`js/net/mon.js`, `linux.js`, `svc.js`): the agent (a wrong community gets no answer; v3: Unknown user name, Unsupported
+  security level, Authentication failure, Decryption error, authorizationError for a level under the group's) and its MIB (the system group,
+  the interfaces table); `snmpget`, `snmpwalk`, `snmpbulkwalk` with Net-SNMP's options, `~/.snmp/snmp.conf` defaults and `-On`; snmptrapd
+  (`/etc/snmp/snmptrapd.conf`: createUser, authUser, authCommunity) writing what it accepts to /var/log/syslog (an inform needs no engine ID;
+  a v3 trap does); `tcpdump` (`-i -n -c -w -r -D -Z`, `host`/`arp`/`ip` filters; a SPAN destination's copy of the source's traffic, both
+  ways or one; an ordinary switch port only the switch's own spanning tree and LLDP; a port that's down refuses; without sudo, no
+  permission; it writes as its own user, so `-w` into a home folder is Permission denied, as on Ubuntu); `ip link set eno3 up` for a port
+  netplan doesn't set up; `ls` of /tmp and the home folder; `nano ~/...`. A server's ports come from its own interfaces (`portsOf`).
+- **The logical diagram:** three or more cables between the same two devices now sit either side of the straight line, 22 apart (two
+  keep their old layout, so every earlier drawing is unchanged): the third ran past the file server's tile, its "eno3" on eno2's line.
+- **Checks:** `tests/enterprise-jobs.test.js` EN-J2 (5 tests: the start for the real reason and the walk-through; the gear's and the
+  server's own view; 21 tempting wrong ways; other right ways: `~/.snmp/snmp.conf`, `snmpwalk`, the source without `both`, another spare
+  port, `-Z root`; the ladder, replay, no help naming a passphrase, the user, the group, a community or an address). The drive's Level 5
+  section drives EN-J2 through the page; a `JOB` that isn't a Level 5 work order fails. Contrast: 4 "enterprise: EN-J2" states. Plants:
+  in `tools/plants-enterprise-node.py` and `-page.py`.
+
+### EN-J3, a branch office over a leased line: the design (26 November 2026)
+
+Objectives read 26 November 2026 (Network+ V9 unchanged): point-to-point and hub-and-spoke topologies, fibre, static and dynamic routing
+(OSPF), DHCP, IPv4 subnetting. Serial lines aren't on them, so the leased line is the provider's pair of single-mode dark fibres (about
+8 km) between HQ's data room and the branch's comms cupboard, into the edge router's spare SFP slot (Gi0/9: the router's slots are in the
+simulation already, `fibreUp`) and the branch router's. The work: a 1000BASE-LX module at each end (SX, multimode, gets no link on
+single-mode); the branch router (a BR-4200) from its box, consoled with your laptop carried to the branch, locked as every router here;
+the link's /30 worked out by hand (HQ the first usable, the branch the second); OSPF across it (the branch's LAN advertised, passive on
+the LAN; the link added to the edge router's OSPF); the branch desks' addresses from the file server (a relay on the branch router, a
+subnet for the branch in dhcpd.conf, restarted); the edge router's new port NAT inside (or the branch reaches HQ but not the internet);
+everyone still works; both routers saved. Drawn as its own block, like the Annex, the fibre a labelled stub at each end.
 
 ## Objectives
 

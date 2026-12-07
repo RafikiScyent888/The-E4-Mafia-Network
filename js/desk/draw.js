@@ -267,7 +267,9 @@ export function drawLogical(svg, sim, o) {
     }
     ["x", "y", "text-anchor"].forEach(function (k, i) { t.setAttribute(k, was[i]); });   /* nowhere clear: where it was first put */
   });
-  for (const run of runs) {
+  /* a stub's port name first (EN-J10's drive, 7 December 2026: the data hall's stub up from core switch 1 is too short to find a clear spot
+     once core switch 2's "21" had taken the corner, so its "22" fell back on top of it); a long line's name has room to move along it */
+  for (const run of runs.filter(function (r) { return r.l.to; }).concat(runs.filter(function (r) { return !r.l.to; }))) {
     const l = run.l, k = run.k, A = run.A, B = run.B, L = run.L, ux = run.ux, uy = run.uy;
     if (l.kind === "wifi") continue;
     /* on another cable's line, a port's name or dot reads as that cable's (SB-J4: the trunk's "23" under your laptop's console line) */

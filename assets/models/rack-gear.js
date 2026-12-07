@@ -198,7 +198,12 @@ export function firewall(o = {}) {
   for (let n = 0; n < 8; n++) {
     if (!plugged[n]) continue;
     const x = COLS[Math.floor(n / 2)], p = patch(jacks[n], [0x2f63c4, 0xd0453b, 0x2f9a4c, 0xd6b325][n % 4]);
-    cableFrom(g, p, [[x - 20, Y0 + 6, D / 2 + 70], [x - 60, 3.05, D / 2 + 130], [x - 180, 3.05, D / 2 + 260]], { straight: 24 });
+    /* each run drops inside its own column before it turns along the bench, the top row's further out than the bottom row's, so no
+       cable crosses in front of another port's lights (the bottom row's jacks are upside down, their lights at the bottom edge); then
+       each runs left along the bench close to the faceplate, as dressed in a rack, not out toward whoever's looking */
+    const c = Math.floor(n / 2), J = Y0 + (n % 2 ? BOT : TOP), R = n % 2 ? 10 : 24, z0 = D / 2 + 52, zb = z0 + R + (n % 2 ? 6 : 12) + c * 5;
+    const bend = [30, 60, 90].map(function (deg) { const t = deg * Math.PI / 180; return [x, J - R + R * Math.cos(t), z0 + R * Math.sin(t)]; });
+    cableFrom(g, p, bend.concat([[x - 8, 3.05, zb], [x - 44, 3.05, zb + 4], [-262, 3.05, zb + 6]]), { straight: 10 });   /* the plug and boot reach 41 mm out: the bend starts past them */
   }
   if (o.console) { const cp = plugInto(con, rj45Plug({ standard: "T568B", boot: 0xa9adb2, jacket: 0xa9adb2 })); cableFrom(g, cp, [[-124, Y0 + 10, D / 2 + 70], [-140, 3.05, D / 2 + 130], [-190, 3.05, D / 2 + 260]], { straight: 24 }); }
   return named(g, "device:Firewall", { type: "firewall", w: W + 42.6, h: H + Y0, d: D });

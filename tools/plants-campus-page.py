@@ -24,7 +24,7 @@ PLANTS = [
  ("the servers without buttons (CP-J9)", "CP-J9", "js/build/app.js", '"cl1", "cl2", "fsrv", "bksrv", "tech"];', '"cl1", "cl2", "tech"];'),
  ("a rack server without its Console tab (CP-J9)", "CP-J9", "js/net/pages.js", '    server: [["cmd", "Console"]]', '    server: []'),
  ("the servers left off the logical diagram (CP-J9)", "CP-J9", "js/desk/draw.js", '"cl1", "cl2", "fsrv", "bksrv"] : [])', '"cl1", "cl2"] : [])'),
- ("the rack server's Physical tab silent about its model waiting for photographs (CP-J9)", "CP-J9", "js/desk/window.js", '  else if (P.noModel) wrap.appendChild(el("p", { class: "note" }, P.noModel));', ''),
+ ("the rack server's front display not given in words (CP-J9)", "CP-J9", "js/net/physical.js", 'says.push(on ? "On its front display: " + opts.lcd[0] + ", " + opts.lcd[1] + "." : "No power: its front display is dark.");', 'void on;'),
  ("the 2F closet not drawn wider for the backup server (run with PLANJOB=CP-J9)", "plans", "js/desk/draw.js", ', c2: [30, 365, 490, 545], bench: [490, 365, 980, 545] }); return B; };', ' }); return B; };'),
  ("the data room not drawn wider for the file server (run with PLANJOB=CP-J9)", "plans", "js/desk/draw.js", '{ data: [30, 30, 660, 345], svc: [660, 30, 980, 345], c2:', '{ c2:'),
  ("the desks not stepping aside for the servers (run with PLANJOB=CP-J9)", "plans", "js/desk/draw.js", '  if (campus(sim) && L.srv && srvIn(sim, "fsrv")) Object.assign(L, L.srv);', ''),

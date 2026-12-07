@@ -47,6 +47,7 @@ export function renderBoard(host, ctx) {
     box.appendChild(el("p", null, el("b", null, "The proof: "), def.proofText.replace(/^a /, "A ") + "."));
     box.appendChild(el("p", null, el("b", null, "How you worked it (the troubleshooting method):")));
     box.appendChild(el("ol", null, el("li", null, "Identified the problem from the ticket and the evidence (" + T.evidence.length + " findings in your notebook)."), el("li", null, "Established a theory: your diagnosis."), el("li", null, "Tested it against what the devices showed."), el("li", null, "Planned and made the fix, at the source."), el("li", null, "Verified it works: the proof."), el("li", null, "Documented it: your notebook.")));
+    box.appendChild(el("p", null, el("a", { class: "btn", href: "report.html#t=" + encodeURIComponent(def.id) }, "Write your technician's report"), " Every command you typed is in it, in order, with the evidence, the fix and the check that proved it; passwords are never recorded."));
     box.appendChild(el("div", { class: "boardbar" },
       el("button", { type: "button", class: "btn", onclick: function () { ctx.again(); } }, "Try another one like this"),
       ctx.nextId ? el("button", { type: "button", class: "btn ghost", onclick: function () { ctx.go(ctx.nextId); } }, "Next ticket: " + ctx.nextId) : null));

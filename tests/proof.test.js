@@ -70,6 +70,8 @@ test("a finished office work order's report: the client's words, every line met,
   const hid = R.steps.filter((s) => s.said === "The password in it is never recorded").map((s) => s.line);
   assert.ok(hid.indexOf("enable secret ********") >= 0 && hid.indexOf("password ********") >= 0, "the passwords set in configuration lines hidden, the lines kept: " + hid.join(" | "));
   assert.ok(!R.steps.some((s) => s.line === ""), "Enter pressed on its own isn't a step");
+  assert.ok(R.steps.every((s) => s.where), "every step says where it was done: " + JSON.stringify(R.steps.filter((s) => !s.where)));
+  assert.ok(R.steps.some((s) => /^Laid a cable from its USB-C to the managed switch's CONSOLE$/.test(s.said || "")), "the console cable laid, said by its ends: " + R.steps.map((s) => s.said).filter(Boolean).join(" | "));
   assert.ok(R.steps.some((s) => /, over the console cable from /.test(s.where)), "typed on the switch over the console cable: " + R.steps.map((s) => s.where).join(" | "));
   noSecrets(R, J.v.plan, "SO-J1");
 });

@@ -6,6 +6,7 @@ import { prompt, secretNext } from "../net/cmd.js";
 
 /* called with the action before it runs (both engines): the prompt it answers, and whether the terminal was asking for a secret */
 export function stamp(sim, a) {
+  if (a && a.t === "pull" && !a.ends) { const c = (sim.net.cables || []).find(function (k) { return k.id === a.cable; }); if (c) a.ends = [[c.a.dev, c.a.port], [c.b.dev, c.b.port]]; return a; }   /* its ends, while it's still there */
   if (!a || a.t !== "cmd" || !sim.d[a.dev]) return a;
   try { a.at = prompt(sim, a.dev, a.win); } catch (e) { a.at = ""; }
   try { if (secretNext(sim, a.dev, a.win)) a.secret = true; } catch (e) { }
@@ -107,6 +108,9 @@ export function stepsOf(sim, net, known) {
       else if (!String(a.line == null ? "" : a.line).trim()) continue;   /* Enter pressed on its own: to wake a console, or take a default */
       else if (a.text != null) out.push({ where: where, line: redactLine(a.line, known).line, said: "Saved the file in nano" });
       else { const r = redactLine(a.line, known); out.push(r.hid ? { where: where, line: r.line, said: "The password in it is never recorded" } : { where: where, line: a.line }); }
+    } else if ((a.t === "lay" && a.a && a.b) || (a.t === "pull" && a.ends)) {   /* a cable: its two ends, by the names printed on the ports */
+      const e = a.t === "lay" ? [[a.a.dev, a.a.port], [a.b.dev, a.b.port]] : a.ends, lab = function (d) { return (sim.d[d] && sim.d[d].label) || d; };
+      out.push({ where: lab(e[0][0]), line: null, said: (a.t === "lay" ? "Laid a cable from its " : "Pulled the cable from its ") + e[0][1] + " to the " + lowerFirst(lab(e[1][0])) + "'s " + e[1][1] });
     } else if (SAID[a.t]) {
       const x = sim.d[a.dev];
       out.push({ where: (x && x.label) || "", line: null, said: SAID[a.t] });

@@ -10,7 +10,7 @@ import { ENTERPRISE_TICKETS, ENTERPRISE_COMING, enterpriseRecords } from "../tic
 import { LEVELS, isOpen } from "./levels.js";
 import * as E from "../tickets/engine.js";
 import { HELP } from "../net/cmd.js";
-import { load, store, newSeed, dyslexia, el } from "./store.js";
+import { load, store, newSeed, dyslexia, el, stampDay } from "./store.js";
 import { drawLogical, drawPlan, plates } from "./draw.js";
 import { renderWindow, forgetTerminals, focusCmd } from "./window.js";
 import { renderBoard } from "./board.js";
@@ -43,7 +43,7 @@ const ctx = {
   onReplate: function (f) { replateMap = f; },
   act: function (a) {
     const was = ctx.T.solved, r = E.act(ctx.T, a);
-    if (ctx.T.solved && !was) S.solved[ctx.T.def.id] = (S.solved[ctx.T.def.id] || 0) + 1;
+    if (ctx.T.solved && !was) { S.solved[ctx.T.def.id] = (S.solved[ctx.T.def.id] || 0) + 1; stampDay(S, ctx.T.def.id); }
     persist(); renderLive();
     return r;
   },
@@ -51,13 +51,13 @@ const ctx = {
     if (key === "cmd") return;
     const was = ctx.T.solved, proven = ctx.T.proven, partial = ctx.T.partial;
     E.act(ctx.T, { t: "view", dev: dev, key: key });   /* opening a page can prove a fix (a link back at 1 Gb/s, a phone showing internet) */
-    if (ctx.T.solved && !was) S.solved[ctx.T.def.id] = (S.solved[ctx.T.def.id] || 0) + 1;
+    if (ctx.T.solved && !was) { S.solved[ctx.T.def.id] = (S.solved[ctx.T.def.id] || 0) + 1; stampDay(S, ctx.T.def.id); }
     persist(); renderNotebook();
     if (ctx.T.solved !== was || ctx.T.proven !== proven || ctx.T.partial !== partial) { renderBoardNow(); renderLeft(); }
   },
   guess: function (id) {
     const was = ctx.T.solved, r = E.guess(ctx.T, id);
-    if (ctx.T.solved && !was) S.solved[ctx.T.def.id] = (S.solved[ctx.T.def.id] || 0) + 1;
+    if (ctx.T.solved && !was) { S.solved[ctx.T.def.id] = (S.solved[ctx.T.def.id] || 0) + 1; stampDay(S, ctx.T.def.id); }
     persist(); renderBoardNow(); renderLeft();
     const b = document.querySelector('[data-opt="' + id + '"]'); if (b) b.focus({ preventScroll: true });
     return r;

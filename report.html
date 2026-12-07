@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Technician's report · The E4 Mafia Network</title>
+<meta name="description" content="The E4 Mafia Network: your technician's report for a solved ticket or a finished work order, filled in from your own work, to print or save as a PDF.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231e3a8a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/e4.css">
+<link rel="stylesheet" href="css/report.css">
+</head>
+<body data-page="report">
+<header class="rbar">
+  <span class="brand2">THE E4 MAFIA <span>NETWORK</span></span>
+  <nav class="rnav" aria-label="Back to the lab"><a href="index.html">Ticket Desk</a><a href="build.html">Build</a></nav>
+  <span class="spacer"></span>
+  <button id="dys" type="button" aria-pressed="false">Easier reading: off</button>
+</header>
+<main class="rmain" id="main">
+  <div class="rtop">
+    <div>
+      <h1>Your technician's report</h1>
+      <p class="lede">Filled in by the lab from your own saved work. Add your name and your two parts, then print it or save it as a PDF from the print window.</p>
+    </div>
+    <div class="rtools" id="tools" hidden>
+      <label class="f" for="techName">Your name, as it should appear on the report</label>
+      <input id="techName" type="text" autocomplete="name" maxlength="80">
+      <button type="button" class="btn" id="printBtn">Print or save as PDF</button>
+      <p class="small">Your name and your two parts stay in this browser. Nobody sees this report unless you send it.</p>
+    </div>
+  </div>
+  <p id="status" class="rstatus" role="status">Building your report from your saved work. An enterprise ticket takes a few seconds.</p>
+  <article class="paper" id="paper" aria-label="Technician's report" hidden></article>
+</main>
+<footer>Cyber Warrior Program — built by an instructor, for students, to make certification study more interactive. For educational purposes only. Not affiliated with, endorsed by, or sponsored by CompTIA®. All trademarks belong to their respective owners.</footer>
+<script type="importmap">{ "imports": { "three": "./assets/three/three.module.js", "three/addons/": "./assets/three/addons/" } }</script>
+<script type="module" src="js/proof/page.js"></script>
+</body>
+</html>

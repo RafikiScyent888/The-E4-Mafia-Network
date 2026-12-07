@@ -12,7 +12,7 @@ import * as B from "./engine.js";
 import { HELP } from "../net/cmd.js";
 import { portsOf, portName, FIXED_ROOM, runLength, COPPER_MAX } from "../net/sim.js";
 import { ROOMS } from "../net/home.js";
-import { newSeed, dyslexia, el } from "../desk/store.js";
+import { newSeed, dyslexia, el, stampDay } from "../desk/store.js";
 import { drawLogical, drawPlan, plates } from "../desk/draw.js";
 import { renderWindow, forgetTerminals, focusCmd } from "../desk/window.js";
 import { setupInstructor } from "../desk/instructor.js";
@@ -249,7 +249,7 @@ function renderCheck() {
   host.appendChild(el("h2", { id: "ch" }, "Check the job"));
   const body = el("div", { class: "body" }); host.appendChild(body);
   body.appendChild(el("p", null, "The network checks each line of the order itself: real links, real addresses, real traffic, the way the client would find out. Check as often as you like."));
-  body.appendChild(el("div", { class: "boardbar" }, el("button", { type: "button", class: "btn", id: "doCheck", onclick: function () { const was = J.done; B.check(J); if (J.done && !was) S.done[J.def.id] = (S.done[J.def.id] || 0) + 1; persist(); renderCheck(); renderLeft(); const b = $("chres"); if (b) b.focus({ preventScroll: false }); } }, "Check the job")));
+  body.appendChild(el("div", { class: "boardbar" }, el("button", { type: "button", class: "btn", id: "doCheck", onclick: function () { const was = J.done; B.check(J); if (J.done && !was) { S.done[J.def.id] = (S.done[J.def.id] || 0) + 1; stampDay(S, J.def.id); } persist(); renderCheck(); renderLeft(); const b = $("chres"); if (b) b.focus({ preventScroll: false }); } }, "Check the job")));
   if (last) {
     const met = last.res.filter(function (x) { return x.ok; }).length;
     body.appendChild(el("p", { id: "chres", tabindex: "-1", class: "chsum" }, el("b", null, "Check " + last.n + ": "), met + " of " + last.res.length + " met."));
@@ -274,6 +274,7 @@ function renderCheck() {
       else if (!J.def.free && finished(Lv, progress()) && LEVELS[Lv.n]) box.appendChild(el("p", null, el("b", null, "Level " + Lv.n + " finished. "), LEVELS[Lv.n].later ? LEVELS[Lv.n].name + " is still being built." : LEVELS[Lv.n].the.replace(/^./, function (m) { return m.toUpperCase(); }) + " is open: level " + (Lv.n + 1) + "."));
       else if (after && Ln.n !== Lv.n && !next) box.appendChild(el("p", null, "That's every work order on " + Lv.the + ". " + Ln.the.replace(/^./, function (m) { return m.toUpperCase(); }) + " opens when " + Lv.the + " is finished: its tickets are on the Ticket Desk."));
       else if (!J.def.free && !built(Lv) && !after) { const c = counts(Lv, progress()); if (c.jobs === c.njobs && c.tickets === c.ntickets) box.appendChild(el("p", null, el("b", null, "That's everything on " + Lv.the + " so far. "), (Lv.coming ? Lv.coming.charAt(0).toUpperCase() + Lv.coming.slice(1) : "More work orders and tickets are on the way") + "; " + Lv.the + " is finished when they're all done.")); }
+      if (!J.def.free) box.appendChild(el("p", null, el("a", { class: "btn", href: "report.html#j=" + encodeURIComponent(J.def.id) }, "Write your technician's report"), " Every command you typed is in it, in order; passwords are never recorded."));
       box.appendChild(el("div", { class: "boardbar" }, el("button", { type: "button", class: "btn", onclick: function () { openJob(J.def.id, true); window.scrollTo({ top: 0 }); } }, "Start this job again (a new house)"),
         next ? el("button", { type: "button", class: "btn ghost", onclick: function () { openJob(next.id, false); window.scrollTo({ top: 0 }); } }, "Next job: " + next.id) : null));
       body.appendChild(box);

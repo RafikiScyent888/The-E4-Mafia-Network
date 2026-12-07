@@ -613,9 +613,10 @@ test("EN-06: once it's fixed, the server's file changed again and not restarted 
   for (const s of seedsOf(EN06)) {
     const T = E.open(EN06, s), v = T.v;
     out(T, fix06(T).concat(renew06())); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")");
-    const cur = T.sim.d.fsrv.lx.files[DHC]; out(T, dhEdit(T, cur + "\n# checked by the network team\n", false));
+    const cur = T.sim.d.fsrv.lx.files[DHC].text; out(T, dhEdit(T, cur + "\n# checked by the network team\n", false));
+    assert.equal(T.sim.d.fsrv.lx.files[DHC].text, cur + "\n# checked by the network team\n", s + " the file holds the change");
     assert.equal(T.fixed, false, s + " the file changed, the service not restarted");
-    out(T, dhEdit(T, T.sim.d.fsrv.lx.files[DHC])); assert.equal(T.fixed, true, s + " restarted on it, fixed again");
+    out(T, dhEdit(T, cur, false)); assert.equal(T.fixed, true, s + " the file put back as the service runs it: fixed again");
   }
 });
 

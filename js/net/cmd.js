@@ -509,7 +509,8 @@ function ping(sim, id, args) {
 function routerCount(sim, rt, n, ip) {
   const x = rt && rt.via && sim.d[rt.via]; if (!x || x.kind !== "brouter") return;
   (rt.acls || []).forEach(function (h) { if (h[1] < 0) return; x.hits = x.hits || {}; const L = x.hits[h[0]] = x.hits[h[0]] || {}; L[h[1]] = (L[h[1]] || 0) + n; });
-  if (rt.nat) { x.xlate = x.xlate || []; const k = 1 + (x.xlate.length % 32); x.xlate.push({ proto: "icmp", ig: rt.nat.global + ":" + k, il: rt.nat.inside + ":" + k, ol: ip + ":" + k, og: ip + ":" + k }); if (x.xlate.length > 24) x.xlate.shift(); }
+  const nx = rt.natVia && sim.d[rt.natVia] && sim.d[rt.natVia].kind === "brouter" ? sim.d[rt.natVia] : x;   /* translated further on (a branch PC's traffic, at the edge router): the translation is that router's */
+  if (rt.nat) { const x = nx; x.xlate = x.xlate || []; const k = 1 + (x.xlate.length % 32); x.xlate.push({ proto: "icmp", ig: rt.nat.global + ":" + k, il: rt.nat.inside + ":" + k, ol: ip + ":" + k, og: ip + ":" + k }); if (x.xlate.length > 24) x.xlate.shift(); }
 }
 
 /* the packet's journey, hop by hop, for Step through */

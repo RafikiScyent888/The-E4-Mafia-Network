@@ -2321,5 +2321,35 @@
   "page": "build.html",
   "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J2',true,4242); const J=c.T, p=J.v.plan, M=p.mon, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const srv=()=>{document.querySelector('#devtabs [data-d=fsrv]').click(); tab('Console'); ['',p.srv.user,p.srv.pw].forEach(l=>k(l));}; const desk=()=>{document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt');}; J.def.solve(J.v).forEach(a=>c.act(a)); c.check(); srv(); ['tcpdump -n -r '+M.file].forEach(l=>k(l));",
   "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
+ },
+ {
+  "name": "enterprise: EN-J3 at the start, the first check, branch PC 1's Command Prompt: an address it gave itself (169.254)",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J3',true,4242); const J=c.T, p=J.v.plan, B=p.branch, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); c.check(); on('bpc1','Command Prompt'); ['ipconfig','ping '+fs].forEach(l=>k(l));",
+  "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
+ },
+ {
+  "name": "enterprise: EN-J3 part way, your laptop on the branch router's console at the branch: show ip interface brief, show ip protocols",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J3',true,4242); const J=c.T, p=J.v.plan, B=p.branch, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); const e=A.findIndex(a=>a.t==='pull'); A.slice(0,e).forEach(a=>c.act(a)); on('tech','Serial terminal'); ['show ip interface brief','show ip protocols'].forEach(l=>k(l));",
+  "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
+ },
+ {
+  "name": "enterprise: EN-J3 part way, the edge router's end of the line left out of OSPF: no neighbour across the line, Mason's third rung",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J3',true,4242); const J=c.T, p=J.v.plan, B=p.branch, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); const t=A.filter(a=>a.t==='lay'&&a.b.port==='CONSOLE').length; let s=0; A.forEach(a=>{ if(a.t==='lay'&&a.b.port==='CONSOLE') s++; if(s===2&&a.dev==='tech'&&a.line==='network '+B.link.net+' 0.0.0.3 area 0') return; c.act(a); }); on('bpc1','Command Prompt'); k('tracert -d '+fs); for(let n=0;n<5;n++) c.check();",
+  "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
+ },
+ {
+  "name": "enterprise: EN-J3 done, every line met, branch PC 1: tracert to the file server across the line, the floor plan with the branch's band",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J3',true,4242); const J=c.T, p=J.v.plan, B=p.branch, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>c.act(a)); c.check(); document.querySelector('#vPhy').click(); on('bpc1','Command Prompt'); ['ipconfig /all','tracert -d '+fs].forEach(l=>k(l));",
+  "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
+ },
+ {
+  "name": "enterprise: EN-J3 done, the logical diagram with the branch's block and the leased line's stubs; the edge router over SSH: show ip route",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J3',true,4242); const J=c.T, p=J.v.plan, B=p.branch, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>c.act(a)); c.check(); document.querySelector('#vLog').click(); on('sd1','Command Prompt'); ['ssh '+p.user+'@'+B.link.hq, p.userPw, 'enable', p.secret, 'show ip route '+B.lan.net, 'show ip nat translations'].forEach(l=>k(l));",
+  "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
  }
 ]

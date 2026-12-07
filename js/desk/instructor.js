@@ -9,7 +9,8 @@
 import { el } from "./store.js";
 import { hash } from "../net/util.js";
 import * as E from "../tickets/engine.js";
-import { openHere, setOpenHere } from "./levels.js";
+import { openHere, setOpenHere, LEVELS } from "./levels.js";
+import { issue, TIERS, VERIFY_URL } from "../proof/cert.js";
 
 const PIN_HASH = 4061435687;                       /* hash("e4-instructor:" + PIN) */
 const KEY = "e4-instructor";
@@ -39,7 +40,7 @@ export function setupInstructor(ctx, api) {
     body.appendChild(f);
   }
   function tools() {
-    if (api.render) { api.render(body, function () { draw(); }, function () { d.close(); }); levels(); lockButton(); return; }   /* a page with tools of its own (build mode) */
+    if (api.render) { api.render(body, function () { draw(); }, function () { d.close(); }); certificates(); levels(); lockButton(); return; }   /* a page with tools of its own (build mode) */
     const T = ctx.T, def = T.def;
     /* a demonstration: any ticket, on a house of your choosing (the same number gives the same house every time) */
     const sel = el("select", { name: "ticket", id: "instt" });
@@ -81,7 +82,33 @@ export function setupInstructor(ctx, api) {
     const sure = el("button", { type: "button", class: "btn small", hidden: true, onclick: function () { api.clear(); d.close(); } }, "Yes, clear it");
     body.appendChild(el("h3", null, "Progress on this computer"));
     body.appendChild(el("div", { class: "acts" }, el("button", { type: "button", class: "btn ghost small", onclick: function () { sure.hidden = false; sure.focus(); } }, "Clear all progress"), sure));
-    levels(); lockButton();
+    certificates(); levels(); lockButton();
+  }
+  /* Issue a level certificate's code (the hands-on proof pilot, 7 December 2026): the code to send the student, and the line for the hub's
+     verify list, which holds a scrambled fingerprint of the code with the name, never the name. Nothing typed here is kept in this browser. */
+  function certificates() {
+    const nm = el("input", { type: "text", id: "icName", autocomplete: "off", maxlength: "80" });
+    const lv = el("select", { id: "icLevel" }); LEVELS.forEach(function (L) { lv.appendChild(el("option", { value: String(L.n) }, "Level " + L.n + ": " + L.name)); });
+    const tr = el("select", { id: "icTier" }); Object.keys(TIERS).forEach(function (k) { tr.appendChild(el("option", { value: k }, TIERS[k])); });
+    const now = new Date(), dt = el("input", { type: "date", id: "icDate", value: now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0") });
+    const out = el("div", { class: "inst-out", id: "icOut", role: "status" });
+    const f = el("form", { class: "devform", novalidate: true }, el("fieldset", null, el("legend", null, "Issue a level certificate's code"),
+      el("label", { class: "f", for: "icName" }, "The student's name, exactly as it goes on the certificate", nm), el("label", { class: "f", for: "icLevel" }, "Level", lv),
+      el("label", { class: "f", for: "icTier" }, "Tier", tr), el("label", { class: "f", for: "icDate" }, "Date signed", dt),
+      el("p", { class: "note" }, "Instructor verified is for an unseen ticket or work order worked with no hints, live on a video call with the student's screen shared."),
+      el("div", { class: "acts" }, el("button", { class: "btn", type: "submit" }, "Issue the code"))), out);
+    f.addEventListener("submit", function (e) {
+      e.preventDefault(); out.textContent = "";
+      issue({ name: nm.value, level: lv.value, tier: tr.value, date: dt.value }, function (n) { const a = new Uint8Array(n); crypto.getRandomValues(a); return a; }).then(function (r) {
+        const line = JSON.stringify(r.entry);
+        out.appendChild(el("p", null, el("b", null, "The code: "), el("span", { class: "mono", id: "icCode" }, r.code)));
+        out.appendChild(el("p", null, "Send it to the student. On their certificate page they type it with their name exactly as you typed it here."));
+        out.appendChild(el("p", null, el("b", null, "The verify list's line"), " (no name in it): give it to Claude to add to the hub's list, or add it to verify-list.json on the hub yourself. Until it's there, " + VERIFY_URL.replace(/^https:\/\//, "") + " says \u201cnot issued\u201d."));
+        out.appendChild(el("pre", { class: "mono", id: "icLine", style: "white-space:pre-wrap;overflow-wrap:anywhere" }, line));
+      }, function (err) { out.appendChild(el("p", { class: "msg err" }, err.message === "name" ? "Type the student's name." : err.message === "date" ? "Choose the date it's signed." : "That couldn't be issued: " + err.message + ".")); });
+    });
+    body.appendChild(el("h3", null, "Certificates"));
+    body.appendChild(f);
   }
   /* the owner: "instructor pin unlocks everything". Unlocked, every level is open in this tab; a student can also be let
      ahead on one computer, which stays open after the tools are locked, until it's locked again here */

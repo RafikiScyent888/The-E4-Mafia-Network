@@ -1,6 +1,6 @@
 /* "Your hands-on proof" (the pilot, step 3, 7 December 2026): resume lines for what this browser has finished (js/proof/resume.js), each
    with the Network+ items it matches, a copy button, and the technician's reports. Reads the two pages' own saves; sends nothing. */
-import { LEVELS, titleOf } from "../desk/levels.js";
+import { LEVELS, titleOf, finished } from "../desk/levels.js";
 import { dyslexia, el } from "../desk/store.js";
 import { resumeFor, resumeText } from "./resume.js";
 
@@ -27,6 +27,9 @@ function draw() {
     L.tickets.filter(function (id) { return P.t[id]; }).forEach(function (id) { R.appendChild(el("li", null, el("a", { href: "report.html#t=" + encodeURIComponent(id) }, id + ": " + titleOf(id)), " (ticket, Level " + L.n + ")")); });
   });
   if (!R.children.length) R.appendChild(el("li", null, "None yet: solve a ticket on the Ticket Desk or finish a work order in Build."));
+  const Cs = $("certs"); Cs.textContent = "";
+  LEVELS.forEach(function (L) { if (finished(L, P)) Cs.appendChild(el("li", null, el("a", { href: "certificate.html#L=" + L.n }, "Your Level " + L.n + " certificate: " + L.name))); });
+  if (!Cs.children.length) Cs.appendChild(el("li", null, "None yet: a level's certificate comes when every ticket and work order on it is done."));
 }
 $("copyResume").addEventListener("click", function () {
   const t = $("resumeText").value, say = function (m) { $("copied").textContent = m; };

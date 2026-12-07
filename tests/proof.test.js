@@ -138,3 +138,48 @@ test("the interview card: situation, task, action and result from a solved ticke
   noSecrets(C, T.v.plan, "CP-01's interview card");
   assert.equal(interviewCard(null), null); assert.ok(!/in my words/.test(interviewCard(R, {}).action), "no cause of their own written, none put in their mouth");
 });
+
+/* Step 4: the certificate's code, its fingerprint (code and name together, never the name alone), the tier only from the verify list, and
+   LinkedIn's link as LinkedIn documents it */
+import crypto from "node:crypto";
+import { normName, normCode, newCode, parseCode, prettyCode, fingerprintText, fingerprint, issue, lookUp, levelDay, linkedInUrl, certTitle, VERIFY_URL, ISSUER } from "../js/proof/cert.js";
+test("certificate codes and the verify fingerprint", async () => {
+  const fixed = (n) => Uint8Array.from({ length: n }, (_, i) => i * 37 + 5);
+  const code = newCode(4, fixed);
+  assert.match(code, /^CWP-E4-L4-[A-HJKMNP-TV-Z2-9]{4}-[A-HJKMNP-TV-Z2-9]{4}$/, "the approved form, no letters to misread: " + code);
+  assert.deepEqual(parseCode(code), { level: 4 }); assert.deepEqual(parseCode(code.toLowerCase().replace(/-/g, " ")), { level: 4 }, "case, dashes and spaces don't matter");
+  assert.equal(parseCode("CWP-E4-L6-AAAA-AAAA"), null, "no Level 6"); assert.equal(parseCode("CWP-E4-L4-AAAA-AAA"), null, "too short"); assert.equal(parseCode("CWP-E4-L4-IIII-0000"), null, "letters that aren't used");
+  assert.equal(prettyCode(normCode(code)), code);
+  assert.equal(normName("  Sample   STUDENT "), "sample student");
+  assert.equal(fingerprintText(code, " Sample Student"), "cwp-verify-v1|" + normCode(code) + "|sample student");
+  assert.equal(await fingerprint(code, "Sample Student"), crypto.createHash("sha256").update(fingerprintText(code, "Sample Student")).digest("hex"), "SHA-256 of the code and the name together");
+  const r = await issue({ name: "Sample Student", level: 4, tier: "V", date: "2026-12-07" }, fixed);
+  assert.equal(r.code, code); assert.deepEqual(Object.keys(r.entry).sort(), ["date", "f", "lab", "level", "tier"]);
+  assert.ok(!/sample|student/i.test(JSON.stringify(r.entry)), "the verify line never holds the name");
+  assert.deepEqual(await lookUp([r.entry], code.toLowerCase(), "sample  student"), r.entry, "found however the code and name are typed");
+  assert.equal(await lookUp([r.entry], code, "Sample Studnet"), null, "a name spelled wrong finds nothing");
+  assert.equal(await lookUp([r.entry], newCode(4, (n) => Uint8Array.from({ length: n }, () => 9)), "Sample Student"), null, "another code finds nothing");
+  await assert.rejects(issue({ name: " ", level: 2, tier: "C", date: "2026-12-07" }, fixed), /name/);
+  const L = LEVELS[1], on = {}; L.tickets.concat(L.jobs).forEach((id, i) => { on[id] = "2026-12-0" + (1 + (i % 5)); });
+  assert.equal(levelDay(L, on, on), "2026-12-05", "the day its last piece was finished");
+  delete on[L.jobs[0]]; assert.equal(levelDay(L, on, on), null, "a piece with no day: not recorded");
+  const u = new URL(linkedInUrl({ title: certTitle(LEVELS[3]), code: code, date: "2026-12-07" }));
+  assert.equal(u.origin + u.pathname, "https://www.linkedin.com/profile/add");
+  assert.equal(u.searchParams.get("startTask"), "CERTIFICATION_NAME"); assert.equal(u.searchParams.get("name"), "The E4 Mafia Network, Level 4: Campus (simulated lab)");
+  assert.equal(u.searchParams.get("organizationName"), ISSUER); assert.equal(u.searchParams.get("issueYear"), "2026"); assert.equal(u.searchParams.get("issueMonth"), "12");
+  assert.equal(u.searchParams.get("certUrl"), VERIFY_URL + "#code=" + code); assert.equal(u.searchParams.get("certId"), code);
+  assert.ok(!u.searchParams.has("organizationId"), "organizationName and organizationId aren't both sent");
+});
+/* The hub's verify page (Cyber-Warrior-Command-Center-2.0, verify.html) makes the same fingerprint in its own copy of these rules; its check
+   (verify/verify-page.mjs) holds it to these same vectors, so the two can't drift apart without one of them failing. */
+const VECTORS = [
+  ["CWP-E4-L1-7QK3-M9TD", "Sample Student", "140f0433c562fecc9bcb99137fa2198f022b5dd2d3c3d903e7a505854f663e38"],
+  ["cwp e4 l1 7qk3 m9td", "  sample   STUDENT ", "140f0433c562fecc9bcb99137fa2198f022b5dd2d3c3d903e7a505854f663e38"],
+  ["CWP-E4-L4-ABCD-2345", "José Núñez", "824d3c4885f8cd2b081f1cf443f55d9298a8e14707465be2b2322a8d439c42ea"],
+  ["CWP-E4-L4-ABCD-2345", "José Núñez", "824d3c4885f8cd2b081f1cf443f55d9298a8e14707465be2b2322a8d439c42ea"],
+  ["CWP-E4-L5-ZZZZ-9999", "Ｓａｍ Lee", "d1b88530f97889b173f9a892ff7b02822e3737eccd073f5ff2175a6c33dd72f1"],
+  ["CWP-E4-L2-HJKM-NPQR", "O'Brien-Smith", "e2475d418de06a161ec2d3f1734201fea8ca11ccbb2e9632740e8a72ab453e00"]
+];
+test("the verify fingerprint matches the vectors the hub's verify page is held to", async () => {
+  for (const [c, n, f] of VECTORS) assert.equal(await fingerprint(c, n), f, c + " with " + JSON.stringify(n));
+});

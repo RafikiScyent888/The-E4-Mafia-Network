@@ -7,6 +7,8 @@ TESTS = ["tests/enterprise-jobs.test.js", "tests/levels.test.js"]
 if os.environ.get("TESTS"): TESTS = os.environ["TESTS"].split()
 E, SV, SW, RT, CMD, LX, MO = "js/build/enterprise.js", "js/net/svc.js", "js/net/swcli.js", "js/net/rtcli.js", "js/net/cmd.js", "js/net/linux.js", "js/net/mon.js"
 SIM = "js/net/sim.js"
+EG = "js/net/eigrp.js"
+OS = "js/net/ospf.js"
 PLANTS = [
  # EN-J1's lines: every cause, each must be the one a wrong way stops at
  ("EN-J1: serve: chrony stopped passes", E, 'C("stopped", !up, "chrony isn', 'C("stopped", false, "chrony isn'),
@@ -27,7 +29,7 @@ PLANTS = [
  ("EN-J1: send: the wrong log host passes", E, 'C("wronghost", !!bad && bad.h.length > 0 && !bad.to, ', 'C("wronghost", false, '),
  ("EN-J1: send: a trap level under informational passes", E, 'C("trap", !!bad && bad.to && bad.t < 5, ', 'C("trap", false, '),
  ("EN-J1: send: nothing arrived passes", E, 'C("nothing", !!bad && bad.to && bad.t >= 5 && !bad.got, ', 'C("nothing", false, '),
- ("EN-J1: an unsaved device passes", E, 'return C("unsaved-" + id, unsaved(sim.d[id].sw), ', 'return C("unsaved-" + id, false, '),
+ ("EN-J1: an unsaved device passes", E, 'return C("unsaved-" + id, unsaved(sim.d[id].sw), Cap(who(sim, id))', 'return C("unsaved-" + id, false, Cap(who(sim, id))'),
  ("EN-J1: a hint names the file server's address", E, 'rung1: function () { return "show ntp status and show ntp associations on each switch and the router."; },', 'rung1: function (v) { return "show ntp associations: the server is " + v.plan.srv.fsrv.ip + "."; },'),
  ("EN-J1: the walk-through allows only one /24", E, 'return "allow " + p.srv.fsrv.ip.split(".").slice(0, 2).join(".") + ".0.0/16"; };', 'return "allow " + p.srv.fsrv.ip.split(".").slice(0, 3).join(".") + ".0/24"; };'),
  # the simulation: chrony, rsyslog, the gear's NTP and logging
@@ -102,10 +104,10 @@ PLANTS = [
  ("EN-J3: line: an SFP+ passes", E, 'C("plus", !!f && right && plus, "A 10 Gb/s SFP+ module is in a 1 Gb/s SFP slot: the router', 'C("plus", false, "A 10 Gb/s SFP+ module is in a 1 Gb/s SFP slot: the router'),
  ("EN-J3: line: multimode modules pass", E, 'C("mmf", !!f && right && !plus && mm, "A multimode module is on the single-mode line', 'C("mmf", false, "A multimode module is on the single-mode line'),
  ("EN-J3: line: a shut end passes", E, 'C("shut", !!f && right && !plus && !mm && (shutE || shutB), "The line', 'C("shut", false, "The line'),
- ("EN-J3: addr: the wrong mask passes", E, 'C("mask", !!mask, at(mask)', 'C("mask", false, at(mask)'),
- ("EN-J3: addr: outside the block passes", E, 'C("out", !!out, at(out)', 'C("out", false, at(out)'),
- ("EN-J3: addr: the ends swapped pass", E, 'C("swap", !!swap, "The ends', 'C("swap", false, "The ends'),
- ("EN-J3: addr: no description passes", E, 'C("desc", !!desc, at(desc)', 'C("desc", false, at(desc)'),
+ ("EN-J3: addr: the wrong mask passes", E, 'C("mask", !!mask, at(mask) + "\'s mask isn\'t the line\'s block', 'C("mask", false, at(mask) + "\'s mask isn\'t the line\'s block'),
+ ("EN-J3: addr: outside the block passes", E, 'C("out", !!out, at(out) + "\'s address isn\'t in the line\'s block"', 'C("out", false, at(out) + "\'s address isn\'t in the line\'s block"'),
+ ("EN-J3: addr: the ends swapped pass", E, 'C("swap", !!swap, "The ends aren\'t the way round the records say: HQ', 'C("swap", false, "The ends aren\'t the way round the records say: HQ'),
+ ("EN-J3: addr: no description passes", E, 'C("desc", !!desc, at(desc) + " isn\'t described as the records say", "Both ends are described.", desc ? "show interfaces description on " + theR(desc.id)', 'C("desc", false, at(desc) + " isn\'t described as the records say", "Both ends are described.", desc ? "show interfaces description on " + theR(desc.id)'),
  ("EN-J3: lan: the wrong LAN address passes", E, 'C("addr", !X.boxed && (f.ip !== B.lan.gw || f.mask !== B.lan.mask),', 'C("addr", false,'),
  ("EN-J3: lan: the wrong port passes", E, 'C("ports", !!c && !right, "The router', 'C("ports", false, "The router'),
  ("EN-J3: ospf: no OSPF at the branch passes", E, 'C("proc", !!noProc, (noProc ? Cap(theR(noProc.id))', 'C("proc", false, (noProc ? Cap(theR(noProc.id))'),
@@ -131,6 +133,40 @@ PLANTS = [
  ("EN-J3: the translation counted on the first router", CMD, 'const nx = rt.natVia && sim.d[rt.natVia]', 'const nx = false && sim.d[rt.natVia]'),
  ("EN-J3: ip helper-address takes nothing", RT, 'f.helpers = f.helpers || []; if (f.helpers.indexOf(a[0]) < 0) f.helpers.push(a[0]); }); return []; }', 'f.helpers = f.helpers || []; }); return []; }'),
  ("EN-J3: the relay left out of the running configuration", RT, '(f.helpers || []).forEach(function (h) { L.push(" ip helper-address " + h); });', ''),
+ # EN-J4's lines: every cause a wrong way stops at, and the engine under them (EIGRP, redistribution both ways, the distances)
+ ("EN-J4: link: the branch router's end left shut passes", E, 'C("shut", !!run && right && !!shut,', 'C("shut", false,'),
+ ("EN-J4: link: the ends the wrong way round pass", E, 'C("swap", !!swap, "The ends aren\'t the way round the records say: the branch takes', 'C("swap", false, "The ends aren\'t the way round the records say: the branch takes'),
+ ("EN-J4: link: the shop's end not described passes", E, 'C("desc", !!desc, at(desc) + " isn\'t described as the records say", "Both ends are described.", desc ? "show interfaces description on " + theR4(', 'C("desc", false, at(desc) + " isn\'t described as the records say", "Both ends are described.", desc ? "show interfaces description on " + theR4('),
+ ("EN-J4: link: the run pulled passes", E, 'C("cable", !run, "The cabler\'s run', 'C("cable", false, "The cabler\'s run'),
+ ("EN-J4: eigrp: another autonomous system passes", E, 'C("as", !!E && !!S && E.as !== S.as,', 'C("as", false,'),
+ ("EN-J4: eigrp: the branch router's end left out passes", E, 'C("brnet", !!E && up && !fb,', 'C("brnet", false,'),
+ ("EN-J4: eigrp: the shop router's end left out passes", E, 'C("shopnet", !!E && up && !fs,', 'C("shopnet", false,'),
+ ("EN-J4: eigrp: a passive end passes", E, 'C("passive", !!E && up && !!fb && !!fs && (fb.passive || fs.passive),', 'C("passive", false,'),
+ ("EN-J4: eigrp: hello on the branch's other networks passes", E, 'C("extra", nb && !!extra && extra.length > 0,', 'C("extra", false,'),
+ ("EN-J4: kept: the shop router in OSPF passes", E, 'C("ospf", !!w.ospf, "The shop router runs OSPF', 'C("ospf", false, "The shop router runs OSPF'),
+ ("EN-J4: hq: EIGRP never redistributed passes", E, 'C("none", brKnows && !X,', 'C("none", false,'),
+ ("EN-J4: hq: without subnets passes", E, 'C("subnets", brKnows && !!X && !!E && X.as === E.as && !X.subnets,', 'C("subnets", false,'),
+ ("EN-J4: shop: OSPF never redistributed passes", E, 'C("none", nb && !X,', 'C("none", false,'),
+ ("EN-J4: shop: no seed metric passes", E, 'C("metric", nb && !!X && !!w.ospf && X.pid === w.ospf.pid && !X.metric && !E.defMetric,', 'C("metric", false,'),
+ ("EN-J4: shop: another OSPF process passes", E, 'C("pid", nb && !!X && !!w.ospf && X.pid !== w.ospf.pid,', 'C("pid", false,'),
+ ("EN-J4: select: the old static left in passes", E, 'C("stale", !!rt && /^S/.test(rt.code) && rt.nh === P.lan.vpn && ad === 1,', 'C("stale", false,'),
+ ("EN-J4: select: the old static at 100 passes", E, 'C("low", !!rt && /^S/.test(rt.code) && rt.nh === P.lan.vpn && ad > 1,', 'C("low", false,'),
+ ("EN-J4: select: a static of your own passes", E, 'C("own", !!rt && /^S/.test(rt.code) && rt.nh !== P.lan.vpn,', 'C("own", false,'),
+ ("EN-J4: net: the edge router's list without the shop passes", E, 'C("nat", !!ip && !ok && !!out && back && !!r && r.fail === "no-nat",', 'C("nat", false,'),
+ ("EN-J4: an unsaved router passes", E, 'C("unsaved-" + id, unsaved(sim.d[id].sw), Cap(theR4(id))', 'C("unsaved-" + id, false, Cap(theR4(id))'),
+ ("EN-J4: the routing table keeps the first route, whatever its distance", RT, 'else if (AD_OF(c) < AD_OF(T[i])) T[i] = c;', 'else if (false) T[i] = c;'),
+ ("EN-J4: a static route's own distance ignored", RT, 'const ad = dv != null ? +dv : null;', 'const ad = null;'),
+ ("EN-J4: EIGRP externals at distance 90", RT, 'ad: o.ext ? 170 : 90, metric', 'ad: 90, metric'),   # re-aimed 1 December 2026: every EIGRP route carries its distance from here, so AD_OF's own D branch never decides
+ ("EN-J4: redistribute eigrp stores subnets always", RT, 'let sub = false, metric = null; for (let i = 1;', 'let sub = true, metric = null; for (let i = 1;'),
+ ("EN-J4: D EX printed run together", RT, "(t.ext ? (/\\*$/.test(t.code) ? \"\" : \" \") + t.ext : \"\")", "(t.ext ? t.ext : \"\")"),
+ ("EN-J4: OSPF takes every EIGRP route without subnets", SIM, 'const add = function (net, mask) { if (!X.subnets && !this.classful(net, mask)) return;', 'const add = function (net, mask) { if (false) return;'),
+ ("EN-J4: OSPF's routes go into EIGRP with no seed metric", SIM, 'const m = X.metric || E.defMetric; if (!m) return;', 'const m = X.metric || E.defMetric || { bw: 1000000, delay: 10 };'),
+ ("EN-J4: OSPF hears nothing from the boundary", SIM, 'const ext = this.ospfExterns(brs);', 'const ext = {};'),
+ ("EN-J4: OSPF ignores what's redistributed into it", OS, '(routers[x].extern || []).forEach(function (e) {', '([]).forEach(function (e) {'),
+ ("EN-J4: EIGRP neighbours across autonomous systems", EG, 'return a.id !== b.id && routers[a.id].as === routers[b.id].as && a.f.mask', 'return a.id !== b.id && a.f.mask'),
+ ("EN-J4: EIGRP hellos from a passive interface", EG, 'if (f.passive || !f.seg) return;', 'if (!f.seg) return;'),
+ ("EN-J4: EIGRP's metric without the delay", EG, 'return 256 * (Math.floor(10000000 / Math.max(1, bw)) + delay);', 'return 256 * Math.floor(10000000 / Math.max(1, bw));'),
+
 ]
 only = sys.argv[1:]
 bad = 0

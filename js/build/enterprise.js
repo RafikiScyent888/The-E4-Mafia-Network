@@ -3,7 +3,7 @@
    to the enterprise, smallest first. Every line is an ordered list of causes, as on the other levels: the first one really there is
    what the check saw, everything before it is ruled out by the network. */
 import { CAMPUS_JOBS, reachCauses, said } from "./campus.js";
-import { coreLinks, svcKit, monKit, branchKit } from "../net/campus.js";
+import { coreLinks, svcKit, monKit, branchKit, shopKit } from "../net/campus.js";
 import { exec } from "../net/cmd.js";
 import { unsaved, saveConfig, spanDest, LEVELS3, snmpKey, pwOk } from "../net/swcli.js";
 import { SFP_MODULES } from "../net/sim.js";
@@ -516,4 +516,215 @@ const EJ3 = {
   summary(v) { const B = BR(v); return ["The " + B.name + " branch is on the network over a leased fibre line, " + B.km + " km of single-mode with a long-reach module at each end.", "The line is a routed /30 of its own, worked out by hand, and OSPF runs across it: HQ learns the branch's network, the branch learns the way out.", "The branch's desks get their addresses from the file server at HQ, carried there by the branch router's relay, and reach the internet through the edge router."]; }
 };
 
-export const ENTERPRISE_JOBS = [EJ1, EJ2, EJ3];
+
+/* ------------------------------------------------------------ EN-J4, the repair shop next door to the branch: EIGRP, redistribution, route selection */
+/* the plan approved 24 November 2026 ("an acquired branch on EIGRP and route selection across static, OSPF and EIGRP"): Rafiki has bought
+   the repair shop next door to the branch. Its router runs EIGRP, as its old contractor set it up, and stays that way until their contract
+   ends; the branch router joins the two, running both and handing each what the other knows (redistribution, both ways). The shop router
+   still holds a static route to the file server's network through the VPN box that went back with its old internet line: distance 1 beats
+   what EIGRP learns from outside (external, 170), so the route selection is the student's to read and put right. The shop's internet comes
+   through HQ's edge router, which translates only what its list takes in */
+const SH = function (v) { return v.plan.shop; };
+const SEED4 = { bw: 1000000, delay: 10, rel: 255, load: 1, mtu: 1500 };
+const theR4 = function (id) { return id === "edge" ? "the edge router" : id === "brt" ? "the branch router" : "the shop router"; };
+const eNbr = function (sim, id, ip) { return (sim.eigrpAll().nbrs[id] || []).some(function (q) { return q.ip === ip; }); };
+const srvNet = function (v) { return { net: v.plan.vlans.servers.net, mask: v.plan.mask }; };
+const eRoutes = function (sim, id) { return sim.d[id] && !sim.d[id].boxed ? sim.rtLive(id)("eigrp") || [] : []; };
+const shopIp = function (sim) { const f = sim.d.spc1.ifaces[0], l = f.lease; return l && l.ip ? l.ip : null; };
+/* the cabler's run: both ends on the link's /30, the branch the first usable, the shop the second, each described, both up */
+function link4Causes(sim, v) {
+  const P = SH(v), L = P.link, lo = ip2n(L.net), run = sim.net.cables.find(function (c) { return c.kind === "cat6" && [c.a.dev, c.b.dev].indexOf("brt") >= 0 && [c.a.dev, c.b.dev].indexOf("srt") >= 0; }) || null;
+  const E = [{ id: "brt", port: P.brPort, want: L.br, desc: P.brDesc }, { id: "srt", port: P.shopPort, want: L.shop, desc: P.shopDesc }].map(function (e) { const f = RIF(sim, e.id, e.port); return Object.assign({ ip: f.ip, mask: f.mask, shut: !!f.shutdown, d: String(f.desc || "").toUpperCase() }, e); });
+  const at = function (e) { return e ? Cap(theR4(e.id)) + "'s end of the run (" + GI(e.port) + ")" : ""; }, inB = function (ip) { return ip2n(ip) >= lo && ip2n(ip) <= lo + 3; };
+  const right = !!run && [[run.a, run.b], [run.b, run.a]].some(function (q) { return q[0].dev === "brt" && q[0].port === P.brPort && q[1].port === P.shopPort; });
+  const shut = E.find(function (e) { return e.shut; }), none = E.find(function (e) { return !e.ip; }), mask = !none && E.find(function (e) { return e.mask !== L.mask; }), out = !none && !mask && E.find(function (e) { return !inB(e.ip); });
+  const edge = !none && !mask && !out && E.find(function (e) { return ip2n(e.ip) === lo || ip2n(e.ip) === lo + 3; }), same = !none && !mask && !out && !edge && E[0].ip === E[1].ip;
+  const swap = !none && !mask && !out && !edge && !same && E.find(function (e) { return e.ip !== e.want; }), desc = E.find(function (e) { return !!e.ip && e.d !== e.desc; });
+  const show = function (e) { return e ? "show ip interface brief on " + theR4(e.id) + ": " + GI(e.port) + " " + (e.ip || "unassigned") + "." : ""; };
+  return [C("cable", !run, "The cabler's run between the branch router and the shop router isn't plugged in", "It's in at both ends.", "The Cable runs table: nothing between the branch router and the shop router."),
+    C("ports", !!run && !right, "The run isn't in the ports the records give it (the branch router's " + P.brPort + " to the shop router's " + P.shopPort + ")", "It's in the records' ports.", "The Cable runs table: the run's two ends."),
+    C("shut", !!run && right && !!shut, at(shut) + " is shut", "Both ends are open.", shut ? "show ip interface brief on " + theR4(shut.id) + ": " + GI(shut.port) + " administratively down." : ""),
+    C("none", !!none, at(none) + " has no address", "Both ends have addresses.", show(none)),
+    C("mask", !!mask, at(mask) + "'s mask isn't the block's size: the records give the run a /30", "Both ends have the block's mask.", mask ? "show running-config on " + theR4(mask.id) + ": interface " + GI(mask.port) + ", ip address " + mask.ip + " " + mask.mask + "." : ""),
+    C("out", !!out, at(out) + "'s address isn't in the run's block", "Both ends are in the block.", show(out)),
+    C("edge", !!edge, at(edge) + " is on the block's network or broadcast address: neither can be a device's", "Both ends are on usable addresses.", show(edge)),
+    C("same", same, "Both ends of the run have the same address", "Each end has its own.", "show ip interface brief on each router: " + E[0].ip + " twice."),
+    C("swap", !!swap, "The ends aren't the way round the records say: the branch takes the first usable address, the shop the second", "The branch has the first, the shop the second.", show(swap)),
+    C("down", !!run && right && !shut && !none && !(rUp(sim, "brt", P.brPort) && rUp(sim, "srt", P.shopPort)), "The run has no link", "It has a link.", "The Cable runs table: No link."),
+    C("desc", !!desc, at(desc) + " isn't described as the records say", "Both ends are described.", desc ? "show interfaces description on " + theR4(desc.id) + ": " + GI(desc.port) + "." : "")];
+}
+/* the branch router in the shop's EIGRP: the same autonomous system, the run in it at both ends, neither end passive: neighbours; and no hello
+   anywhere else from the branch router (the leased line and the branch's desks are OSPF's and nobody's) */
+function eigrp4Causes(sim, v) {
+  const P = SH(v), L = P.link, B = sim.eigrpBase(), E = sim.d.brt.sw.eigrp, S = sim.d.srt.sw.eigrp;
+  const fOf = function (id, port) { const r = B.routers[id]; return r ? r.ifs.find(function (f) { return f.name === GI(port); }) || null : null; };
+  const fb = fOf("brt", P.brPort), fs = fOf("srt", P.shopPort), up = rUp(sim, "brt", P.brPort) && rUp(sim, "srt", P.shopPort), nb = eNbr(sim, "brt", L.shop) && eNbr(sim, "srt", L.br);
+  const extra = !!B.routers.brt && B.routers.brt.ifs.filter(function (f) { return f.name !== GI(P.brPort) && !f.passive; }).map(function (f) { return f.name; });
+  return [C("proc", !E, "The branch router doesn't run EIGRP", "It runs EIGRP.", "show ip protocols on the branch router: no EIGRP."),
+    C("as", !!E && !!S && E.as !== S.as, "The branch router runs EIGRP in another autonomous system: two routers only become neighbours inside the same one", "Both run the same autonomous system.", E && S ? "show ip protocols on each router: \"eigrp " + E.as + "\" and \"eigrp " + S.as + "\"." : ""),
+    C("down", !!E && !up, "The run between them is down", "The run is up.", "show ip interface brief on each router."),
+    C("brnet", !!E && up && !fb, "The branch router's end of the run isn't in EIGRP: none of its network statements covers that interface's address", "It's in EIGRP.", "show ip eigrp interfaces on the branch router: " + GI(P.brPort) + " missing."),
+    C("shopnet", !!E && up && !fs, "The shop router's end of the run isn't in EIGRP: its network statement takes in only its own network", "It's in EIGRP.", "show ip eigrp interfaces on the shop router: " + GI(P.shopPort) + " missing; show ip protocols: Routing for Networks."),
+    C("passive", !!E && up && !!fb && !!fs && (fb.passive || fs.passive), (fb && fb.passive ? "The branch router's" : "The shop router's") + " end of the run is passive: it advertises the run but never says hello across it", "Neither end is passive.", "show ip protocols on " + (fb && fb.passive ? "the branch router" : "the shop router") + ": Passive Interface(s)."),
+    C("nonbr", !!E && up && !!fb && !!fs && !fb.passive && !fs.passive && !nb, "The two routers aren't EIGRP neighbours", "They're neighbours.", "show ip eigrp neighbors on the branch router."),
+    C("extra", nb && !!extra && extra.length > 0, "The branch router says EIGRP hello on more than the run to the shop (" + (extra || []).map(function (n) { return n.replace("GigabitEthernet", "Gi"); }).join(", ") + "): a network statement there takes in more than the run's block", "EIGRP runs only on the run to the shop.", "show ip eigrp interfaces on the branch router.")];
+}
+/* the shop's routing left as its contractor set it up: EIGRP, its own autonomous system, and no OSPF */
+function kept4Causes(sim, v) {
+  const P = SH(v), w = sim.d.srt.sw;
+  return [C("gone", !w.eigrp, "The shop router doesn't run EIGRP any more: its routing is its contractor's until the contract ends", "It runs its EIGRP.", "show ip protocols on the shop router."),
+    C("as", !!w.eigrp && w.eigrp.as !== P.as, "The shop router's EIGRP isn't in its own autonomous system any more (the contractor's handover sheet gives it)", "It's in its own.", "show ip protocols on the shop router: \"eigrp " + (w.eigrp ? w.eigrp.as : "") + "\"."),
+    C("ospf", !!w.ospf, "The shop router runs OSPF: the join is made at the branch router, and the shop's own routing stays EIGRP", "It runs only EIGRP.", "show ip protocols on the shop router: an OSPF process.")];
+}
+/* HQ learns the shop's network: the branch router redistributes what EIGRP knows into OSPF, with subnets */
+function hq4Causes(sim, v) {
+  const P = SH(v), w = sim.d.brt.sw, X = w.ospf && w.ospf.redist && w.ospf.redist.eigrp, E = w.eigrp;
+  const brKnows = eRoutes(sim, "brt").some(function (r) { return r.net === P.lan.net; }), er = RT.lookup(sim.rtView("edge"), P.lan.gw, sim.rtLive("edge"));
+  const learned = !!er && /^O/.test(er.code) && er.net === P.lan.net;
+  return [C("nobr", !brKnows, "The branch router hasn't learned the shop's network: there's nothing for it to pass on yet", "It has learned it.", "show ip route on the branch router: no " + P.lan.net + "."),
+    C("none", brKnows && !X, "The branch router doesn't pass what EIGRP learned into OSPF: OSPF carries only what its own statements cover, or what's redistributed into it", "It redistributes EIGRP into OSPF.", "show ip protocols on the branch router: OSPF redistributes nothing."),
+    C("as", brKnows && !!X && !!E && X.as !== E.as, "The branch router redistributes another autonomous system's EIGRP into OSPF, not the one it runs", "It redistributes the one it runs.", "show ip protocols on the branch router: what OSPF redistributes, and the EIGRP it runs."),
+    C("subnets", brKnows && !!X && !!E && X.as === E.as && !X.subnets, "OSPF takes in only networks the size of their whole class without subnets on the redistribute line: the shop's /24 is a slice of a class B", "It redistributes with subnets.", "show ip route on the edge router: no " + P.lan.net + "; show ip protocols on the branch router."),
+    C("learn", brKnows && !!X && !!E && X.as === E.as && !!X.subnets && !learned, "The edge router hasn't learned the shop's network", "It has.", "show ip route on the edge router: no " + P.lan.net + ".")];
+}
+/* the shop learns HQ: the branch router redistributes OSPF's routes into EIGRP, with a seed metric */
+function shop4Causes(sim, v) {
+  const p = v.plan, w = sim.d.brt.sw, E = w.eigrp, X = E && E.redist && E.redist.ospf, nb = eNbr(sim, "srt", p.shop.link.br);
+  const R = eRoutes(sim, "srt"), sn = srvNet(v), def = R.some(function (r) { return r.net === "0.0.0.0"; }), srv = R.some(function (r) { return r.net === sn.net && r.mask === sn.mask; });
+  return [C("nonbr", !nb, "The shop router has no EIGRP neighbour at the branch: nothing reaches it from there yet", "It has its neighbour.", "show ip eigrp neighbors on the shop router."),
+    C("none", nb && !X, "The branch router doesn't pass what OSPF knows into EIGRP: the shop hears only the branch router's own EIGRP networks", "It redistributes OSPF into EIGRP.", "show ip protocols on the branch router: EIGRP redistributes nothing."),
+    C("pid", nb && !!X && !!w.ospf && X.pid !== w.ospf.pid, "The branch router redistributes an OSPF process it doesn't run", "It redistributes the one it runs.", "show ip protocols on the branch router: \"ospf " + (w.ospf ? w.ospf.pid : "") + "\", and what EIGRP redistributes."),
+    C("metric", nb && !!X && !!w.ospf && X.pid === w.ospf.pid && !X.metric && !E.defMetric, "What EIGRP takes from OSPF has no seed metric (on the redistribute line, or default-metric): EIGRP counts it unreachable and passes none of it on", "It has a seed metric.", "show ip eigrp topology on the branch router: nothing Redistributed."),
+    C("learn", nb && !!X && !!w.ospf && X.pid === w.ospf.pid && !!(X.metric || E.defMetric) && !(def && srv), "The shop router hasn't learned " + (!def ? "the way out" : "the file server's network") + " from the branch", "It has HQ's networks and the way out.", "show ip eigrp topology on the shop router.")];
+}
+/* route selection: the shop router reaches the file server's network by what EIGRP learned, not the old VPN box's static route */
+function select4Causes(sim, v) {
+  const P = SH(v), sn = srvNet(v), fs = v.plan.srv.fsrv.ip, R = sim.rtView("srt"), rt = RT.lookup(R, fs, sim.rtLive("srt"));
+  const old = (sim.d.srt.sw.routes || []).find(function (s) { return s.net === sn.net && s.mask === sn.mask && s.nh === P.lan.vpn; }) || null, ad = old ? (old.ad != null ? old.ad : 1) : null;
+  const learned = eRoutes(sim, "srt").some(function (r) { return r.net === sn.net && r.mask === sn.mask; });
+  return [C("stale", !!rt && /^S/.test(rt.code) && rt.nh === P.lan.vpn && ad === 1, "The shop router still sends the file server's network to the old VPN box: its static route (distance 1) beats what EIGRP learned from outside (external, 170)", "It uses EIGRP's route.", "show ip route " + fs + " on the shop router: a static route via " + P.lan.vpn + "."),
+    C("low", !!rt && /^S/.test(rt.code) && rt.nh === P.lan.vpn && ad > 1, "The old route's distance is raised, but not above EIGRP's external 170: it still wins", "It uses EIGRP's route.", "show ip route " + fs + " on the shop router: [" + ad + "/0] via " + P.lan.vpn + "."),
+    C("own", !!rt && /^S/.test(rt.code) && rt.nh !== P.lan.vpn, "The shop router reaches the file server by a static route of your own, not what EIGRP learned: it won't follow the network when it changes", "It uses EIGRP's route.", "show ip route " + fs + " on the shop router: a static route."),
+    C("nolearn", !learned, "The shop router has no EIGRP route to the file server's network to use yet", "It has learned one.", "show ip route on the shop router: no D EX " + sn.net + "."),
+    C("other", learned && !(rt && /^D/.test(rt.code)), "The shop router isn't using EIGRP's route to the file server's network", "It uses it.", "show ip route " + fs + " on the shop router.")];
+}
+/* the shop's counter PC reaches the file server: out through the branch, and back */
+function fs4Causes(sim, v) {
+  const P = SH(v), fs = v.plan.srv.fsrv.ip, ip = shopIp(sim), r = ip ? sim.route("spc1", fs) : null, ok = !!r && !r.fail && !!(r.local || r.routed);
+  const rt = RT.lookup(sim.rtView("srt"), fs, sim.rtLive("srt")), toBr = !!rt && rt.iface === GI(P.shopPort);
+  const er = ip && RT.lookup(sim.rtView("edge"), ip, sim.rtLive("edge")), back = !!er && er.iface !== sim.rtWan("edge").iface;
+  return [C("noaddr", !ip, "The shop's counter PC has no address", "It has its address.", "ipconfig on the shop's counter PC."),
+    C("way", !!ip && !ok && !toBr, "The shop router doesn't send the file server's traffic towards the branch", "It sends it through the branch.", "tracert " + fs + " from the shop's counter PC; show ip route " + fs + " on the shop router."),
+    C("back", !!ip && !ok && toBr && !back, "HQ has no way back to the shop: the replies leave by the default route, to the internet", "HQ has a route back.", "show ip route on the edge router: no " + P.lan.net + "."),
+    C("off", !!ip && !ok && toBr && back, "The shop's counter PC gets no answer from the file server", "It reaches the file server.", "tracert " + fs + " from the shop's counter PC.")];
+}
+/* the shop's counter PC reaches the internet through HQ: a way out at the shop, a way back at HQ, a translation at the edge */
+function net4Causes(sim, v) {
+  const P = SH(v), b = v.plan.vlans.svc.net.split(".")[1], ip = shopIp(sim), r = ip ? sim.route("spc1", "8.8.8.8") : null, ok = !!r && !!r.internet;
+  const out = RT.lookup(sim.rtView("srt"), "8.8.8.8", sim.rtLive("srt")), er = ip && RT.lookup(sim.rtView("edge"), ip, sim.rtLive("edge")), back = !!er && er.iface !== sim.rtWan("edge").iface;
+  return [C("noaddr", !ip, "The shop's counter PC has no address", "It has its address.", "ipconfig on the shop's counter PC."),
+    C("noway", !!ip && !ok && !out, "The shop router has no way out: its old provider's line is gone, and nothing has given it another default route", "It has a way out through the branch.", "show ip route on the shop router: Gateway of last resort is not set."),
+    C("back", !!ip && !ok && !!out && !back, "HQ has no way back to the shop: the edge router would send the replies out to the internet", "HQ has a route back.", "show ip route on the edge router: no " + P.lan.net + "."),
+    C("nat", !!ip && !ok && !!out && back && !!r && r.fail === "no-nat", "The edge router doesn't translate the shop's addresses: its list takes in only 10." + b + ".0.0/16", "It translates them.", "show access-lists on the edge router; show ip nat translations after a ping from the shop: nothing from " + P.lan.net.replace(/\.0$/, ".x") + "."),
+    C("off", !!ip && !ok && !!out && back && !(r && r.fail === "no-nat"), "The shop's counter PC can't reach the internet", "It reaches the internet.", "tracert 8.8.8.8 from the shop's counter PC.")];
+}
+/* everyone at HQ and the branch still works */
+function works4Causes(sim, v) {
+  const fs = v.plan.srv.fsrv.ip, off = BPCS.find(function (id) { const r = sim.route(id, fs), n = sim.route(id, "8.8.8.8"); return r.fail || !(r.local || r.routed) || !n.internet; });
+  return reachCauses(sim, v).concat([C("branch", !!off, "The " + (off ? bpcSay(sim, off) : "") + " has lost the file server or the internet", "Both branch PCs still work.", off ? "ping " + fs + " and 8.8.8.8 from the " + bpcSay(sim, off) + "." : "")]);
+}
+function saved4Causes(sim) { return ["edge", "brt", "srt"].map(function (id) { return C("unsaved-" + id, unsaved(sim.d[id].sw), Cap(theR4(id)) + " hasn't been saved: a power cut takes the changes away", "All three routers are saved.", "show startup-config on " + theR4(id) + ": it's not what's running."); }); }
+const EJ4 = {
+  id: "EN-J4", level: "enterprise", title: "The repair shop next door to the branch: its EIGRP joined to our OSPF at the branch router, and which route wins",
+  already: ["kept", "works", "saved"],
+  start(seed) {
+    const b = EJ3.start(seed), sim = b.sim;
+    for (const a of EJ3.solve(b.v)) { if (a.t === "cmd") exec(sim, a.dev, a.line, a.win, a.text); else sim.apply(a); }
+    shopKit(sim.net); ["srt", "ssw", "spc1"].forEach(function (id) { sim.arp[id] = sim.arp[id] || {}; });
+    sim.dhcp("spc1", "boot");   /* the counter PC has its address from the shop router, as every morning */
+    sim.cli = {};
+    return { sim: sim, v: Object.assign({}, b.v, { runs: sim.net.extra.runs || 0 }) };
+  },
+  brief(v) { const P = SH(v), B = BR(v); return { quote: "We've bought " + P.name + ", the shop next door to the " + B.name + " branch, and their counter needs our file server for the job sheets. Their old contractor runs their router until the contract ends next year, so don't rebuild it: join it to ours at the branch. Their internet line went last week, so they're offline until they come through us. The cabler ran a cable through the wall on Friday.", from: "Rafiki, owner" }; },
+  mason: "Two routing protocols meet at one router: check each direction on its own, what OSPF hears from EIGRP and what EIGRP hears from OSPF. Then read the shop router's table: when two sources know the same network, the one it trusts more wins, whatever the path is like.",
+  limits: function (v) {
+    const p = v.plan, P = SH(v), B = BR(v), b = p.vlans.svc.net.split(".")[1];
+    return ["The shop: " + P.name + ", next door to the " + B.name + " branch. Its router (BR-4200) is on the shelf in the shop's back room, set up by the shop's old contractor. Their handover sheet: hostname " + P.host + ", enable secret " + P.secret + ", console password " + P.console + ", SSH user " + P.user + " with password " + P.userPw + "; routing: EIGRP, autonomous system " + P.as + ". The counter PC gets its address from the shop router.",
+      "The shop's routing stays the contractor's EIGRP until their contract ends: don't put the shop router into OSPF. Join the two at the branch router, which runs both and hands each what the other knows.",
+      "The cabler's run through the wall: the branch router's " + P.brPort + " to the shop router's " + P.shopPort + ", " + P.run + " m, plugged in at both ends, both ports shut. The run is the block " + P.link.net + "/30: the branch takes the first usable address, the shop the second. Described " + P.brDesc + " at the branch, " + P.shopDesc + " at the shop.",
+      "What EIGRP takes from OSPF, at the network team's seed metric for a gigabit link: bandwidth " + SEED4.bw + " kb/s, delay " + SEED4.delay + " (tens of microseconds), reliability " + SEED4.rel + ", load " + SEED4.load + ", MTU " + SEED4.mtu + ". What OSPF takes from EIGRP, as external type 2 at OSPF's default metric.",
+      "The shop's old internet line was cancelled last week and the provider took its modem back; the VPN box it used to reach our file server went back with it. The shop's internet now comes through HQ's edge router, which translates what its list 1 takes in (10." + b + ".0.0/16 today).",
+      "The branch router and the edge router are locked as every router here (enable secret " + p.secret + ", console password " + p.console + "). Your laptop's console cable is 1.8 m: take your laptop to the router you're working on.",
+      "All three routers saved."];
+  },
+  reqs: [
+    { id: "link", text: "The run between the branch router and the shop router is up: both ends on the run's own block, the branch the first usable address, the shop the second, each described", causes: link4Causes,
+      ok: function () { return "Both ends of the run are up on the block's two usable addresses, the right way round."; },
+      rung1: function () { return "The Cable runs table; show ip interface brief and show interfaces description on each router."; },
+      rung2: function () { return "A /30 has four addresses: the network, two usable, the broadcast. An interface needs its address and no shutdown before anything crosses it."; } },
+    { id: "eigrp", text: "The branch router and the shop router are EIGRP neighbours across the run, and the branch router says EIGRP hello nowhere else", causes: eigrp4Causes,
+      ok: function () { return "The two routers are EIGRP neighbours across the run, and EIGRP runs nowhere else on the branch router."; },
+      rung1: function () { return "show ip protocols, show ip eigrp interfaces and show ip eigrp neighbors on each router."; },
+      rung2: function () { return "Two routers become EIGRP neighbours when both run the same autonomous system on the link and say hello across it; a network statement takes in every interface its wildcard matches."; } },
+    { id: "kept", text: "The shop router still runs only its contractor's EIGRP, in its own autonomous system", causes: kept4Causes,
+      ok: function () { return "The shop router runs its own EIGRP and nothing else."; },
+      rung1: function () { return "show ip protocols on the shop router; the contractor's handover sheet."; },
+      rung2: function () { return "Where two organisations' routing meets, one router at the edge between them runs both and translates; neither side's routers change protocol."; } },
+    { id: "hq", text: "HQ learns the shop's network: it reaches the edge router through OSPF", causes: hq4Causes,
+      ok: function () { return "The edge router has the shop's network, learned through OSPF from the branch router."; },
+      rung1: function () { return "show ip route on the branch router and the edge router; show ip protocols on the branch router."; },
+      rung2: function () { return "A routing protocol carries only what its own statements cover and what's redistributed into it; OSPF, given no word otherwise, takes in only networks the size of their whole class."; } },
+    { id: "shop", text: "The shop learns HQ: the shop router has the way out and HQ's networks through EIGRP", causes: shop4Causes,
+      ok: function () { return "The shop router has the way out and HQ's networks, learned through EIGRP from the branch router."; },
+      rung1: function () { return "show ip eigrp topology on the branch router and the shop router; show ip protocols on the branch router."; },
+      rung2: function () { return "EIGRP works its metric out of bandwidth and delay; a route redistributed from another protocol has neither, so it needs a seed metric, or it counts as unreachable."; } },
+    { id: "select", text: "The shop router reaches the file server's network by what EIGRP learned, not by the old VPN box's route", causes: select4Causes,
+      ok: function () { return "The shop router uses EIGRP's route to the file server's network."; },
+      rung1: function () { return "show ip route on the shop router, for the file server's address; show running-config | include ip route."; },
+      rung2: function () { return "When two sources know the same network, the router keeps the one with the lower administrative distance (connected 0, static 1, EIGRP 90, OSPF 110, EIGRP external 170), whatever its metric. A static route can be given a distance of its own."; } },
+    { id: "fs", text: "The shop's counter PC reaches the file server", causes: fs4Causes,
+      ok: function () { return "The shop's counter PC reaches the file server."; },
+      rung1: function () { return "ping and tracert from the shop's counter PC; show ip route on each router along the way."; },
+      rung2: function () { return "A conversation needs a route each way: the shop to HQ, and HQ back to the shop."; } },
+    { id: "net", text: "The shop's counter PC reaches the internet, through HQ's edge router", causes: net4Causes,
+      ok: function () { return "The shop's counter PC reaches the internet through the edge router."; },
+      rung1: function () { return "tracert 8.8.8.8 from the shop's counter PC; show ip nat translations and show access-lists on the edge router."; },
+      rung2: function () { return "Private addresses leave for the internet only through a translation, and the router translates only what its list takes in."; } },
+    { id: "works", text: "Everyone at HQ and the branch still works", causes: works4Causes,
+      ok: function () { return "Every PC at HQ and the branch is online; both printers and every switch answer."; },
+      rung1: function () { return "ping 8.8.8.8 from each PC; the printers and the switches from the service desk."; },
+      rung2: function () { return "Redistribution is a change every router in both protocols hears about."; } },
+    { id: "saved", text: "The edge router, the branch router and the shop router are saved", causes: saved4Causes,
+      ok: function () { return "All three are saved."; }, rung1: function () { return "show startup-config against show running-config on each."; }, rung2: function () { return "Only what's saved survives a power cut."; } }
+  ],
+  solve(v) {
+    const p = v.plan, P = SH(v), L = P.link, sn = srvNet(v), out = [], n = v.runs || 0, M = SEED4;
+    let k = 0; const lay = function (a, b) { k++; out.push({ t: "lay", a: a, b: b }); return n + k; };
+    const c = function (l) { out.push({ t: "cmd", dev: "tech", line: l, cli: true }); };
+    /* the branch router: its end of the run, EIGRP on the run alone, redistribution both ways */
+    out.push({ t: "place", dev: "tech", room: "bcomms" }); const con = lay({ dev: "tech", port: "USB-C" }, { dev: "brt", port: "CONSOLE" });
+    ["", p.console, "enable", p.secret, "configure terminal", "interface " + P.brPort, "description " + P.brDesc, "ip address " + L.br + " " + L.mask, "no shutdown", "exit",
+      "router eigrp " + P.as, "network " + L.net + " 0.0.0.3", "redistribute ospf 1 metric " + [M.bw, M.delay, M.rel, M.load, M.mtu].join(" "), "exit",
+      "router ospf 1", "redistribute eigrp " + P.as + " subnets", "end", "copy running-config startup-config", ""].forEach(c);
+    /* next door: the shop router's end, the run into its EIGRP, the old VPN box's route gone */
+    out.push({ t: "pull", cable: "c-console-" + con }, { t: "place", dev: "tech", room: "scomms" });
+    const con2 = lay({ dev: "tech", port: "USB-C" }, { dev: "srt", port: "CONSOLE" });
+    ["", P.console, "enable", P.secret, "configure terminal", "interface " + P.shopPort, "description " + P.shopDesc, "ip address " + L.shop + " " + L.mask, "no shutdown", "exit",
+      "router eigrp " + P.as, "network " + L.net + " 0.0.0.3", "exit", "no ip route " + sn.net + " " + sn.mask + " " + P.lan.vpn, "end", "copy running-config startup-config", "", "show ip route"].forEach(c);
+    /* back at HQ: the edge router translates the shop's network too */
+    out.push({ t: "pull", cable: "c-console-" + con2 }, { t: "place", dev: "tech", room: "data" });
+    const con3 = lay({ dev: "tech", port: "USB-C" }, { dev: "edge", port: "CONSOLE" });
+    ["", p.console, "enable", p.secret, "configure terminal", "access-list 1 permit " + P.lan.net + " 0.0.0.255", "end", "copy running-config startup-config", ""].forEach(c);
+    out.push({ t: "pull", cable: "c-console-" + con3 });
+    return out;
+  },
+  answer(v) {
+    const p = v.plan, P = SH(v), L = P.link, sn = srvNet(v), M = SEED4;
+    return ["Take your laptop to the branch and console into the branch router: interface " + P.brPort + ": description " + P.brDesc + ", ip address " + L.br + " " + L.mask + " (the block's first usable), no shutdown; router eigrp " + P.as + ", network " + L.net + " 0.0.0.3, redistribute ospf 1 metric " + [M.bw, M.delay, M.rel, M.load, M.mtu].join(" ") + "; router ospf 1, redistribute eigrp " + P.as + " subnets; save.",
+      "Next door, console into the shop router (the handover sheet's passwords): interface " + P.shopPort + ": description " + P.shopDesc + ", ip address " + L.shop + " " + L.mask + ", no shutdown; router eigrp " + P.as + ", network " + L.net + " 0.0.0.3; no ip route " + sn.net + " " + sn.mask + " " + P.lan.vpn + " (or give it a distance above 170: ip route " + sn.net + " " + sn.mask + " " + P.lan.vpn + " 250); save.",
+      "Back at HQ, the edge router: access-list 1 permit " + P.lan.net + " 0.0.0.255; save. Then ping the file server and 8.8.8.8 from the shop's counter PC."];
+  },
+  summary(v) { const P = SH(v); return [P.name + " is on our network without its routing being touched: its router still runs its contractor's EIGRP, and the branch router runs both protocols and hands each what the other knows.", "Into OSPF with subnets, or the shop's /24 would never have left the branch router; into EIGRP with a seed metric, or none of HQ's networks would have reached the shop.", "The shop router had two ways to the file server's network: the old VPN box's static route at distance 1, and EIGRP's at 170. The lower distance wins whatever the path, so the old route had to go (or float above 170).", "The shop's internet comes through the edge router now, which translates the shop's network too."]; }
+};
+
+export const ENTERPRISE_JOBS = [EJ1, EJ2, EJ3, EJ4];

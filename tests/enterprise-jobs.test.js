@@ -8,6 +8,7 @@ import { ENTERPRISE_JOBS, GEAR, gearAddr } from "../js/build/enterprise.js";
 import * as B from "../js/build/engine.js";
 import * as SV from "../js/net/svc.js";
 import * as MON from "../js/net/mon.js";
+import * as RT from "../js/net/rtcli.js";
 const N = Number(process.env.SEEDS || 3);
 const EJ1 = ENTERPRISE_JOBS.find((d) => d.id === "EN-J1");
 const seeds = Array.from({ length: N }, (_, i) => 15000 + i * 7919);
@@ -373,5 +374,118 @@ test("EN-J3: rungs and the ladder; a saved job replays exactly; the help never n
   for (const q of EJ3.reqs) assert.ok(q.causes(J.sim, J.v).length >= 2, q.id + " has two causes or more, so the third rung can narrow");
   const U = run(B.open(EJ3, seeds[0]), EJ3.solve(J.v).slice(0, 70));
   const R = B.restore(EJ3, JSON.parse(JSON.stringify(B.save(U))));
+  assert.equal(JSON.stringify(R.sim.net), JSON.stringify(U.sim.net));
+});
+
+/* ---------------------------------------------------------------- EN-J4, the repair shop next door to the branch: EIGRP, redistribution, route selection */
+const EJ4 = ENTERPRISE_JOBS.find((d) => d.id === "EN-J4");
+const solve4 = (J, swap) => { const acts = EJ4.solve(J.v); return swap ? swap(acts) : acts; };
+/* SSH to the shop router with its contractor's login, from the service desk PC */
+const sshShop = (J, lines) => { const P = J.v.plan.shop, D = (l) => (B.act(J, { t: "cmd", dev: "sd1", line: l }) || {}).out || ""; ["ssh " + P.user + "@" + P.lan.gw, P.userPw, "enable", P.secret].forEach(D); const o = lines.map(D); D("exit"); return o; };
+const seedLine = "redistribute ospf 1 metric 1000000 10 255 1 1500";
+
+test("EN-J4 starts with its work still to do, for the real reason; the walk-through passes every line", () => {
+  for (const s of seeds.slice(0, Math.max(1, N - 1))) {
+    let J = B.open(EJ4, s), c = B.check(J);
+    for (const r of c.res) { if (EJ4.already.indexOf(r.id) >= 0) assert.ok(r.ok, s + " " + r.id + " met before any work: " + r.ev); else { assert.equal(r.ok, false, s + " " + r.id); assert.ok(r.ev && r.ev.length > 10); } }
+    assert.equal(line(J, "link").cause, "shut"); assert.equal(line(J, "eigrp").cause, "proc"); assert.equal(line(J, "hq").cause, "nobr"); assert.equal(line(J, "shop").cause, "nonbr");
+    assert.equal(line(J, "select").cause, "stale"); assert.equal(line(J, "fs").cause, "way"); assert.equal(line(J, "net").cause, "noway");
+    assert.ok(J.sim.d.spc1.ifaces[0].lease, s + " the shop's counter PC has its address from the shop router");
+    J = run(B.open(EJ4, s), EJ4.solve(J.v)); c = B.check(J);
+    for (const r of c.res) assert.ok(r.ok, s + " " + r.id + " not met after the walk-through: " + r.ev);
+    assert.equal(J.done, true);
+  }
+});
+
+test("EN-J4: the routers' own view: EIGRP neighbours, D and D EX routes, the old static gone, O E2 at HQ, both protocols in show ip protocols, the topology table, tracert and the translation", () => {
+  const s = seeds[0], J = run(B.open(EJ4, s), EJ4.solve(B.open(EJ4, s).v)), p = J.v.plan, P = p.shop, Bn = p.branch, L = P.link, fs = p.srv.fsrv.ip, sn = p.vlans.servers.net, esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const [snb, srtR, sprot] = sshShop(J, ["show ip eigrp neighbors", "show ip route", "show ip protocols"]);
+  assert.match(snb, new RegExp("EIGRP-IPv4 Neighbors for AS\\(" + P.as + "\\)")); assert.match(snb, new RegExp("^0\\s+" + esc(L.br) + "\\s+Gi0/2\\s", "m"), "the shop router: the branch router its neighbour across the run");
+  assert.match(srtR, new RegExp("^D\\*EX\\s+0\\.0\\.0\\.0/0 \\[170/\\d+\\] via " + esc(L.br) + ", GigabitEthernet0/2", "m"), "the shop router: the way out, an EIGRP external default");
+  assert.match(srtR, new RegExp("^D EX\\s+" + esc(sn) + "/24 \\[170/\\d+\\] via " + esc(L.br), "m"), "the shop router: the file server's network by EIGRP, external");
+  assert.doesNotMatch(srtR, new RegExp("^S\\s+" + esc(sn), "m"), "the old VPN box's route out of the table");
+  assert.match(srtR, /Gateway of last resort is /); assert.match(sprot, new RegExp("Routing Protocol is \"eigrp " + P.as + "\"")); assert.doesNotMatch(sprot, /Routing Protocol is "ospf/, "the shop router runs only EIGRP");
+  const [bR, bprot, btop, bint] = sshOn(J, Bn.lan.gw, ["show ip route", "show ip protocols", "show ip eigrp topology", "show ip eigrp interfaces"]);
+  assert.match(bR, new RegExp("^D\\s+" + esc(P.lan.net) + "/24 \\[90/3072\\] via " + esc(L.shop) + ", GigabitEthernet0/1", "m"), "the branch router: the shop's network by EIGRP, internal, two gigabit hops");
+  assert.match(bprot, new RegExp("Redistributing External Routes from,\\s*\\n\\s*eigrp " + P.as + ", includes subnets in redistribution"), "OSPF takes EIGRP's routes, with subnets");
+  assert.match(bprot, new RegExp("Routing Protocol is \"eigrp " + P.as + "\"")); assert.match(bprot, /Redistributing: ospf 1/); assert.match(bprot, /Distance: internal 90 external 170/);
+  assert.match(btop, new RegExp("^P " + esc(P.lan.net) + "/24, 1 successors, FD is 3072\\s*\\n\\s+via " + esc(L.shop) + " \\(3072/2816\\), GigabitEthernet0/1", "m"), "the topology table: the shop's network, its feasible and reported distances");
+  assert.match(btop, /via Redistributed \(5120\/0\)/, "what the branch router redistributes from OSPF, at the seed metric");
+  assert.match(bint, /^Gi0\/1\s+1\s/m, "EIGRP on the run, one peer"); assert.doesNotMatch(bint, /^Gi0\/(0|9)\s/m, "and nowhere else");
+  const [eR] = sshOn(J, gearAddr(p, "edge"), ["show ip route"]);
+  assert.match(eR, new RegExp("^O E2\\s+" + esc(P.lan.net) + "/24 \\[110/20\\] via " + esc(Bn.link.br) + ", GigabitEthernet0/9", "m"), "the edge router: the shop's network, OSPF external type 2 at the default metric");
+  const pc = (l) => (B.act(J, { t: "cmd", dev: "spc1", line: l }) || {}).out || "";
+  const tr = pc("tracert -d " + fs), pg = pc("ping 8.8.8.8");
+  assert.match(tr, new RegExp("^\\s+1\\s.*\\s" + esc(P.lan.gw) + "\\s*$", "m")); assert.match(tr, new RegExp("^\\s+2\\s.*\\s" + esc(L.br) + "\\s*$", "m")); assert.match(tr, new RegExp("^\\s+3\\s.*\\s" + esc(Bn.link.hq) + "\\s*$", "m")); assert.match(tr, new RegExp("\\s" + esc(fs) + "\\s*$", "m"));
+  assert.match(pg, /Reply from 8\.8\.8\.8: bytes=32/, "the shop's counter PC reaches the internet");
+  const [nt] = sshOn(J, gearAddr(p, "edge"), ["show ip nat translations"]);
+  assert.match(nt, new RegExp("\\s" + esc(J.sim.d.spc1.ifaces[0].lease.ip) + ":\\d+\\s"), "the edge router translated the shop's counter PC");
+});
+
+test("EN-J4: the tempting wrong ways each fail their own line for their own cause", () => {
+  const s = seeds[0], o = () => B.open(EJ4, s), p = o().v.plan, P = p.shop, L = P.link, sn = p.vlans.servers.net, w = (f) => { const J = o(); return run(J, solve4(J, f)); };   /* one opening a case: the walk-through reads the job it runs on */
+  const oldNo = "no ip route " + sn + " " + p.mask + " " + P.lan.vpn, net = "network " + L.net + " 0.0.0.3", rIn = "redistribute eigrp " + P.as + " subnets";
+  const cases = [
+    ["the branch router's end left shut", conSwap(0, "no shutdown", null, "interface " + P.brPort), "link", "shut"],
+    ["the ends the wrong way round", (a) => conSwap(1, "ip address " + L.shop + " " + L.mask, "ip address " + L.br + " " + L.mask)(conSwap(0, "ip address " + L.br + " " + L.mask, "ip address " + L.shop + " " + L.mask)(a)), "link", "swap"],
+    ["the shop's end not described", conSwap(1, "description " + P.shopDesc, null), "link", "desc"],
+    ["the branch router in another autonomous system", conSwap(0, "router eigrp " + P.as, "router eigrp " + (P.as + 1)), "eigrp", "as"],
+    ["the run left out of the branch router's EIGRP", conSwap(0, net, null), "eigrp", "brnet"],
+    ["the run left out of the shop router's EIGRP", conSwap(1, net, null), "eigrp", "shopnet"],
+    ["the branch router's end passive", conAdd(0, net, ["passive-interface " + P.brPort]), "eigrp", "passive"],
+    ["the whole classful network in the branch router's EIGRP", conSwap(0, net, "network 10.0.0.0"), "eigrp", "extra"],
+    ["the shop router put into OSPF too", conAdd(1, net, ["exit", "router ospf 1", "network " + L.net + " 0.0.0.3 area 0", "network " + P.lan.net + " 0.0.0.255 area 0", "exit", "router eigrp " + P.as]), "kept", "ospf"],
+    ["EIGRP never redistributed into OSPF", conSwap(0, rIn, null), "hq", "none"],
+    ["redistributed without subnets", conSwap(0, rIn, "redistribute eigrp " + P.as), "hq", "subnets"],
+    ["OSPF never redistributed into EIGRP", conSwap(0, seedLine, null), "shop", "none"],
+    ["redistributed with no seed metric", conSwap(0, seedLine, "redistribute ospf 1"), "shop", "metric"],
+    ["another OSPF process redistributed", conSwap(0, seedLine, seedLine.replace("ospf 1", "ospf 2")), "shop", "pid"],
+    ["the old VPN box's route left in", conSwap(1, oldNo, null), "select", "stale"],
+    ["the old route given distance 100", conSwap(1, oldNo, "ip route " + sn + " " + p.mask + " " + P.lan.vpn + " 100"), "select", "low"],
+    ["a static route of your own to the file server's network", (a) => conAdd(1, oldNo, ["ip route " + sn + " " + p.mask + " " + L.br])(a), "select", "own"],
+    ["the shop's network left out of the edge router's list", conSwap(2, "access-list 1 permit " + P.lan.net + " 0.0.0.255", null), "net", "nat"],
+    ["the edge router never saved", conSwap(2, "copy running-config startup-config", null), "saved", "unsaved-edge"],
+    ["the branch router never saved", conSwap(0, "copy running-config startup-config", null), "saved", "unsaved-brt"],
+    ["the shop router never saved", conSwap(1, "copy running-config startup-config", null), "saved", "unsaved-srt"]
+  ];
+  for (const [name, f, id, cause] of cases) { const J = w(f); assert.equal(line(J, id).cause, cause, name + ": " + line(J, id).ev); }
+  /* another autonomous system, or a passive end: no neighbour at all, so the shop hears nothing from the branch */
+  { const J = w(conSwap(0, "router eigrp " + P.as, "router eigrp " + (P.as + 1))); assert.equal(line(J, "shop").cause, "nonbr", "another autonomous system: no neighbour"); }
+  { const J = w(conAdd(0, net, ["passive-interface " + P.brPort])); assert.equal(line(J, "shop").cause, "nonbr", "a passive end: no neighbour"); }
+  /* the old route left in: the shop's counter PC sends the file server's traffic to the VPN box that isn't there */
+  { const J = w(conSwap(1, oldNo, null)); assert.equal(line(J, "fs").cause, "way"); assert.equal(line(J, "net").ok, true, "the internet works all the same: the default comes from EIGRP"); }
+  /* without subnets HQ has no way back to the shop: the internet and the file server both fail at HQ's end */
+  { const J = w(conSwap(0, rIn, "redistribute eigrp " + P.as)); assert.equal(line(J, "fs").cause, "back"); assert.equal(line(J, "net").cause, "back"); }
+  /* no seed metric: the shop has no way out */
+  { const J = w(conSwap(0, seedLine, "redistribute ospf 1")); assert.equal(line(J, "net").cause, "noway"); }
+  /* the run pulled: its line says so first */
+  { const J = w(null); B.act(J, { t: "pull", cable: "c-shop-link" }); assert.equal(line(J, "link").cause, "cable"); assert.equal(line(J, "eigrp").cause, "down"); }
+});
+
+test("EN-J4: other right ways pass: a default-metric, a floating static above 170, the run's own address as the network, the edge's list taking the whole 172.16 block, passive-interface default", () => {
+  const s = seeds[0], o = () => B.open(EJ4, s), p = o().v.plan, P = p.shop, L = P.link, sn = p.vlans.servers.net;
+  const oldNo = "no ip route " + sn + " " + p.mask + " " + P.lan.vpn, net = "network " + L.net + " 0.0.0.3";
+  const f = (a) => {
+    a = conSwap(0, seedLine, "redistribute ospf 1")(a); a = conAdd(0, "redistribute ospf 1", ["default-metric 1000000 10 255 1 1500"])(a);
+    a = conSwap(0, net, "network 10.0.0.0")(a); a = conAdd(0, "network 10.0.0.0", ["passive-interface default", "no passive-interface " + P.brPort])(a);
+    a = conSwap(1, net, "network " + L.shop + " 0.0.0.0")(a);
+    a = conSwap(1, oldNo, "ip route " + sn + " " + p.mask + " " + P.lan.vpn + " 250")(a);
+    return conSwap(2, "access-list 1 permit " + P.lan.net + " 0.0.0.255", "access-list 1 permit 172.16.0.0 0.0.255.255")(a);
+  };
+  const J = o(); run(J, solve4(J, f));
+  for (const r of B.check(J).res) assert.ok(r.ok, r.id + ": " + r.ev);
+  /* the floating route comes back if EIGRP's goes: the run pulled, the shop router falls back to it (and it leads nowhere, as it should) */
+  B.act(J, { t: "pull", cable: "c-shop-link" });
+  const T = RT.routes(J.sim.rtView("srt"), J.sim.rtLive("srt")).find((t) => t.net === sn && t.mask === p.mask);
+  assert.ok(T && /^S/.test(T.code) && T.nh === P.lan.vpn && T.ad === 250, "with EIGRP's route gone, the floating static is back in the table: " + JSON.stringify(T));
+});
+
+test("EN-J4: rungs and the ladder; a saved job replays exactly; the help never names a password, an address or the shop's autonomous system", () => {
+  const J = B.open(EJ4, seeds[0]), p = J.v.plan, P = p.shop, Bn = p.branch;
+  const texts = [].concat(...EJ4.reqs.map((q) => [q.text, q.rung1(J.v, J.sim), q.rung2(J.v, J.sim), q.ok(J.v, J.sim)]), [EJ4.mason]).map((x) => String(x).toLowerCase());
+  for (const t of texts) for (const bad of [p.secret, p.console, p.userPw, P.secret, P.console, P.userPw, P.host, P.lan.net, P.lan.gw, P.lan.vpn, P.link.net, P.link.br, P.link.shop, Bn.link.hq, "eigrp " + P.as, "ospf 1 "].map((x) => String(x).toLowerCase())) assert.ok(t.indexOf(bad) < 0, "names " + bad + ": " + t);
+  for (const q of EJ4.reqs) assert.ok(q.causes(J.sim, J.v).length >= 2, q.id + " has two causes or more, so the third rung can narrow");
+  const U = run(B.open(EJ4, seeds[0]), EJ4.solve(J.v).slice(0, 40));
+  const R = B.restore(EJ4, JSON.parse(JSON.stringify(B.save(U))));
   assert.equal(JSON.stringify(R.sim.net), JSON.stringify(U.sim.net));
 });

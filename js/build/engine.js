@@ -4,6 +4,7 @@
    up, and "Check the job" tests every line of the order with the network
    itself: real routes, real links, real settings. Every action is recorded,
    so a saved job replays exactly, like a ticket. */
+import { stamp } from "../proof/log.js";
 import { exec } from "../net/cmd.js";
 import { page, physical } from "../net/pages.js";
 import { hash } from "../net/util.js";
@@ -17,7 +18,7 @@ export function open(def, seed) {
   if (b.sim.bump) b.sim.bump();   /* a start changes the network directly (devices out of their boxes): the first pass after it runs */
   return { def: def, seed: s, sim: b.sim, v: b.v, net: [], checks: 0, fails: {}, last: null, done: false, notes: "" };
 }
-export function act(J, a) { if (STATE[a.t]) J.net.push(a); return apply(J, a); }
+export function act(J, a) { stamp(J.sim, a); if (STATE[a.t]) J.net.push(a); return apply(J, a); }   /* stamp: where a line was typed, and whether it was a password (the report never shows one) */
 function apply(J, a) {
   const sim = J.sim;
   if (a.t === "cmd") return exec(sim, a.dev, a.line, a.win, a.text);   /* win: your laptop's Command Prompt, not its serial terminal */
@@ -88,7 +89,7 @@ export function reset(J) { const keep = save(J); keep.net = []; const K = restor
 export function save(J) { return { seed: J.seed, net: J.net, checks: J.checks, fails: J.fails, last: J.last, done: J.done, notes: J.notes }; }
 export function restore(def, saved) {
   const J = open(def, saved.seed);
-  for (const a of saved.net || []) { J.net.push(a); apply(J, a); }
+  for (const a of saved.net || []) { if (a.t === "cmd" && a.at === undefined) stamp(J.sim, a); J.net.push(a); apply(J, a); }   /* stamped as it replays, if saved before the log was */
   Object.assign(J, { checks: saved.checks || 0, fails: saved.fails || {}, last: saved.last || null, done: !!saved.done, notes: saved.notes || "" });
   return J;
 }

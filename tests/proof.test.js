@@ -1,0 +1,111 @@
+/* The hands-on proof pilot (7 December 2026): the command log behind a technician's report, and the report the lab fills in from a solved
+   ticket or a finished work order. Every command is kept in order with where it was typed; a password is typed and replayed like any
+   line but never shown; a ticket's proof is the action that proved it; progress saved before the log was stamped is stamped as it
+   replays. No password from the records may appear anywhere in a report. */
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as E from "../js/tickets/engine.js";
+import * as B from "../js/build/engine.js";
+import { CAMPUS_TICKETS } from "../js/tickets/campus.js";
+import { ENTERPRISE_TICKETS } from "../js/tickets/enterprise.js";
+import { OFFICE_JOBS } from "../js/build/office.js";
+import { LEVELS } from "../js/desk/levels.js";
+import { ticketReport, jobReport } from "../js/proof/report.js";
+import { redactLine, knownSecrets } from "../js/proof/log.js";
+
+const on = (dev) => (line, text) => (text === undefined ? { t: "cmd", dev: dev, line: line } : { t: "cmd", dev: dev, line: line, text: text });
+/* every password and passphrase a plan holds, wherever it sits */
+const secretsOf = (p) => { const out = []; const walk = (o, k) => { if (o == null) return; if (typeof o === "string") { if (/secret|console|pw|pass|key/i.test(k || "") && o.length >= 4) out.push(o); return; } if (typeof o === "object") for (const kk of Object.keys(o)) walk(o[kk], kk); }; walk(p, ""); return out; };
+const noSecrets = (rep, p, what) => { const s = JSON.stringify(rep); for (const x of secretsOf(p)) assert.ok(s.indexOf(x) < 0, what + ": the report carries a password from the records (" + x.length + " characters)"); };
+
+const CP01 = CAMPUS_TICKETS.find((d) => d.id === "CP-01");
+/* CP-01 solved through the desk as a student would: ipconfig on the dead PC, SSH from another desk, the port shut and opened, the ping */
+const solve01 = (T) => { const v = T.v, p = v.plan, o = CP01.other(v), ip = p.sw[v.sw].ip, f = on(o), d = on(v.dev);
+  return [d("ipconfig"), f("ssh " + p.user + "@" + ip), f(p.userPw), f("enable"), f(p.secret), f("show interfaces status"), f("show port-security interface gi0/" + v.port),
+    f("configure terminal"), f("interface gi0/" + v.port), f("shutdown"), f("no shutdown"), f("end"), f("exit"), d("ping 8.8.8.8")]; };
+
+test("a solved campus ticket's report: the complaint, the notebook, every command in order with where it was typed, the fix and the ping that proved it; the two passwords typed over SSH never shown", () => {
+  const T = E.open(CP01, 11), v = T.v;
+  assert.equal(ticketReport(T, LEVELS[3]), null, "nothing to report before it's solved");
+  for (const a of solve01(T)) E.act(T, a);
+  E.guess(T, "right"); assert.equal(T.solved, true, "solved");
+  const R = ticketReport(T, LEVELS[3]);
+  assert.equal(R.kind, "ticket"); assert.equal(R.id, "CP-01"); assert.equal(R.stamp, "Simulated lab"); assert.deepEqual(R.level, { n: 4, name: "Campus" });
+  assert.equal(R.complaint, CP01.brief(v, T.sim).quote, "the complaint is the ticket's own");
+  assert.deepEqual(R.evidence, T.evidence.map((e) => e.text), "what the commands showed is the notebook, in the order found");
+  assert.ok(R.evidence.length >= 3, "the notebook has the evidence: " + R.evidence.length);
+  assert.equal(R.steps.length, 14, "every command, in order");
+  assert.deepEqual(R.steps.map((s) => s.line), ["ipconfig", "ssh " + v.plan.user + "@" + v.plan.sw[v.sw].ip, null, "enable", null, "show interfaces status", "show port-security interface gi0/" + v.port, "configure terminal", "interface gi0/" + v.port, "shutdown", "no shutdown", "end", "exit", "ping 8.8.8.8"]);
+  assert.equal(R.steps[2].said, "A password, typed and never recorded"); assert.equal(R.steps[4].said, "A password, typed and never recorded");
+  assert.equal(R.steps[0].where, T.sim.d[v.dev].label, "typed at the dead PC itself");
+  assert.match(R.steps[5].where, new RegExp("^" + v.plan.sw[v.sw].host + ", over SSH from "), "typed on the switch, over SSH: " + R.steps[5].where);
+  assert.equal(R.proof.line, "ping 8.8.8.8", "the check that proved it"); assert.equal(R.proof.where, T.sim.d[v.dev].label); assert.equal(R.proof.what, CP01.proofText);
+  assert.equal(R.fix, CP01.summary(v).fix);
+  noSecrets(R, v.plan, "CP-01");
+  assert.ok(!/wrong|rung|hint/i.test(JSON.stringify({ k: Object.keys(R) })), "nothing about hints or wrong picks");
+});
+
+test("progress saved before the log was stamped: replayed, its passwords are found and hidden all the same, and the proof is kept", () => {
+  const T = E.open(CP01, 11); for (const a of solve01(T)) E.act(T, a); E.guess(T, "right");
+  const saved = JSON.parse(JSON.stringify(E.save(T)));
+  for (const a of saved.net) { delete a.at; delete a.secret; }   /* as a student's browser kept it before the pilot */
+  const R = E.restore(CP01, saved);
+  assert.equal(R.solved, true); assert.equal(R.proofAt, T.proofAt, "the proof's place is saved");
+  const rep = ticketReport(R, LEVELS[3]);
+  assert.deepEqual(rep.steps.map((s) => s.line), ticketReport(T, LEVELS[3]).steps.map((s) => s.line), "the same report");
+  noSecrets(rep, R.v.plan, "CP-01 restored");
+});
+
+test("a finished office work order's report: the client's words, every line met, the console's passwords never shown", () => {
+  const def = OFFICE_JOBS.find((d) => d.id === "SO-J1"), J = B.open(def, 5005);
+  assert.equal(jobReport(J, LEVELS[1]), null, "nothing to report before it's done");
+  for (const a of def.solve(J.v, J.sim)) B.act(J, a);
+  B.check(J); assert.equal(J.done, true, "done");
+  const R = jobReport(J, LEVELS[1]);
+  assert.equal(R.kind, "job"); assert.equal(R.id, "SO-J1"); assert.deepEqual(R.level, { n: 2, name: "Small office" });
+  assert.equal(R.complaint, def.brief(J.v, J.sim).quote);
+  assert.equal(R.lines.length, def.reqs.length); assert.ok(R.lines.every((l) => l.ok), "every line met");
+  const typed = R.steps.filter((s) => s.line != null || s.said);
+  assert.ok(typed.length >= 6, "the commands are there: " + typed.length);
+  const hid = R.steps.filter((s) => s.said === "The password in it is never recorded").map((s) => s.line);
+  assert.ok(hid.indexOf("enable secret ********") >= 0 && hid.indexOf("password ********") >= 0, "the passwords set in configuration lines hidden, the lines kept: " + hid.join(" | "));
+  assert.ok(!R.steps.some((s) => s.line === ""), "Enter pressed on its own isn't a step");
+  assert.ok(R.steps.some((s) => /, over the console cable from /.test(s.where)), "typed on the switch over the console cable: " + R.steps.map((s) => s.where).join(" | "));
+  noSecrets(R, J.v.plan, "SO-J1");
+});
+
+test("an enterprise ticket with sudo and a file saved in nano: the sudo password hidden, the file's contents never in the report", () => {
+  const EN06 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-06");
+  let s = 6100; const T = (() => { for (;; s += 7919) { const X = E.open(EN06, s); if (X.v.kind === "nosub") return X; } })();
+  const S = T.v.plan.srv, f = on("sd1"), conf = "/etc/dhcp/dhcpd.conf", text = T.sim.d.fsrv.lx.files[conf].text + "\n" + T.v.block0;
+  for (const a of [f("ssh " + S.user + "@" + S.fsrv.ip), f(S.pw), f("sudo nano " + conf), f(S.pw), f("^O", text), f("^X"), f("sudo systemctl restart isc-dhcp-server"), f("exit"), on("bpc1")("ipconfig /renew"), on("bpc2")("ipconfig /renew"), on("bpc2")("ping -n 2 " + T.v.fs)]) E.act(T, a);
+  E.guess(T, "right"); assert.equal(T.solved, true, "solved (" + T.v.kind + ")");
+  const R = ticketReport(T, LEVELS[4]);
+  assert.equal(R.steps.filter((x) => x.said === "A password, typed and never recorded").length, 2, "the SSH login's and sudo's passwords both hidden");
+  assert.ok(R.steps.some((x) => x.said === "Saved the file in nano"), "the save said in words");
+  assert.ok(JSON.stringify(R).indexOf(T.v.block0.trim().split("\n")[1] || "subnet") < 0, "the file's contents aren't in the report");
+  assert.ok(R.steps.some((x) => /, over SSH from /.test(x.where) && x.line === "sudo systemctl restart isc-dhcp-server"), "typed on the server over SSH");
+  noSecrets(R, T.v.plan, "EN-06");
+});
+
+test("a secret typed inside a command line is hidden by the command's shape, abbreviations too; the rest of the line is kept", () => {
+  const none = new Set();
+  const cases = [
+    ["enable secret Closet-Key9", "enable secret ********"], ["ena sec 5 $1$Rk3T$abc", "ena sec 5 ********"], ["password Closet42!", "password ********"],
+    ["pass 7 0822455D0A16", "pass 7 ********"], ["username tech password Tech-Pw1 privilege 15", "username tech password ******** privilege 15"],
+    ["username admin privilege 15 secret 0 My Pass", "username admin privilege 15 secret 0 ******** ********"],
+    ["snmp-server user netmon NETMON v3 auth sha AuthPass1 priv aes 128 PrivPass2", "snmp-server user netmon NETMON v3 auth sha ******** priv aes 128 ********"],
+    ["snmp-server community public RO", "snmp-server community ******** RO"], ["crypto isakmp key 0 Kx-9 address 203.0.113.9", "crypto isakmp key 0 ******** address 203.0.113.9"],
+    ["ikev1 pre-shared-key Kx-9", "ikev1 pre-shared-key ********"], ["neighbor 203.0.113.1 password BgpKey7", "neighbor 203.0.113.1 password ********"],
+    ["standby 10 authentication md5 key-string Hs-Key", "standby 10 authentication md5 key-string ********"], ["ip ospf message-digest-key 1 md5 Ospf-K", "ip ospf message-digest-key 1 md5 ********"],
+    ["snmpget -v3 -l authPriv -u netmon -a SHA -A AuthPass1 -x AES -X PrivPass2 10.1.1.1 sysName.0", "snmpget -v3 -l authPriv -u netmon -a SHA -A ******** -x AES -X ******** 10.1.1.1 sysName.0"],
+    ["sudo snmpwalk -v2c -c public 10.1.1.1", "sudo snmpwalk -v2c -c ******** 10.1.1.1"]];
+  for (const [l, want] of cases) assert.equal(redactLine(l, none).line, want, l);
+  for (const l of ["ping -c 4 10.1.1.1", "passive-interface default", "pass default", "crypto key generate rsa modulus 2048", "authentication pre-share", "no enable secret",
+    "service password-encryption", "show running-config | include secret", "do show ip interface brief", "security-level 0", "login local"])
+    assert.equal(redactLine(l, none).line, l, "nothing secret in: " + l);
+  assert.equal(redactLine("echo Zz9!word", new Set(["Zz9!word"])).line, "echo ********", "a token equal to a secret the network holds is hidden anywhere");
+  assert.ok(knownSecrets({ plan: { console: "Con0!Desk9", secret: "Closet-Key9", user: "officeit" } }).has("Con0!Desk9"), "the console password is a secret");
+  assert.ok(!knownSecrets({ plan: { user: "officeit", hostname: "CP-CLOSET-SW1" } }).size, "a user name or host name isn't");
+  assert.ok(!knownSecrets({}, { ap: { ifaces: [{ name: "Ethernet" }] }, pw: { label: "Desk PC" } }).size, "a device's id is a name, not a field: the access point is \"ap\"");
+});

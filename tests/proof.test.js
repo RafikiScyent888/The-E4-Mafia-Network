@@ -111,3 +111,30 @@ test("a secret typed inside a command line is hidden by the command's shape, abb
   assert.ok(!knownSecrets({ plan: { user: "officeit", hostname: "CP-CLOSET-SW1" } }).size, "a user name or host name isn't");
   assert.ok(!knownSecrets({}, { ap: { ifaces: [{ name: "Ethernet" }] }, pw: { label: "Desk PC" } }).size, "a device's id is a name, not a field: the access point is \"ap\"");
 });
+
+/* Step 3: resume lines matched to the owner's Network+ objectives word for word, only what's finished claimed, always "simulated lab"; the
+   interview card built from a report, never a password */
+import fs from "node:fs";
+import { NETPLUS, WORK, SETTING, resumeFor, resumeText, interviewCard } from "../js/proof/resume.js";
+test("resume lines: every item named is in the owner's Network+ list, every work order has a line, only finished work is claimed", () => {
+  const doc = fs.readFileSync(new URL("../tools/objectives-netplus-2026-12-07.md", import.meta.url), "utf8");
+  for (const d of Object.keys(NETPLUS)) { assert.ok(doc.indexOf("### **" + d + " (") >= 0, "the domain " + d + " is the doc's"); for (const it of NETPLUS[d]) assert.ok(doc.indexOf("**" + it + ":**") >= 0, it + " is an item in the doc"); }
+  const docItems = (doc.match(/\*\*([^*:]+):\*\*/g) || []).map((m) => m.slice(2, -3)); assert.equal(docItems.length, Object.values(NETPLUS).flat().length, "every item in the doc is in the list, no more, no fewer");
+  for (const L of LEVELS) for (const id of L.jobs) { assert.ok(WORK[id], id + " has a resume line"); for (const o of WORK[id][1]) { assert.ok(o.domain && NETPLUS[o.domain].indexOf(o.item) >= 0, id + ": " + o.item + " is one of the doc's items"); if (o.what) { const line = doc.split("\n").find((l) => l.indexOf("**" + o.item + ":**") >= 0); o.what.split(/,\s*/).forEach((w) => assert.ok(line.toLowerCase().indexOf(w.replace(/\s*\(.*$/, "").toLowerCase()) >= 0, id + ": \"" + w + "\" is named under " + o.item)); } } }
+  for (const n of [1, 2, 3, 4, 5]) assert.ok(SETTING[n]);
+  assert.deepEqual(resumeFor(LEVELS, { t: {}, j: {} }), [], "nothing finished, nothing claimed");
+  const R = resumeFor(LEVELS, { t: { "SB-01": 1, "SB-02": 2 }, j: { "SB-J1": 1, "SB-J2": 1 } });
+  assert.equal(R.length, 1); assert.equal(R[0].level, 3); assert.match(R[0].heading, /\(simulated lab\), Level 3: Small business/);
+  assert.equal(R[0].bullets.length, 3, "two work orders and the faults fixed"); assert.match(R[0].bullets[2].text, /^Diagnosed and fixed 2 simulated network faults/);
+  const txt = resumeText(R); assert.match(txt, /^HANDS-ON LAB TRAINING\n/); assert.ok(!/SB-J3|guest Wi-Fi on its own VLAN/.test(txt), "a work order not finished isn't claimed");
+});
+test("the interview card: situation, task, action and result from a solved ticket's report and the student's own words, no password", () => {
+  const T = E.open(CP01, 11); for (const a of solve01(T)) E.act(T, a); E.guess(T, "right");
+  const R = ticketReport(T, LEVELS[3]), C = interviewCard(R, { cause: "The port allows one device and remembers the PC", explain: "Your sockets are locked to the computer at each desk" });
+  assert.equal(C.question, "Tell me about a time you fixed something.");
+  assert.match(C.situation, /^In a simulated lab \(The E4 Mafia Network, Level 4: Campus\), a ticket came in: the finance PC/);
+  assert.match(C.action, /The cause, in my words: The port allows one device and remembers the PC\./); assert.match(C.result, /^I proved it with ping 8\.8\.8\.8/);
+  assert.match(C.result, /How I explained it to the customer: Your sockets are locked/);
+  noSecrets(C, T.v.plan, "CP-01's interview card");
+  assert.equal(interviewCard(null), null); assert.ok(!/in my words/.test(interviewCard(R, {}).action), "no cause of their own written, none put in their mouth");
+});

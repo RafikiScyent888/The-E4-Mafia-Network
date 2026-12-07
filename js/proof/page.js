@@ -17,6 +17,7 @@ import { ENTERPRISE_JOBS } from "../build/enterprise.js";
 import { LEVELS, levelOfJob } from "../desk/levels.js";
 import { dyslexia, el } from "../desk/store.js";
 import { ticketReport, jobReport } from "./report.js";
+import { interviewCard } from "./resume.js";
 
 const $ = function (id) { return document.getElementById(id); };
 const TICKETS = [].concat(HOME_TICKETS, OFFICE_TICKETS, BUSINESS_TICKETS, CAMPUS_TICKETS, ENTERPRISE_TICKETS);
@@ -99,6 +100,20 @@ function draw(R, key, when) {
   P.appendChild(section(n++, "How I'd explain it to the customer", null, ownPart(key, "explain", "To the customer", "In plain words, as you'd say it to the customer")));
   P.appendChild(el("div", { class: "foot" }, el("span", { class: "tier" }, "✓ Completed (guided practice)"), el("span", null, "A simulated lab in the Cyber Warrior Program. Not affiliated with, endorsed by, or sponsored by CompTIA®.")));
   P.hidden = false; $("tools").hidden = false;
+  /* the interview card under a ticket's report: kept in step with what the student writes */
+  const old = $("icard"); if (old) old.remove();
+  if (R.kind === "ticket") {
+    const card = el("section", { class: "icard", id: "icard", "aria-labelledby": "icardh" });
+    P.after(card);
+    const paint = function () {
+      const m = mine(), C = interviewCard(R, m.r[key] || {}); card.textContent = "";
+      card.appendChild(el("h2", { id: "icardh" }, "Your interview card"));
+      card.appendChild(el("p", { class: "q" }, "Asked: “" + C.question + "” Practise saying this aloud, in your own words."));
+      const dl = el("dl"); [["Situation", C.situation], ["Task", C.task], ["Action", C.action], ["Result", C.result || "Write how you'd explain it to the customer above, and it joins the result."]].forEach(function (r) { dl.appendChild(el("dt", null, r[0])); dl.appendChild(el("dd", null, r[1])); });
+      card.appendChild(dl);
+    };
+    paint(); P.querySelectorAll("textarea").forEach(function (t) { t.addEventListener("input", paint); });
+  }
   const st = $("status"); st.className = "rstatus"; st.textContent = "Your report for " + R.id + " is ready.";
   document.title = "Technician's report, " + R.id + " · The E4 Mafia Network";
 }

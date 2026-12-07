@@ -45,6 +45,13 @@ await p.fill("#techName", "Sample Student"); await p.fill("#own-cause", "One dev
 await p.reload(); await p.waitForSelector("#paper:not([hidden])", { timeout: 60000 }).catch(() => {});
 check(await p.$eval("#techName", (i) => i.value) === "Sample Student" && /Sample Student/.test(await p.$eval("#techOut", (n) => n.textContent)), "the name kept across a reload, on the paper");
 check(await p.$eval("#own-cause", (i) => i.value) === "One device only on that port: the laptop made it shut.", "the root cause kept across a reload");
+/* the interview card under the report: situation, task, action, result, the student's own root cause in it, and still no password */
+const card = await p.$eval("#icard", (n) => n.innerText).catch(() => "");
+check(/Your interview card/.test(card) && /Tell me about a time you fixed something/.test(card) && /Situation[\s\S]*Task[\s\S]*Action[\s\S]*Result/.test(card), "the interview card under the report, in four parts");
+check(/The cause, in my words: One device only on that port: the laptop made it shut\./.test(card), "the interview card carries the student's own root cause");
+await p.fill("#own-explain", "Your sockets are locked to each desk's computer."); await p.waitForTimeout(80);
+check(/How I explained it to the customer: Your sockets are locked to each desk's computer\./.test(await p.$eval("#icard", (n) => n.innerText)), "the card follows what they write, as they write it");
+await noSecret("CP-01's report with its interview card", tsec);
 await p.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; }); await p.click("#printBtn");
 check(await p.evaluate(() => window.__printed) === 1, "Print or save as PDF opens the print window");
 await p.emulateMedia({ media: "print" });
@@ -64,6 +71,24 @@ const jt = await p.$eval("#paper", (n) => n.innerText);
 check(/Every line of the work order met/.test(jt) && /enable secret \*{8}/.test(jt) && /password \*{8}/.test(jt), "SO-J1: every line met; the passwords set in configuration lines hidden, the lines kept");
 check(/Laid a cable from its USB-C to the managed switch's CONSOLE/.test(jt), "SO-J1: the console cable laid, said by its ends");
 await noSecret("SO-J1's report", jsec);
+check(!(await p.$("#icard")), "a work order's report has no interview card (that's a ticket's)");
+/* Your hands-on proof: the resume lines for what's finished, the items they match, the reports */
+await ctx.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
+await p.goto(base + "portfolio.html"); await p.waitForFunction(() => window.__e4p);
+const secs = await p.$$eval(".pfsec", (ns) => ns.map((n) => n.innerText));
+check(secs.length === 2 && /^The E4 Mafia Network \(simulated lab\), Level 2: Small office/.test(secs[0]) && /^The E4 Mafia Network \(simulated lab\), Level 4: Campus/.test(secs[1]), "a section for each level with finished work, each saying simulated lab: " + secs.map((x) => x.split("\n")[0]).join(" | "));
+check(/Named and secured a new managed switch from its console/.test(secs[0] || "") && /Network\+ \(V9\): Network operations, Access and management \(console\)/.test(secs[0] || ""), "SO-J1's line and the Network+ items it matches");
+check(/Diagnosed and fixed 1 simulated network fault from the command line/.test(secs[1] || "") && !/Lock down|port security, PortFast/.test(secs[1] || ""), "the campus: the one fault fixed, and no work order claimed that isn't finished");
+const rtext = await p.$eval("#resumeText", (n) => n.value);
+check(/^HANDS-ON LAB TRAINING\n/.test(rtext) && /- Named and secured a new managed switch/.test(rtext), "the plain-text copy of the lines");
+await p.click("#copyResume"); await p.waitForTimeout(150);
+const clip = await p.evaluate(() => navigator.clipboard.readText().catch(() => null));
+check(clip === rtext || /Selected below/.test(await p.$eval("#copied", (n) => n.textContent)), "Copy all the lines: copied, or selected to copy by hand");
+const links = await p.$$eval("#reports a", (as) => as.map((a) => a.getAttribute("href")));
+check(links.indexOf("report.html#t=CP-01") >= 0 && links.indexOf("report.html#j=SO-J1") >= 0, "every finished piece's report linked: " + links.join(", "));
+await noSecret("Your hands-on proof", tsec.concat(jsec));
+await p.evaluate(() => { localStorage.removeItem("e4-network-v1"); localStorage.removeItem("e4-build-v1"); window.__e4p.draw(); });
+check(!(await p.$eval("#rnone", (n) => n.hidden)) && (await p.$$(".pfsec")).length === 0 && await p.$eval("#rbar", (n) => n.hidden), "nothing finished: nothing claimed, and the page says how lines appear");
 await B.close(); srv.close();
 check(errs.length === 0, "page errors: " + errs.join(" | "));
 console.log(steps + " checks, " + bad.length + " failed");

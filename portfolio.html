@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Your hands-on proof · The E4 Mafia Network</title>
+<meta name="description" content="The E4 Mafia Network: resume lines for the work you've finished, matched to the Network+ objectives, and your technician's reports.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231e3a8a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/e4.css">
+<link rel="stylesheet" href="css/report.css">
+</head>
+<body data-page="report">
+<header class="rbar">
+  <span class="brand2">THE E4 MAFIA <span>NETWORK</span></span>
+  <nav class="rnav" aria-label="Back to the lab"><a href="index.html">Ticket Desk</a><a href="build.html">Build</a></nav>
+  <span class="spacer"></span>
+  <button id="dys" type="button" aria-pressed="false">Easier reading: off</button>
+</header>
+<main class="rmain" id="main">
+  <h1>Your hands-on proof</h1>
+  <p class="lede">Built from the work finished in this browser. Paste the lines into a "Hands-on Lab Training" section of your resume, never under work experience: each one says it was a simulated lab. Bring your technician's reports to interviews as the evidence.</p>
+  <section class="pf" aria-labelledby="rh">
+    <h2 id="rh">Resume lines</h2>
+    <p id="rnone" class="rstatus" hidden>Nothing finished in this browser yet: a line appears for each work order you finish, and one for the tickets you solve on each level.</p>
+    <div id="resume"></div>
+    <div class="pfbar" id="rbar" hidden><button type="button" class="btn" id="copyResume">Copy all the lines</button><span id="copied" class="rstatus" role="status"></span></div>
+    <label class="f" for="resumeText" id="rtl" hidden>The same lines as plain text, to select and copy by hand</label>
+    <textarea id="resumeText" rows="8" readonly hidden></textarea>
+  </section>
+  <section class="pf" aria-labelledby="ph">
+    <h2 id="ph">Your technician's reports</h2>
+    <p class="small">One for each ticket you've solved and each work order you've finished. Each opens with every command you typed, in order; passwords are never recorded.</p>
+    <ul id="reports" class="pflist"></ul>
+  </section>
+</main>
+<footer>Cyber Warrior Program — built by an instructor, for students, to make certification study more interactive. For educational purposes only. Not affiliated with, endorsed by, or sponsored by CompTIA®. All trademarks belong to their respective owners.</footer>
+<script type="module" src="js/proof/portfolio.js"></script>
+</body>
+</html>

@@ -19,5 +19,19 @@
   "mode": "page",
   "setup": "localStorage.removeItem('e4-network-v1'); location.hash = '#t=CP-02'; window.__e4r.build();",
   "wait": "/isn't solved/.test(document.getElementById('status').textContent) && document.fonts.status === 'loaded'"
+ },
+ {
+  "name": "report: your hands-on proof, resume lines on four levels and the reports listed",
+  "page": "portfolio.html",
+  "mode": "page",
+  "setup": "localStorage.setItem('e4-network-v1', \"{\\\"solved\\\": {\\\"CP-01\\\": 1, \\\"SO-01\\\": 1, \\\"SB-03\\\": 2}}\"); localStorage.setItem('e4-build-v1', \"{\\\"done\\\": {\\\"SO-J1\\\": 1, \\\"SO-J4\\\": 1, \\\"SB-J2\\\": 1, \\\"CP-J5\\\": 1, \\\"EN-J6\\\": 1}}\"); window.__e4p.draw();",
+  "wait": "document.querySelectorAll('.pfsec').length === 4 && document.fonts.status === 'loaded'"
+ },
+ {
+  "name": "report: your hands-on proof with nothing finished yet",
+  "page": "portfolio.html",
+  "mode": "page",
+  "setup": "localStorage.removeItem('e4-network-v1'); localStorage.removeItem('e4-build-v1'); window.__e4p.draw();",
+  "wait": "!document.getElementById('rnone').hidden && document.fonts.status === 'loaded'"
  }
 ]

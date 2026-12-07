@@ -9,6 +9,7 @@ import * as B from "../js/build/engine.js";
 import * as SV from "../js/net/svc.js";
 import * as MON from "../js/net/mon.js";
 import * as RT from "../js/net/rtcli.js";
+import * as FW from "../js/net/fwcli.js";
 const N = Number(process.env.SEEDS || 3);
 const EJ1 = ENTERPRISE_JOBS.find((d) => d.id === "EN-J1");
 const seeds = Array.from({ length: N }, (_, i) => 15000 + i * 7919);
@@ -662,6 +663,41 @@ test("EN-J6: the tempting wrong ways each fail their own line for their own caus
   for (const [name, f, id, cause] of cases) { const J = w(f); assert.equal(line(J, id).cause, cause, name + ": " + line(J, id).ev); }
   /* the list never applied: the website can't be reached from the internet either */
   { const J = w(conSwap(0, "access-group " + W.acl + " in interface outside", null)); assert.equal(line(J, "pub").cause, "blocked"); }
+});
+
+test("EN-J6: more wrong ways, each for its own cause: a firewall run on the wrong port, the edge router's end undescribed, no neighbour outside, a run round the firewall, no route on to the screened subnet, no login, no keys", () => {
+  /* EN-J6's Node plants (7 December 2026): nine of these causes could be switched off without a test failing */
+  const s = seeds[0], o = () => B.open(EJ6, s), p = o().v.plan, W = p.fw, w = (f) => { const J = o(); return run(J, solve6(J, f)); };
+  const has = (x, d, port) => (x.a.dev === d && x.a.port === port) || (x.b.dev === d && x.b.port === port);
+  const moveEnd = (dev, port, endDev, to) => (acts) => acts.map((x) => { if (x.t !== "lay" || !has(x, dev, port)) return x; const y = JSON.parse(JSON.stringify(x)); (y.a.dev === endDev ? y.a : y.b).port = to; return y; });
+  const cases = [
+    ["the outside run on the firewall's Gi0/5", moveEnd("fw", W.out.port, "fw", "Gi0/5"), "cable", "out"],
+    ["the outside run on the edge router's Gi0/5", moveEnd("fw", W.out.port, "edge", "Gi0/5"), "cable", "out"],
+    ["the inside run on the firewall's Gi0/5", moveEnd("fw", W.ins.port, "fw", "Gi0/5"), "cable", "in"],
+    ["the web server on the firewall's Gi0/5", moveEnd("web", "eno1", "fw", "Gi0/5"), "cable", "dmz"],
+    ["the edge router's end never described", conSwap(1, "description " + W.out.edgeDesc, null), "edge", "desc"],
+    ["the outside link left out of the firewall's OSPF", conSwap(0, "network " + W.out.net + " " + W.out.mask + " area 0", null), "ospf", "out"],
+    ["the screened subnet left out of OSPF: the edge router has no way on to it", conSwap(0, "network " + W.dmz.net + " " + W.dmz.mask + " area 0", null), "pub", "other"],
+    ["no login for the records' user", conSwap(0, "username " + p.user + " password " + p.userPw + " privilege 15", null), "mgmt", "user"],
+    ["no RSA keys", conSwap(0, "crypto key generate rsa modulus 2048", null), "mgmt", "keys"]
+  ];
+  for (const [name, f, id, cause] of cases) { const J = w(f); assert.equal(line(J, id).cause, cause, name + ": " + line(J, id).ev); }
+  /* core switch 2's link shut as asked, but a new run from core switch 1 straight to the edge router, routed and in OSPF: the desks go round the firewall */
+  { const J = o(); run(J, EJ6.solve(J.v)); const b = W.out.net.split(".").slice(0, 2).join("."), net = b + ".255.100";
+    B.act(J, { t: "lay", a: { dev: "edge", port: "Gi0/5" }, b: { dev: "core1", port: "23" } });
+    sshOn(J, W.ins.coreIp, ["configure terminal", "interface gi0/23", "no switchport", "ip address " + b + ".255.102 255.255.255.252", "no shutdown", "exit", "router ospf 1", "network " + net + " 0.0.0.3 area 0", "end"]);
+    sshOn(J, W.out.edgeIp, ["configure terminal", "interface gi0/5", "ip address " + b + ".255.101 255.255.255.252", "ip nat inside", "no shutdown", "exit", "router ospf 1", "network " + net + " 0.0.0.3 area 0", "end"]);
+    const r = J.sim.route("sd1", "8.8.8.8", { proto: "tcp", port: 443, sport: 50443 }); assert.ok(r.internet && r.fwVia !== "fw", "the service desk reaches the internet without the firewall");
+    assert.equal(line(J, "bypass").cause, "round", line(J, "bypass").ev); }
+});
+
+test("EN-J6: an interface without a name passes nothing, even with a level and an address (the firewall's own rule)", () => {
+  /* not reachable through the page (an unnamed interface also loses its address, so nothing is routed out of it or answered on it), held here */
+  const r = FW.newFirewall({}), [g0, g1] = FW.FW_PORTS;
+  Object.assign(r.ifs[g0], { nameif: null, sec: 100, ip: "10.0.0.1", mask: "255.255.255.0", shutdown: false }); Object.assign(r.ifs[g1], { nameif: "outside", sec: 0, ip: "10.0.1.1", mask: "255.255.255.0", shutdown: false });
+  const pk = { proto: "tcp", src: "10.0.0.5", dst: "8.8.8.8", port: 443, sport: 50443 };
+  assert.deepEqual(FW.fwVerdict(r, g0, g1, pk, false), { ok: false, why: "nameif" });
+  r.ifs[g0].nameif = "inside"; assert.equal(FW.fwVerdict(r, g0, g1, pk, false).ok, true, "named, higher to lower passes");
 });
 
 test("EN-J6: other right ways pass: each site's own networks in the list, port numbers for names, the website mapped one to one, a static default as well as OSPF, more inspected", () => {

@@ -180,3 +180,108 @@ test("EN-01: the brief and every hint never name the right answer, a password, t
     }
   }
 });
+
+const EN02 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-02");
+const CONF = "/etc/chrony/chrony.conf";
+const show02 = (T, lines) => { const f = on("sd1"); return ssh(T, T.v.addr).concat(lines.map(f), [f("exit")]); };
+/* the fix at its source: the switch's time server, saved; or chrony's file given the Annex's management network, and chrony restarted */
+const chronyEdit = (T, text, restart) => { const S = T.v.plan.srv, f = (l, t) => ({ t: "cmd", dev: "sd1", line: l, text: t }); return [f("ssh " + S.user + "@" + S.fsrv.ip), f(S.pw), f("sudo nano " + CONF), f(S.pw), f("^O", text), f("^X")].concat(restart === false ? [] : [f("sudo systemctl restart chrony")], [f("exit")]); };   /* in nano over SSH from the service desk PC, as a student does */
+const fix02 = (T, save) => T.v.kind === "server" ? onGear(T, T.v.dev, ["no ntp server " + T.v.typo, "ntp server " + T.v.fs], save !== false)
+  : chronyEdit(T, T.sim.d.fsrv.lx.files[CONF].text.replace(/(allow \S+\n)(?![\s\S]*allow )/, "$1allow " + T.v.src.split(".").slice(0, 3).join(".") + ".0/24\n"));
+const look02 = (T) => show02(T, ["show ntp status"]);
+
+test("EN-02: the fault shows: the switch's clock at 1 March 1993, unsynchronized, asking an address that never answers; every other switch synchronized", () => {
+  for (const s of seedsOf(EN02)) {
+    const T = E.open(EN02, s), v = T.v;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for, its fault showing there (" + v.kind + ")"); assert.equal(v.kind, rng(hash("EN-02:" + s)).pick(EN02.kinds), s + " the variant the seed picks");
+    assert.ok(EN02.exhibits(T.sim, v), s + " exhibits (" + v.kind + ")");
+    const o = out(T, show02(T, ["show clock", "show ntp status", "show ntp associations"]));
+    assert.match(o, /^\*\d\d:\d\d:\d\d\.\d+ UTC Mon Mar 1 1993$/m, s + " show clock: 1993, marked *"); assert.match(o, /Clock is unsynchronized, stratum 16/);
+    assert.match(o, new RegExp("~ " + (v.kind === "server" ? v.typo : v.fs).replace(/\./g, "\\.") + "\\s+\\.INIT\\."), s + " show ntp associations: the address it asks, never answered");
+    const other = v.dev === "dist1" ? "dist2" : "dist1";
+    assert.match(out(T, ssh(T, entAddr(v.plan, other)).concat([on("sd1")("show ntp status"), on("sd1")("exit")])), /Clock is synchronized, stratum \d+, reference is /, s + " another switch is synchronized");
+    if (v.kind === "server") assert.match(out(T, show02(T, ["ping " + v.fs])), /!!!!!|Success rate is [1-9]/, s + " the switch reaches the file server");
+    const c = out(T, srv(T, ["cat " + CONF]));
+    if (v.kind === "allow") { assert.ok(v.allow.every((n) => c.indexOf("allow " + n) >= 0) && c.indexOf(v.src.split(".").slice(0, 3).join(".") + ".0/24") < 0, s + " chrony's file: an allow per network, the Annex's management network left out"); }
+    else assert.match(c, /^allow \S+\/16$/m, s + " chrony's file: the campus's block");
+    const ev = T.evidence.map((e) => e.id); for (const id of ["clock", "status", "assoc", "others", "chrony"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-02: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN02)) {
+    const T = E.open(EN02, s), o = EN02.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind), "the wrong options never carry the right one's kind");
+  }
+});
+
+test("EN-02: put right at the source (the switch's time server saved, or chrony's file and a restart) fixes it; show ntp status on the switch proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN02)) {
+    const T = E.open(EN02, s), v = T.v;
+    out(T, look02(T)); assert.equal(T.proven, false, s + " a look before the fix proves nothing");
+    out(T, fix02(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false, s + " not proven until the student looks");
+    const other = v.dev === "dist1" ? "dist2" : "dist1";
+    out(T, ssh(T, entAddr(v.plan, other)).concat([on("sd1")("show ntp status"), on("sd1")("exit")])); assert.equal(T.proven, false, s + " another switch synchronized proves nothing");
+    out(T, show02(T, ["show clock"])); assert.equal(T.proven, true, s + " the switch's clock in 2026, no star");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN02.summary(v).cause.length > 60 && EN02.summary(v).fix.length > 40);
+  }
+  /* other right ways: the campus's block put back in chrony's file */
+  for (const s of seedsOf(EN02)) {
+    const T = E.open(EN02, s), v = T.v; if (v.kind !== "allow") continue;
+    const b16 = v.fs.split(".").slice(0, 2).join(".") + ".0.0/16";
+    out(T, chronyEdit(T, T.sim.d.fsrv.lx.files[CONF].text.replace(/^allow .*$/gm, "").replace(/\n{3,}/g, "\n\n") + "\nallow " + b16 + "\n")); assert.equal(T.fixed, true, s + " the campus's block back");
+    out(T, look02(T)); assert.equal(T.proven, true, s + " show ntp status proves it");
+  }
+});
+
+test("EN-02: the tempting wrong fixes don't: chrony restarted alone, the file edited and not restarted, the switch reloaded; the fix unsaved, the wrong server kept beside the right one, or chrony opened to anyone, works today and isn't the fix", () => {
+  for (const s of seedsOf(EN02)) {
+    const T = E.open(EN02, s), v = T.v;
+    out(T, srv(T, ["sudo systemctl restart chrony", v.plan.srv.pw])); assert.equal(T.fixed, false, s + " chrony restarted alone");
+    out(T, show02(T, ["reload", ""])); assert.equal(T.fixed, false, s + " the switch reloaded"); assert.ok(EN02.exhibits(T.sim, v), s + " still showing");
+    if (v.kind === "allow") {
+      const U = E.open(EN02, s); out(U, chronyEdit(U, U.sim.d.fsrv.lx.files[CONF].text + "\nallow " + v.src.split(".").slice(0, 3).join(".") + ".0/24\n", false)); assert.equal(U.fixed, false, s + " the file edited, chrony not restarted"); out(U, look02(U)); assert.equal(U.proven, false);
+      const W = E.open(EN02, s); out(W, chronyEdit(W, W.sim.d.fsrv.lx.files[CONF].text + "\nallow\n")); assert.equal(W.fixed, false, s + " allow with no address"); out(W, look02(W)); assert.equal(W.proven, false); assert.match(W.partial || "", /answers anyone who asks/, s + " Mason: too wide");
+      const X = E.open(EN02, s); out(X, chronyEdit(X, X.sim.d.fsrv.lx.files[CONF].text + "\nallow 10.0.0.0/8\n")); assert.equal(X.fixed, false, s + " a /8"); assert.match((out(X, look02(X)), X.partial) || "", /answers anyone who asks/);
+      /* put right and restarted, then the file saved again without the line and not restarted: running right, the file wrong */
+      const Y = E.open(EN02, s); out(Y, fix02(Y)); assert.equal(Y.fixed, true, s + " fixed first"); out(Y, chronyEdit(Y, Y.sim.d.fsrv.lx.files[CONF].text.replace(/allow [^\n]*\n(?![\s\S]*allow )/, ""), false));
+      assert.equal(Y.fixed, false, s + " the file no longer what chrony runs"); out(Y, look02(Y)); assert.equal(Y.proven, false); assert.match(Y.partial || "", /after its next restart/, s + " Mason: the file and the running service differ");
+    } else {
+      const U = E.open(EN02, s); out(U, fix02(U, false)); assert.equal(U.fixed, false, s + " not saved"); out(U, look02(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+      const W = E.open(EN02, s); out(W, onGear(W, v.dev, ["ntp server " + v.fs], true)); assert.equal(W.fixed, false, s + " the wrong server kept"); out(W, look02(W)); assert.equal(W.proven, false); assert.match(W.partial || "", /still asks/, s + " Mason: one time server");
+    }
+  }
+});
+
+test("EN-02: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN02, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-02: a saved ticket replays exactly, the file server's edit included", () => {
+  for (const s of seedsOf(EN02)) {
+    const T = E.open(EN02, s);
+    for (const a of look02(T).concat(fix02(T), look02(T))) E.act(T, a);
+    const R = E.restore(EN02, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-02: the brief and every hint never name the right answer, a password, the mistyped address or the fix's command", () => {
+  for (const s of seedsOf(EN02)) {
+    const T = E.open(EN02, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN02.rung1(T.v, T.sim), EN02.rung2(T.v, T.sim), ...EN02.fixHints(T.v, T.sim), EN02.brief(T.v, T.sim).quote, EN02.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password: " + x);
+      assert.ok(x.indexOf(T.v.typo) < 0 && x.indexOf(T.v.src) < 0, "names an address: " + x);
+      for (const cmd of ["ntp server ", "allow ", "systemctl restart", "copy running-config"]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});

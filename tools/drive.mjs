@@ -1306,6 +1306,30 @@ Object.assign(PLAN, {
     wrong: async (p) => { const S = await entSrvLogin(p); await type(p, "sudo systemctl restart rsyslog"); await type(p, S.pw); await type(p, "exit"); },   /* the server's end, which was never the problem */
     fix: async (p, v) => { await en01Conf(p, v, v.kind === "host" ? ["no logging host " + v.old, "logging host " + v.fs] : ["logging trap informational"]); },
     proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await en01Grep(p, v); }
+  },
+  "EN-02": {
+    look: async (p, v) => {
+      const ln = await labelsClear(p, "net"); check(ln.n > 0 && !ln.out.length, "EN-02's logical diagram: every name and port dot clear" + (ln.out.length ? " (" + ln.out.join("; ") + ")" : ""));
+      await entGear(p, v.host); for (const l of ["show clock", "show ntp status", "show ntp associations"]) await type(p, l);
+      const o = (await term(p)).split("show clock").pop(); await type(p, "exit");
+      check(/^\*\d\d:\d\d:\d\d\.\d+ UTC Mon Mar 1 1993$/m.test(o) && /Clock is unsynchronized/.test(o), "EN-02 " + v.kind + ": over SSH, " + v.swName + "'s clock says 1 March 1993, unsynchronized");
+      check(new RegExp("~ " + (v.kind === "server" ? v.typo : v.fs).replace(/\./g, "\\.") + "\\s+\\.INIT\\.").test(o), "EN-02 " + v.kind + ": show ntp associations lists the address it asks, never answered");
+      await entSrvLogin(p); await type(p, "cat /etc/chrony/chrony.conf"); const c = (await term(p)).split("cat /etc/chrony/chrony.conf").pop(); await type(p, "exit");
+      check(v.kind === "allow" ? /tidied Fri 20 Nov/.test(c) && c.indexOf(v.src.split(".").slice(0, 3).join(".") + ".0/24") < 0 : /^allow \S+\/16$/m.test(c), "EN-02 " + v.kind + ": chrony's file on the file server read over SSH");
+    },
+    wrong: async (p) => { const S = await entSrvLogin(p); await type(p, "sudo systemctl restart chrony"); await type(p, S.pw); await type(p, "exit"); },   /* chrony restarted with its file as it is */
+    fix: async (p, v) => {
+      if (v.kind === "server") { await en01Conf(p, v, ["no ntp server " + v.typo, "ntp server " + v.fs]); return; }
+      /* the Annex access switch's address off the records, its network allowed in chrony's file, in nano; then chrony restarted */
+      const sws = await rec(p, "The switches"), ip = (sws.match(new RegExp(v.host + " (\\d+\\.\\d+\\.\\d+)\\.\\d+")) || [])[1];
+      check(!!ip, "EN-02: the records give the Annex access switch's address");
+      const S = await entSrvLogin(p); await type(p, "sudo nano /etc/chrony/chrony.conf"); await type(p, S.pw);
+      const txt = await p.$eval(".term .nano-text", (n) => n.value), fixed = txt.replace(/(allow \S+\n)(?![\s\S]*allow )/, "$1allow " + ip + ".0/24\n");
+      check(fixed !== txt, "EN-02: the allow lines found in nano");
+      await p.fill(".term .nano-text", fixed); await p.press(".term .nano-text", "Control+o"); await p.click(".term .nano-ok"); await p.waitForTimeout(40); await p.press(".term .nano-text", "Control+x"); await p.waitForTimeout(40);
+      await type(p, "sudo systemctl restart chrony"); await type(p, "sudo chronyc clients"); await type(p, "exit");
+    },
+    proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await entGear(p, v.host); await type(p, "show ntp status"); await type(p, "exit"); }
   }
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {

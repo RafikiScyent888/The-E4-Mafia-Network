@@ -1330,6 +1330,31 @@ Object.assign(PLAN, {
       await type(p, "sudo systemctl restart chrony"); await type(p, "sudo chronyc clients"); await type(p, "exit");
     },
     proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await entGear(p, v.host); await type(p, "show ntp status"); await type(p, "exit"); }
+  },
+  "EN-03": {
+    look: async (p, v) => {
+      const mon = await rec(p, "Monitoring (SNMPv3)"), m = mon.match(/^user (\S+) in group (\S+) .* passphrase (\S+) · privacy AES 128, passphrase (\S+) · /);
+      check(!!m && m[1] === v.user && m[2] === v.group, "EN-03: Rafiki's records give the monitoring user, its group and both passphrases (" + mon.slice(0, 80) + ")");
+      const M = m ? { user: m[1], group: m[2], ap: m[3], xp: m[4] } : { user: "?", group: "?", ap: "?", xp: "?" };
+      const sws = await rec(p, "The switches"), ip = (sws.match(new RegExp(v.host + " (\\d+\\.\\d+\\.\\d+\\.\\d+)")) || [])[1] || "?";
+      await entSrvLogin(p); const poll = "snmpget -v3 -l authPriv -u " + M.user + " -a SHA -A " + M.ap + " -x AES -X " + M.xp + " " + ip + " sysName.0"; await type(p, poll);
+      const o = (await term(p)).split(poll).pop(); await type(p, "exit");
+      check({ auth: /Authentication failure/, level: /Unsupported security level/, group: /authorizationError/ }[v.kind].test(o), "EN-03 " + v.kind + ": the poll from the file server comes back with its error");
+      await entGear(p, v.host); await type(p, "show snmp user"); await type(p, "show snmp group"); const u = (await term(p)).split("show snmp user").pop(); await type(p, "exit");
+      check(new RegExp("User name: " + v.user).test(u) && u.indexOf(M.ap) < 0, "EN-03: show snmp user on " + v.swName + " lists the user, never a passphrase");
+    },
+    wrong: async (p, v) => { await en01Conf(p, v, ["snmp-server group " + (v.kind === "group" ? v.grp : v.group) + " v3 " + (v.kind === "level" ? "auth" : "priv")]); },   /* a group bent to fit the user: works, and Mason says why it isn't the fix */
+    fix: async (p, v) => {
+      const mon = await rec(p, "Monitoring (SNMPv3)"), m = mon.match(/^user (\S+) in group (\S+) .* passphrase (\S+) · privacy AES 128, passphrase (\S+) · /) || [];
+      const lines = ["no snmp-server user " + m[1] + " " + (v.kind === "group" ? v.grp : m[2]) + " v3", "snmp-server user " + m[1] + " " + m[2] + " v3 auth sha " + m[3] + " priv aes 128 " + m[4]];
+      if (v.kind === "group") lines.push("no snmp-server group " + v.grp + " v3 priv"); if (v.kind === "level") lines.push("snmp-server group " + m[2] + " v3 priv");   /* the wrong step's group undone */
+      await en01Conf(p, v, lines);
+    },
+    proof: async (p) => {
+      const v = await T(p, () => window.__e4.T.v), mon = await rec(p, "Monitoring (SNMPv3)"), m = mon.match(/^user (\S+) in group (\S+) .* passphrase (\S+) · privacy AES 128, passphrase (\S+) · /) || [];
+      const sws = await rec(p, "The switches"), ip = (sws.match(new RegExp(v.host + " (\\d+\\.\\d+\\.\\d+\\.\\d+)")) || [])[1] || "?";
+      await entSrvLogin(p); await type(p, "snmpwalk -v3 -l authPriv -u " + m[1] + " -a SHA -A " + m[3] + " -x AES -X " + m[4] + " " + ip + " system"); await type(p, "exit");
+    }
   }
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {

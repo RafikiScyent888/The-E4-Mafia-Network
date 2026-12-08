@@ -285,3 +285,102 @@ test("EN-02: the brief and every hint never name the right answer, a password, t
     }
   }
 });
+
+const EN03 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-03");
+const pollLine = (T, ip) => { const M = T.v.plan.mon; return "snmpget -v3 -l authPriv -u " + M.user + " -a SHA -A " + M.authPw + " -x AES -X " + M.privPw + " " + ip + " sysName.0"; };
+const look03 = (T) => srv(T, [pollLine(T, T.v.addr)]);
+const userLine = (T) => { const M = T.v.plan.mon; return "snmp-server user " + M.user + " " + M.group + " v3 auth sha " + M.authPw + " priv aes 128 " + M.privPw; };
+const fix03 = (T, save) => onGear(T, T.v.dev, ["no snmp-server user " + T.v.user + " " + (T.v.kind === "group" ? T.v.grp : T.v.group) + " v3", userLine(T)], save !== false);
+
+test("EN-03: the fault shows: the poll from the file server comes back with the error its kind gives; the other devices answer; show snmp user on the switch", () => {
+  for (const s of seedsOf(EN03)) {
+    const T = E.open(EN03, s), v = T.v;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN03.exhibits(T.sim, v));
+    const o = out(T, look03(T));
+    assert.match(o, { auth: /Authentication failure \(incorrect password, community or key\)/, level: /Unsupported security level/, group: /authorizationError \(access denied to that object\)/ }[v.kind], s + " the poll's error (" + v.kind + ")");
+    const other = v.dev === "acc1" ? "acc2" : "acc1";
+    assert.match(out(T, srv(T, [pollLine(T, entAddr(v.plan, other))])), /STRING: /, s + " another switch answers the same poll");
+    const u = out(T, ssh(T, v.addr).concat([on("sd1")("show snmp user"), on("sd1")("show snmp group"), on("sd1")("show running-config | include snmp-server user"), on("sd1")("exit")]));
+    assert.match(u, new RegExp("User name: " + v.user), s + " show snmp user lists the user");
+    if (v.kind === "group") assert.match(u, new RegExp("Group-name: " + v.grp), s + " in the template's group");
+    assert.ok(u.indexOf(v.plan.mon.authPw) < 0 && u.indexOf(v.typo) < 0, s + " no passphrase is ever shown");
+    const ev = T.evidence.map((e) => e.id); for (const id of ["poll", "others", "user", "group"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-03: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN03)) {
+    const T = E.open(EN03, s), o = EN03.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind), "the wrong options never carry the right one's kind");
+  }
+});
+
+test("EN-03: the user made again as the records have it, saved, fixes it; a poll from the file server answered proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN03)) {
+    const T = E.open(EN03, s), v = T.v;
+    out(T, look03(T)); assert.equal(T.proven, false, s + " a failed poll proves nothing");
+    out(T, fix03(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false, s + " not proven until the student polls");
+    const other = v.dev === "acc1" ? "acc2" : "acc1";
+    out(T, srv(T, [pollLine(T, entAddr(v.plan, other))])); assert.equal(T.proven, false, s + " another device answering proves nothing");
+    out(T, srv(T, ["snmpwalk -v3 -l authPriv -u " + v.plan.mon.user + " -a SHA -A " + v.plan.mon.authPw + " -x AES -X " + v.plan.mon.privPw + " " + v.addr + " system"])); assert.equal(T.proven, true, s + " a walk of the switch, answered");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN03.summary(v).cause.length > 60 && EN03.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-03: the tempting wrong fixes don't: the switch reloaded, the server's settings changed, the poll at a lower level; a group made to fit, the fix unsaved, works today and isn't the fix", () => {
+  for (const s of seedsOf(EN03)) {
+    const T = E.open(EN03, s), v = T.v, M = v.plan.mon;
+    out(T, ssh(T, v.addr).concat([on("sd1")("reload"), on("sd1")("")])); assert.equal(T.fixed, false, s + " reloaded"); assert.ok(EN03.exhibits(T.sim, v), s + " still showing");
+    out(T, srv(T, ["snmpget -v3 -l authNoPriv -u " + M.user + " -a SHA -A " + M.authPw + " " + v.addr + " sysName.0"])); assert.equal(T.proven, false, s + " a poll without encryption proves nothing"); assert.equal(T.fixed, false);
+    const U = E.open(EN03, s); out(U, fix03(U, false)); assert.equal(U.fixed, false, s + " not saved"); out(U, look03(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    if (v.kind === "group") {   /* the template's group made on the switch, so the user's group exists: it reads, through a group the records don't have */
+      const W = E.open(EN03, s); out(W, onGear(W, v.dev, ["snmp-server group " + v.grp + " v3 priv"], true)); assert.equal(W.fixed, false, s + " a group made to fit"); out(W, look03(W)); assert.equal(W.proven, false); assert.match(W.partial || "", /group the records don't have/, s + " Mason: one group");
+    }
+    if (v.kind === "level") {   /* the records' group lowered to auth: the poll at authNoPriv now reads, and nothing is encrypted */
+      const W = E.open(EN03, s); out(W, onGear(W, v.dev, ["snmp-server group " + M.group + " v3 auth"], true)); assert.equal(W.fixed, false, s + " the group lowered");
+    }
+  }
+});
+
+test("EN-03: the user put right isn't the fix while the switch keeps a group the records don't have, or the records' group lowered to authentication only", () => {
+  for (const s of seedsOf(EN03)) {
+    const T = E.open(EN03, s), v = T.v, M = v.plan.mon;
+    out(T, onGear(T, v.dev, ["snmp-server group " + v.grp + " v3 priv"], true)); out(T, fix03(T));
+    assert.equal(T.fixed, false, s + " the user right, an extra group left (" + v.kind + ")"); out(T, look03(T)); assert.equal(T.proven, false); assert.match(T.partial || "", /group the records don't have/, s + " Mason: one group");
+    const U = E.open(EN03, s); out(U, onGear(U, v.dev, ["snmp-server group " + M.group + " v3 auth"], true)); out(U, fix03(U));
+    assert.equal(U.fixed, false, s + " the user right, the records' group lowered to auth (" + v.kind + ")");
+  }
+});
+
+test("EN-03: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN03, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-03: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN03, 1)) {
+    const T = E.open(EN03, s);
+    for (const a of look03(T).concat(fix03(T), look03(T))) E.act(T, a);
+    const R = E.restore(EN03, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-03: the brief and every hint never name the right answer, a password or passphrase, the template's group or the fix's command", () => {
+  for (const s of seedsOf(EN03)) {
+    const T = E.open(EN03, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN03.rung1(T.v, T.sim), EN03.rung2(T.v, T.sim), ...EN03.fixHints(T.v, T.sim), EN03.brief(T.v, T.sim).quote, EN03.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw, p.mon.authPw, p.mon.privPw, T.v.typo].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a secret: " + x);
+      assert.ok(!new RegExp("\\b" + T.v.grp.toLowerCase() + "\\b").test(x), "names the template's group: " + x);
+      for (const cmd of ["snmp-server user", "snmp-server group", "no snmp-server", "copy running-config"]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});

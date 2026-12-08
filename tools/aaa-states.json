@@ -2673,5 +2673,26 @@
   "ticket": "EN-02",
   "seed": 21938,
   "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-02'); const v=c.T.v, P=v.plan, F=P.srv; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt'); c.guess('right'); ['ssh '+P.user+'@'+v.addr,P.userPw,'enable',P.secret,'configure terminal','no ntp server '+v.typo,'ntp server '+v.fs,'end','copy running-config startup-config','','show ntp status','exit'].forEach(k); document.getElementById('board').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-03 the poll from the file server and its error, the monitoring records",
+  "page": "index.html",
+  "ticket": "EN-03",
+  "seed": 21938,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-03'); const v=c.T.v, P=v.plan, F=P.srv, M=P.mon; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt'); ['ssh '+F.user+'@'+F.fsrv.ip,F.pw,'snmpget -v3 -l authPriv -u '+M.user+' -a SHA -A '+M.authPw+' -x AES -X '+M.privPw+' '+v.addr+' sysName.0'].forEach(k); document.querySelector('.side').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-03 show snmp user and group over SSH, Mason's third rung",
+  "page": "index.html",
+  "ticket": "EN-03",
+  "seed": 6100,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-03'); const v=c.T.v, P=v.plan, F=P.srv, M=P.mon; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt'); ['ssh '+P.user+'@'+v.addr,P.userPw,'enable',P.secret,'show snmp user','show snmp group'].forEach(k); const w=c.T.opts.filter(o=>!o.right).map(o=>o.id); w.slice(0,4).forEach(x=>c.guess(x)); c.resetBoard(); c.guess(w[4]); document.getElementById('board').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-03 solved, the summary",
+  "page": "index.html",
+  "ticket": "EN-03",
+  "seed": 14019,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-03'); const v=c.T.v, P=v.plan, F=P.srv, M=P.mon; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt'); c.guess('right'); ['ssh '+P.user+'@'+v.addr,P.userPw,'enable',P.secret,'configure terminal','no snmp-server user '+M.user+' '+(v.kind==='group'?v.grp:M.group)+' v3','snmp-server user '+M.user+' '+M.group+' v3 auth sha '+M.authPw+' priv aes 128 '+M.privPw,'end','copy running-config startup-config','','exit','ssh '+F.user+'@'+F.fsrv.ip,F.pw,'snmpget -v3 -l authPriv -u '+M.user+' -a SHA -A '+M.authPw+' -x AES -X '+M.privPw+' '+v.addr+' sysName.0','exit'].forEach(k); document.getElementById('board').scrollIntoView();"
  }
 ]

@@ -261,5 +261,79 @@ const EN02 = {
   }
 };
 
-export const ENTERPRISE_TICKETS = [EN01, EN02];
+/* ---------------------------------------------------------------- EN-03 */
+/* The monitoring server can't read one switch since Friday. An audit flagged that switch's monitoring user as made by the installer's
+   template, so a contractor deleted it and made it again from the records, and saved: one passphrase mistyped (Authentication failure),
+   or the user made with authentication and no privacy (Unsupported security level), or in a group by a name the switch doesn't have
+   (authorizationError). A user never shows in the running configuration: show snmp user says its group and protocols, never its
+   passphrases. The fix: the user made again as the records have it, saved; then a poll from the file server answered. */
+const EN03_SW = ["dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "core1", "core2", "anxc", "anxa"];
+const EN03_TYPO = function (pw) { const i = pw.search(/[a-z]/); return i < 0 ? pw + "1" : pw.slice(0, i) + pw.charAt(i).toUpperCase() + pw.slice(i + 1); };   /* one letter's case slipped */
+const EN03_GROUP = function () { return "MONITOR"; };   /* the template's old name for the group: no device has it (the records' groups are RIT-MON, NOC-V3 or MON-PRIV) */
+const EN03 = {
+  id: "EN-03", n: "03", level: 5, site: "hq", tier: "common", title: "The monitoring server can't read one switch since Friday", priority: 3, due: "4 h",
+  kinds: ["auth", "level", "group"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, M = p.mon, r = rng(hash("EN-03:" + seed)), kind = r.pick(EN03.kinds), dev = r.pick(EN03_SW);
+    const typo = EN03_TYPO(M.authPw), grp = EN03_GROUP(M.group);
+    const made = kind === "auth" ? "snmp-server user " + M.user + " " + M.group + " v3 auth sha " + typo + " priv aes 128 " + M.privPw
+      : kind === "level" ? "snmp-server user " + M.user + " " + M.group + " v3 auth sha " + M.authPw
+      : "snmp-server user " + M.user + " " + grp + " v3 auth sha " + M.authPw + " priv aes 128 " + M.privPw;
+    onGear(sim, dev, ["configure terminal", "no snmp-server user " + M.user + " " + M.group + " v3", made, "end", "copy running-config startup-config", ""]);
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, dev: dev, swName: name(sim, dev), host: swHost(p, dev), addr: entAddr(p, dev), fs: p.srv.fsrv.ip, user: M.user, group: M.group, grp: grp, typo: typo } };
+  },
+  brief(v) { return { quote: "Since Friday afternoon the monitoring server has had nothing from " + v.swName + ": every poll of it fails, and every other switch and the router still answer. An audit had flagged its monitoring user as made by the installer's old template, so on Friday a contractor deleted the user and made it again from Rafiki's records, and saved. He says he typed it exactly as the records have it." }; },
+  mason: "The poll's own error message is evidence: each kind of SNMPv3 failure says something different. Read it, then compare what the switch says about its user with the records.",
+  affected: function () { return "sd1"; },
+  options(v) {
+    const s = v.swName, S = s.charAt(0).toUpperCase() + s.slice(1);
+    const all = {
+      auth: { id: "auth", text: S + "'s monitoring user was made with an authentication passphrase that isn't the records' one" },
+      level: { id: "level", text: S + "'s monitoring user was made with authentication but no privacy, so it can't answer an encrypted poll" },
+      group: { id: "group", text: S + "'s monitoring user was put in a group the switch doesn't have, so it's let in and allowed to read nothing" }
+    };
+    const why = {
+      auth: "show snmp user on " + s + " lists the user with SHA and AES 128, and the poll says nothing about authentication failing.",
+      level: "show snmp user on " + s + " lists a privacy protocol for the user (AES 128), and the poll isn't refused for its security level.",
+      group: "show snmp user on " + s + " has the user in the records' group, " + v.group + ", and the poll gets no authorizationError."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN03.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "conf", text: "The monitoring server's own SNMP settings for that switch are wrong", why: "The same settings poll every other switch and the router: the file server's side is the same for all of them." },
+      { id: "acl", text: "An access list on " + s + " drops SNMP from the file server", why: "The poll gets an answer back from " + s + " (an error is an answer); a dropped request would say Timeout: No Response." },
+      { id: "agent", text: S + "'s SNMP agent was turned off in the tidy-up", why: "An agent that's off answers nothing at all: the poll would time out, not come back with an error, and show snmp still lists " + s + "'s groups." }
+    ]);
+  },
+  rung1(v) { return "From the file server, poll " + v.swName + " (snmpget at authPriv, with the records' user) and read the error exactly. Then SSH to " + v.swName + ": show snmp user and show snmp group, against the records."; },
+  rung2() { return "An SNMPv3 request is checked in order: the user's name, the security level it asks at against what the user has, the authentication key, the privacy key, then the group's view. Each failure has its own message, and a user's passphrases are never shown: they're kept only as keys."; },
+  fixHints(v) { return ["The poll's error: which of the checks it failed.", "The records: one user, its group, SHA and AES 128 and their passphrases, the same on every device.", "A user can't be edited in place: it's made again. The switch keeps it only once it's saved."]; },
+  /* the fault shows: the switch answers the poll with an error, the others are polled */
+  userRight(c, v) { const M = v.plan.mon, u = c && (c.snmpUsers || {})[M.user]; return !!u && u.ver === "v3" && u.group === M.group && !!u.auth && u.auth.alg === "SHA" && u.auth.key === snmpKey(M.authPw, "SHA") && !!u.priv && u.priv.alg === "AES128" && u.priv.key === snmpKey(M.privPw, "AES128") && Object.keys(c.snmpUsers).length === 1; },
+  groupsRight(c, v) { const o = c && c.snmp, M = v.plan.mon; return !!o && Object.keys(o.groups).length === 1 && !!o.groups[M.group] && o.groups[M.group].ver === "v3" && o.groups[M.group].level === "priv"; },
+  poll(sim, v) { const M = v.plan.mon; return MON.agent(sim, "fsrv", v.addr, { ver: "3", user: M.user, level: "authpriv", aa: "SHA", ap: M.authPw, xa: "AES128", xp: M.privPw }); },
+  exhibits(sim, v) { return !EN03.poll(sim, v).ok && online(sim, "sd1"); },
+  fixed(sim, v) { const sw = sim.d[v.dev].sw; return EN03.userRight(sw, v) && EN03.userRight(sw.startup, v) && EN03.groupsRight(sw, v) && EN03.groupsRight(sw.startup, v) && !!EN03.poll(sim, v).ok; },
+  partial(v, sim) {
+    const sw = sim.d[v.dev].sw;
+    if (!EN03.groupsRight(sw, v)) return "The monitoring server reads " + v.swName + " again, but through a group the records don't have: every device has the one group, " + v.group + ", and the user in it.";
+    if (!EN03.userRight(sw, v)) return "The monitoring server reads " + v.swName + " again, but its user isn't the records' one: one user, its group, SHA and AES 128 with the records' passphrases.";
+    if (!EN03.userRight(sw.startup, v) || !EN03.groupsRight(sw.startup, v)) return "The monitoring server reads " + v.swName + " again, but its saved configuration still has Friday's user: after a reload the polls fail again.";
+    return "It works, but not the way the records have it.";
+  },
+  /* a poll of the switch from the file server, answered at authPriv: the student's own snmpget or snmpwalk */
+  proves(f, sim, v) { return f.on === "fsrv" && !!f.snmp && f.ok === true && f.dev === v.dev && f.level === "authpriv"; },
+  proofText: "a poll of the switch from the file server, answered",
+  evidence: [
+    { id: "poll", test: function (f, v) { return f.on === "fsrv" && !!f.snmp && f.ok === false && f.dev === v.dev; }, text: function (f, v) { return "a poll of " + v.swName + " from the file server: " + ({ auth: "Authentication failure", level: "Unsupported security level", authz: "authorizationError (access denied)", decrypt: "Decryption error", user: "Unknown user name", timeout: "no response" }[f.err] || f.err); } },
+    { id: "others", test: function (f, v) { return f.on === "fsrv" && !!f.snmp && f.ok === true && f.dev !== v.dev; }, text: function () { return "a poll of another device from the file server: answered"; } },
+    { id: "user", test: function (f, v) { return f.on === v.dev && /User name: /.test(devOut(f)); }, text: function (f, v) { return v.kind === "level" ? "show snmp user on " + v.swName + ": the user, with no privacy protocol" : v.kind === "group" ? "show snmp user on " + v.swName + ": the user, in group " + v.grp : "show snmp user on " + v.swName + ": the user, its group and protocols as the records have them"; } },
+    { id: "group", test: function (f, v) { return f.on === v.dev && /groupname: /.test(devOut(f)); }, text: function (f, v) { return "show snmp group on " + v.swName + ": only the records' group, " + v.group; } }
+  ],
+  summary(v) {
+    const how = { auth: "with the authentication passphrase typed " + v.typo + " for the records' one: the switch's key and the server's never match, so every poll fails authentication", level: "with authentication and no privacy: the group requires encryption, and a poll at authPriv asks for more than the user has", group: "in a group called " + v.grp + ", which the switch doesn't have: the user is let in and allowed to read nothing" };
+    return { cause: "On Friday the contractor deleted " + v.swName + "'s monitoring user and made it again " + how[v.kind] + ". He saved it. A user's passphrases are kept only as keys, so the running configuration showed nothing wrong.", fix: "On " + v.swName + ": no snmp-server user " + v.user + " " + (v.kind === "group" ? v.grp : v.group) + " v3, then the user made again as the records have it (group " + v.group + ", auth sha, priv aes 128, the records' passphrases), saved. snmpget from the file server: answered." };
+  }
+};
+
+export const ENTERPRISE_TICKETS = [EN01, EN02, EN03];
 export const ENTERPRISE_COMING = [];

@@ -122,12 +122,16 @@ const planRunsClear = (p) => p.evaluate(() => {
   /* and since 9 November 2026: no run along a wall for more than 80 units away from its ends (it reads as the wall: a crossing at
      a shallow angle is some way beside one, about 47 units at 10 degrees), and none behind a room's name (its plate hides the run) */
   const rooms = [...svg.querySelectorAll("text.rl")].map((t) => { const pl = t.previousElementSibling && t.previousElementSibling.classList.contains("lpbg") ? t.previousElementSibling : t; return { t, b: box(pl) }; });
+  /* (8 December 2026) and none under the data hall's riser tags (text.rtag): they belong to no device, so the name check above skipped them;
+     a run routed without them as obstacles could cross one (EN-J10's page plant). The branch's tags are drawn before the runs and aren't held. */
+  const tagsB = [...svg.querySelectorAll("text.rtag")].map((t) => ({ t, b: box(t) }));
   svg.querySelectorAll("path[data-ends]").forEach((pa) => {
     runs++; const ends = pa.dataset.ends.split(" "), L = pa.getTotalLength(), M = pa.getScreenCTM(), k = Math.hypot(M.a, M.b), hit = new Set();
     for (let s = 0; s <= 80; s++) { const d = L * s / 80, q = pa.getPointAtLength(d), pt = new DOMPoint(q.x, q.y).matrixTransform(M);
       TB.forEach((o) => { if (ends.indexOf(o.d) < 0 && inside(pt, o.b)) hit.add(o.d + "'s tile"); });
       NB.forEach((o) => { if (o.d && ends.indexOf(o.d) < 0 && inside(pt, o.b)) hit.add('"' + o.t.textContent + '"'); });
-      rooms.forEach((o) => { if (inside(pt, o.b)) hit.add("the room name \"" + o.t.textContent + '"'); }); }
+      rooms.forEach((o) => { if (inside(pt, o.b)) hit.add("the room name \"" + o.t.textContent + '"'); });
+      tagsB.forEach((o) => { if (inside(pt, o.b)) hit.add("the tag \"" + o.t.textContent + '"'); }); }
     /* the longest stretch beside a wall, sampled every 4 units (18 November 2026): it was every sample near any wall added up, 80 samples
        whatever the run's length, so the Annex's 1,600-unit duct counted every floor it crossed as 20 units along a wall (108 in all) */
     let along = 0, cur = 0; const N = Math.max(80, Math.ceil(L / 4));

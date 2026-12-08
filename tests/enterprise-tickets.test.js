@@ -384,3 +384,96 @@ test("EN-03: the brief and every hint never name the right answer, a password or
     }
   }
 });
+
+const EN04 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-04");
+const cap04 = (T) => srv(T, ["sudo tcpdump -i " + T.v.nic + " -n -c 50 -w " + T.v.file, T.v.plan.srv.pw]);
+const read04 = (T) => srv(T, ["tcpdump -n -r " + T.v.file]);
+const fix04 = (T, save) => onGear(T, T.v.sw, ["no monitor session " + T.v.session, "monitor session " + T.v.session + " source interface gi0/" + T.v.src, "monitor session " + T.v.session + " destination interface gi0/" + T.v.dst], save !== false);
+const both = (o, ip) => o.indexOf("IP " + ip + ".") >= 0 && o.indexOf("> " + ip + ".") >= 0;
+
+test("EN-04: the fault shows: security's capture holds the wrong thing for its kind; show monitor session on the 1F access switch says why", () => {
+  for (const s of seedsOf(EN04)) {
+    const T = E.open(EN04, s), v = T.v;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN04.exhibits(T.sim, v));
+    const o = out(T, read04(T)).split("reading from file").pop();   /* the capture alone, not the login banner before it (it names the desk last logged in from) */
+    if (v.kind === "source") assert.ok(o.indexOf(v.pc) < 0 && o.indexOf(v.hd) >= 0, s + " another desk's traffic, none of the PC's");
+    if (v.kind === "dir") assert.ok(o.indexOf("IP " + v.pc + ".") >= 0 && o.indexOf("> " + v.pc + ".") < 0, s + " only what the PC sends");
+    if (v.kind === "dest") assert.ok(o.indexOf(v.pc) < 0 && /STP|LLDP/.test(o), s + " only the switches' own frames");
+    const m = out(T, ssh(T, v.addr).concat([on("sd1")("show monitor session " + v.session), on("sd1")("show interfaces status"), on("sd1")("exit")]));
+    assert.match(m, /Destination Ports\s+:/, s + " show monitor session");
+    if (v.kind === "dir") assert.match(m, /RX Only\s+: Gi0\/1\b/, s + " RX Only"); if (v.kind === "source") assert.match(m, /Both\s+: Gi0\/2\b/, s + " the help desk's port");
+    if (v.kind === "dest") assert.match(m, new RegExp("Destination Ports\\s+: Gi0/" + v.spare + "\\b"), s + " the spare port");
+    const ev = T.evidence.map((e) => e.id); for (const id of ["cap", "show", "status"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-04: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN04)) {
+    const T = E.open(EN04, s), o = EN04.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-04: the session as the records have it, saved, and the capture taken again fixes it; the capture read back proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN04)) {
+    const T = E.open(EN04, s), v = T.v;
+    out(T, read04(T)); assert.equal(T.proven, false, s + " the old capture proves nothing");
+    out(T, fix04(T)); assert.equal(T.fixed, false, s + " the session right, the capture still the old one (" + v.kind + ")");
+    out(T, read04(T)); assert.equal(T.proven, false, s + " the old capture read again proves nothing");
+    out(T, cap04(T)); assert.equal(T.fixed, true, s + " fixed once the capture is taken again");
+    /* a live capture on the screen, twice in one session (the second sudo needs no password, so its own line carries the output) */
+    const live = out(T, srv(T, ["sudo tcpdump -i " + v.nic + " -n -c 20", v.plan.srv.pw, "sudo tcpdump -i " + v.nic + " -n -c 20"])); assert.ok(both(live, v.pc), s + " a live capture on the screen shows the PC both ways");
+    assert.equal(T.proven, false, s + " a live capture isn't security's file: it proves nothing");
+    const o = out(T, read04(T)).split("reading from file").pop(); assert.ok(both(o, v.pc), s + " the new capture holds the PC's traffic both ways"); assert.equal(T.proven, true, s + " read back, it proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN04.summary(v).cause.length > 60 && EN04.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-04: the tempting wrong fixes don't: a new capture alone, eno3 bounced, the switch reloaded; the session unsaved, or a VLAN mirrored, works today and isn't the fix", () => {
+  for (const s of seedsOf(EN04)) {
+    const T = E.open(EN04, s), v = T.v;
+    out(T, cap04(T)); assert.equal(T.fixed, false, s + " a new capture alone"); out(T, read04(T)); assert.equal(T.proven, false);
+    out(T, srv(T, ["sudo ip link set " + v.nic + " down", v.plan.srv.pw, "sudo ip link set " + v.nic + " up"])); assert.equal(T.fixed, false, s + " eno3 bounced");
+    out(T, ssh(T, v.addr).concat([on("sd1")("reload"), on("sd1")("")])); assert.equal(T.fixed, false, s + " the switch reloaded"); assert.ok(EN04.exhibits(T.sim, v) || !EN04.spanRight(T.sim.d[v.sw].sw, v), s + " still wrong");
+    const U = E.open(EN04, s); out(U, fix04(U, false).concat(cap04(U))); assert.equal(U.fixed, false, s + " not saved"); out(U, read04(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    const W = E.open(EN04, s), vid = W.sim.d[v.sw].sw.ports["GigabitEthernet0/" + v.src].access;
+    out(W, onGear(W, v.sw, ["no monitor session " + v.session, "monitor session " + v.session + " source vlan " + vid, "monitor session " + v.session + " destination interface gi0/" + v.dst], true).concat(cap04(W)));
+    assert.equal(W.fixed, false, s + " the whole VLAN mirrored"); out(W, read04(W)); assert.equal(W.proven, false); assert.match(W.partial || "", /isn't the records' one/, s + " Mason: the PC's port alone");
+    /* the VLAN added first, then the PC's port both ways: the switch takes the port after the VLAN (it refuses only the other order) */
+    const X = E.open(EN04, s);
+    out(X, onGear(X, v.sw, ["no monitor session " + v.session, "monitor session " + v.session + " source vlan " + vid, "monitor session " + v.session + " source interface gi0/" + v.src, "monitor session " + v.session + " destination interface gi0/" + v.dst], true).concat(cap04(X)));
+    assert.equal(X.fixed, false, s + " the PC's port with its VLAN beside it"); out(X, read04(X)); assert.equal(X.proven, false); assert.match(X.partial || "", /isn't the records' one/, s + " Mason: the PC's port alone");
+  }
+});
+
+test("EN-04: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN04, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-04: a saved ticket replays exactly, the captures included", () => {
+  for (const s of seedsOf(EN04, 1)) {
+    const T = E.open(EN04, s);
+    for (const a of read04(T).concat(fix04(T), cap04(T), read04(T))) E.act(T, a);
+    const R = E.restore(EN04, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-04: the brief and every hint never name the right answer, a password or the fix's command", () => {
+  for (const s of seedsOf(EN04)) {
+    const T = E.open(EN04, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN04.rung1(T.v, T.sim), EN04.rung2(T.v, T.sim), ...EN04.fixHints(T.v, T.sim), EN04.brief(T.v, T.sim).quote, EN04.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password: " + x);
+      for (const cmd of ["monitor session " + T.v.session + " source", "destination interface", "no monitor", "copy running-config", "rx only", "gi0/"]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});

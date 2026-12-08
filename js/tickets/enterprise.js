@@ -335,5 +335,77 @@ const EN03 = {
   }
 };
 
-export const ENTERPRISE_TICKETS = [EN01, EN02, EN03];
+/* ---------------------------------------------------------------- EN-04 */
+/* The security team's capture of the service desk PC holds the wrong thing. Their standing capture (EN-J2): the PC's port on the 1F access
+   switch mirrored both ways to the port cabled to the file server's eno3, tcpdump on the server. On Friday a contractor tidied the switch
+   and made the session again from his notes, and saved: the help desk PC's port as its source, or the PC's port in one direction only
+   (what it sends), or its copy sent to a spare port nothing is cabled to. This morning's capture shows it. The fix: the session as the
+   records have it, saved, and the capture taken again; read back, it holds the PC's traffic both ways. */
+const EN04_PC = function (sim) { return (sim.addr("sd1") || {}).ip; };
+const EN04 = {
+  id: "EN-04", n: "04", level: 5, site: "hq", tier: "common", title: "The security team's capture of the service desk PC holds the wrong thing", priority: 2, due: "4 h",
+  kinds: ["source", "dir", "dest"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, M = p.mon, r = rng(hash("EN-04:" + seed)), kind = r.pick(EN04.kinds), sw = sim.d[M.sw].sw;
+    let spare = null; for (let k = 3; k <= 22 && !spare; k++) if (String(k) !== M.dst && String(k) !== M.src && !sim.cableAt(M.sw, String(k))) spare = String(k);
+    const src = kind === "source" ? "2" : M.src;   /* the help desk PC's port, beside the service desk PC's */
+    onGear(sim, M.sw, ["configure terminal", "no monitor session " + M.session, "monitor session " + M.session + " source interface gi0/" + src + (kind === "dir" ? " rx" : ""), "monitor session " + M.session + " destination interface gi0/" + (kind === "dest" ? spare : M.dst), "end", "copy running-config startup-config", ""]);
+    /* this morning: the security team's capture, as they always take it */
+    lxExec(sim, "fsrv", { via: "ssh", mode: "shell", user: p.srv.user, root: true, tries: 0, sudoOk: true }, "tcpdump -i " + M.nic + " -n -c 50 -w " + M.file);
+    sim.bump(); freeze(sim);
+    const hd = sim.d.hd1 ? (sim.addr("hd1") || {}).ip : null;
+    return { sim: sim, v: { kind: kind, plan: p, sw: M.sw, swName: "the 1F access switch", host: p.sw[M.sw].host, addr: entAddr(p, M.sw), session: M.session, src: M.src, dst: M.dst, spare: spare, file: M.file, nic: M.nic, pc: EN04_PC(sim), hd: hd, before: JSON.stringify(sim.d.fsrv.lx.files[M.file] || null) } };
+  },
+  brief(v) {
+    const what = { source: "none of the service desk PC's traffic: it's all another computer's", dir: "only what the service desk PC sends: nothing coming back to it", dest: "nothing from any desk at all, only the switches talking to each other" }[v.kind];
+    return { quote: "Security took their usual capture of the service desk PC on the file server this morning, " + v.file + ", for an investigation, and it holds " + what + ". It was fine last week. On Friday a contractor tidied the 1F access switch's configuration and made its mirror session again from his notes, and saved." };
+  },
+  mason: "A mirror is three settings: what it copies, which way, and where the copy goes. Whatever is cabled to the far end sees the copy, and nothing else does.",
+  affected: function () { return "sd1"; },
+  options(v) {
+    const all = {
+      source: { id: "source", text: "The mirror copies another desk's port, not the service desk PC's" },
+      dir: { id: "dir", text: "The mirror copies only what the service desk PC sends, not what comes back to it" },
+      dest: { id: "dest", text: "The mirror sends its copy to a port nothing is cabled to, not the one the file server's eno3 is on" }
+    };
+    const why = {
+      source: "show monitor session on the 1F access switch has the service desk PC's port as its source (against show interfaces status), and the capture has the PC's own address in it.",
+      dir: "show monitor session lists the source under Both, and the capture's packets go both ways: whatever it copies, it copies whole.",
+      dest: "show monitor session's destination is the port the file server's eno3 is cabled to (the runs table), and the capture holds desks' traffic, not only the switches' own."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN04.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "vlan", text: "The mirror copies the service desk's whole VLAN, and the PC's traffic is lost among the others'", why: "show monitor session lists one source interface and no source VLANs." },
+      { id: "eno3", text: "The file server's eno3 is down, so tcpdump captures nothing useful", why: "ip link show eno3 on the file server says it's UP, and tcpdump on it captured packets: it hears whatever the switch sends it." },
+      { id: "pcoff", text: "The service desk PC's port is shut, so there's no traffic of its own to copy", why: "The service desk PC is working: ipconfig and a ping from it, and show interfaces status lists its port connected." }
+    ]);
+  },
+  rung1(v) { return "On the file server: tcpdump -n -r " + v.file + ", and whose addresses are in it. Then SSH to the 1F access switch: show monitor session " + v.session + ", against show interfaces status and the runs table."; },
+  rung2() { return "A mirroring session has sources (a port, with a direction: both, rx or tx) and a destination port; a port mirrors what it receives (rx) or sends (tx), and only what's cabled to the destination sees the copy."; },
+  fixHints(v) { return ["show monitor session " + v.session + " on the 1F access switch: its source, its direction, its destination.", "The records: the service desk PC's port, both ways, to the port cabled to the file server's eno3.", "Saved; then the capture taken again, as security takes it, and read back."]; },
+  spanRight(c, v) { const S = c && c.span && c.span[String(v.session)]; return !!S && Object.keys(c.span).length === 1 && S.src.length === 1 && S.src[0].ifc === "GigabitEthernet0/" + v.src && S.src[0].dir === "both" && !(S.vlans || []).length && S.dst.length === 1 && S.dst[0] === "GigabitEthernet0/" + v.dst; },
+  /* the capture file security reads: the PC's traffic both ways */
+  capOk(sim, v) { const E = (sim.d.fsrv.lx.files || {})[v.file], P = E && E.pcap; return !!P && P.some(function (q) { return q.from === v.pc; }) && P.some(function (q) { return q.to === v.pc; }); },
+  exhibits(sim, v) { return !EN04.spanRight(sim.d[v.sw].sw, v) && !EN04.capOk(sim, v) && online(sim, "sd1"); },
+  fixed(sim, v) { const sw = sim.d[v.sw].sw; return EN04.spanRight(sw, v) && EN04.spanRight(sw.startup, v) && EN04.capOk(sim, v); },
+  partial(v, sim) {
+    const sw = sim.d[v.sw].sw;
+    if (!EN04.spanRight(sw, v)) return "The capture holds the PC's traffic both ways, but the session isn't the records' one: the service desk PC's port alone, both ways, to the file server's port.";
+    if (!EN04.spanRight(sw.startup, v)) return "The capture is right, but the 1F access switch's saved configuration still has Friday's session: after a reload security gets the wrong thing again.";
+    return "It works, but not the way the records have it.";
+  },
+  /* the capture read back on the file server, the PC's address on both sides */
+  proves(f, sim, v) { const o = srvOut(f); return !!o && /tcpdump/.test(f.line) && /-r\b/.test(f.line) && o.indexOf("IP " + v.pc + ".") >= 0 && o.indexOf("> " + v.pc + ".") >= 0 && EN04.capOk(sim, v); },
+  proofText: "the new capture read back, the PC's traffic both ways",
+  evidence: [
+    { id: "cap", test: function (f, v) { const o = srvOut(f); return !!o && /tcpdump/.test(f.line) && f.line.indexOf(v.file) >= 0 && /-r\b/.test(f.line) && !(o.indexOf("IP " + v.pc + ".") >= 0 && o.indexOf("> " + v.pc + ".") >= 0); }, text: function (f, v) { return { source: "security's capture: none of the service desk PC's traffic, another computer's", dir: "security's capture: only packets from the service desk PC, none to it", dest: "security's capture: only the switches' own STP and LLDP" }[v.kind]; } },
+    { id: "show", test: function (f, v) { return f.on === v.sw && /Destination Ports\s+:/.test(devOut(f)); }, text: function (f, v) { return { source: "show monitor session on the 1F access switch: its source is port 2, the help desk PC's", dir: "show monitor session on the 1F access switch: the PC's port, RX Only", dest: "show monitor session on the 1F access switch: its destination is port " + v.spare + ", not the file server's" }[v.kind]; } },
+    { id: "status", test: function (f, v) { return f.on === v.sw && /Port\s+Name\s+Status/.test(devOut(f)); }, text: function () { return "show interfaces status on the 1F access switch: the service desk PC on port 1"; } }
+  ],
+  summary(v) {
+    const how = { source: "with the help desk PC's port, gi0/2, as its source in place of the service desk PC's, gi0/" + v.src, dir: "with the service desk PC's port in one direction only, rx (what the PC sends)", dest: "with its copy going to gi0/" + v.spare + ", where nothing is cabled, in place of gi0/" + v.dst + ", the file server's eno3" };
+    return { cause: "On Friday the contractor made the 1F access switch's mirror session again " + how[v.kind] + ", and saved it. The file server hears only what the switch copies to its port, so security's capture held the wrong thing.", fix: "On the 1F access switch: no monitor session " + v.session + ", then monitor session " + v.session + " source interface gi0/" + v.src + " (both ways), destination interface gi0/" + v.dst + ", saved. On the file server: sudo tcpdump -i " + v.nic + " -n -c 50 -w " + v.file + ", and tcpdump -n -r " + v.file + ": the PC's traffic both ways." };
+  }
+};
+
+export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04];
 export const ENTERPRISE_COMING = [];

@@ -1355,6 +1355,20 @@ Object.assign(PLAN, {
       const sws = await rec(p, "The switches"), ip = (sws.match(new RegExp(v.host + " (\\d+\\.\\d+\\.\\d+\\.\\d+)")) || [])[1] || "?";
       await entSrvLogin(p); await type(p, "snmpwalk -v3 -l authPriv -u " + m[1] + " -a SHA -A " + m[3] + " -x AES -X " + m[4] + " " + ip + " system"); await type(p, "exit");
     }
+  },
+  "EN-04": {
+    look: async (p, v) => {
+      await entSrvLogin(p); await type(p, "tcpdump -n -r " + v.file); const o = (await term(p)).split("reading from file").pop(); await type(p, "exit");
+      check(v.kind === "dir" ? o.indexOf("IP " + v.pc + ".") >= 0 && o.indexOf("> " + v.pc + ".") < 0 : o.indexOf(v.pc) < 0, "EN-04 " + v.kind + ": security's capture, read on the file server, holds the wrong thing");
+      await entGear(p, v.host); await type(p, "show monitor session " + v.session); await type(p, "show interfaces status"); const m = (await term(p)).split("show monitor session").pop(); await type(p, "exit");
+      check(/Destination Ports\s+:/.test(m) && (v.kind === "dir" ? /RX Only/.test(m) : v.kind === "source" ? /Both\s+: Gi0\/2\b/.test(m) : new RegExp("Destination Ports\\s+: Gi0/" + v.spare + "\\b").test(m)), "EN-04 " + v.kind + ": show monitor session on the 1F access switch says why");
+    },
+    wrong: async (p, v) => { const S = await entSrvLogin(p); await type(p, "sudo tcpdump -i " + v.nic + " -n -c 50 -w " + v.file); await type(p, S.pw); await type(p, "exit"); },   /* a new capture with the session as it is */
+    fix: async (p, v) => {
+      await en01Conf(p, v, ["no monitor session " + v.session, "monitor session " + v.session + " source interface gi0/" + v.src, "monitor session " + v.session + " destination interface gi0/" + v.dst]);
+      const S = await entSrvLogin(p); await type(p, "sudo tcpdump -i " + v.nic + " -n -c 50 -w " + v.file); await type(p, S.pw); await type(p, "exit");
+    },
+    proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await entSrvLogin(p); await type(p, "tcpdump -n -r " + v.file); await type(p, "exit"); }
   }
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {

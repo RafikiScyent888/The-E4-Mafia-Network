@@ -164,8 +164,8 @@ The owner, 10 November 2026: "create a save point here." Where everything stands
   relay. See the CP-J10 notes in "Level 4, the campus" below.
 - **Level 4's tickets went live one at a time, smallest first (the owner's order):** CP-01, CP-02, CP-03, CP-04, CP-05, CP-06, CP-07, CP-08, CP-09, CP-10, CP-11, CP-12, CP-13, CP-14, CP-15 live (23 November to 6 December 2026), each after its own checks on a tree staged from its own commit (unit tests, its drive, its contrast states and plants). **Level 4 is complete: all 10 work orders and 15 tickets, live 6 December 2026, so it no longer carries `planned`.** See "Level 4, the campus" below for each ticket.
 - **The campus ticket cards' backup VLAN row** said "gateway undefined" (the backup VLAN isn't routed, so it has no gateway): it now gives a gateway only where there is one (`js/tickets/campus.js`), and the drive checks that nothing on any ticket card or its records reads undefined, shown to fail on the code before the fix. Live 6 December 2026, on its own. Checks: the campus tickets' unit tests (the new one shown to fail first); the CP-01 drive 132 checks on three campuses; contrast 7 states, 30136 text runs.
-- **Level 5 (Enterprise) goes live a work order at a time, smallest first:** EN-J1 live 6 December 2026 (unit tests 718 of 718, the full drive 9415 checks, the models 223); EN-J2 live 7 December 2026 (unit tests 723 of 723, the full drive 9487 checks, the models 223); EN-J3 live 7 December 2026 (unit tests 729 of 729, the full drive 9571 checks, the models 223); EN-J4 live 7 December 2026 (unit tests 734 of 734, the full drive 9652 checks, the models 223); EN-J5 live 8 December 2026 (its own checks and unit tests 739 of 739; the full drive and the models run on the live tree after EN-J10); EN-J6 live 8 December 2026 (its own checks and unit tests 748 of 748; the full drive and the models run on the live tree after EN-J10).
-- **Next, in the owner's order:** EN-J7, then the rest of Level 5's work orders, then its 15 tickets. The owner, 17 November 2026: "Please keep building it all out.
+- **Level 5 (Enterprise) goes live a work order at a time, smallest first:** EN-J1 live 6 December 2026 (unit tests 718 of 718, the full drive 9415 checks, the models 223); EN-J2 live 7 December 2026 (unit tests 723 of 723, the full drive 9487 checks, the models 223); EN-J3 live 7 December 2026 (unit tests 729 of 729, the full drive 9571 checks, the models 223); EN-J4 live 7 December 2026 (unit tests 734 of 734, the full drive 9652 checks, the models 223); EN-J5 live 8 December 2026 (its own checks and unit tests 739 of 739; the full drive and the models run on the live tree after EN-J10); EN-J6 live 8 December 2026 (its own checks and unit tests 748 of 748; the full drive and the models run on the live tree after EN-J10); EN-J7 live 8 December 2026 (its own checks and unit tests 753 of 753; the full drive and the models run on the live tree after EN-J10).
+- **Next, in the owner's order:** EN-J8, then the rest of Level 5's work orders, then its 15 tickets. The owner, 17 November 2026: "Please keep building it all out.
   We will come back and make changes once I go through it." 
 - **The container was rebuilt on 15 November 2026:** the worktrees were made again from the pushed branches, and the browser
   is now Chromium 1243 (`/opt/pw-browsers/chromium`): run the drive, AAA and models tools with `CHROME=/opt/pw-browsers/chromium`.
@@ -4399,6 +4399,54 @@ defense: device hardening, NAC, key management, ACL, URL/content filtering, trus
   scratchpad's `q6.sh`; results go here as they come in.
 - Found on the way, for EN-J4 and EN-J5: their plants "EIGRP externals at distance 90" and "BGP's routes at distance 200" aimed at
   `AD_OF`'s fallback, which no route reaches (every EIGRP and BGP route carries its distance from `routes()`); re-aimed there.
+
+### EN-J7, a site-to-site VPN to the branch (built 1 December 2026, on `save/level5-en7`)
+
+Objectives read 1 December 2026 (Network+ V9 unchanged): "Access and management: VPNs, SSH, GUI, API, and console"; "Logical security:
+encryption (data in transit/rest) ... key management"; "Routing technologies: ... route selection, NAT".
+- **The story:** roadworks cut the leased line's duct for a day last month and the branch sat idle. The owner won't pay for a second line
+  across town; the branch now has its own business fibre from a local provider (provider C: three names by campus, a fixed /30 handed over
+  at 192.0.2.42, its end .41). An IPsec tunnel from the branch router to the edge router over the internet is the backup, encrypted, and
+  carries nothing while the leased line works.
+- **The work** (all by SSH from the service desk PC: the branch router at its end of the leased line, the edge router at its end of the
+  firewall's link, since EN-J6 moved it): the fibre ONT (on the branch office's front wall) cabled to the branch router's Gi0/2; Gi0/2 on the
+  provider's address, open, described; a host route at the branch to HQ's public address via provider C's gateway (without it the only way
+  there is the default route OSPF learns over the leased line, so the tunnel would ride the line it backs up); on both routers `crypto isakmp
+  policy 10` (AES 256, SHA-256, pre-shared, group 14), `crypto isakmp key <key> address <the far end>`, `crypto ipsec transform-set RIT-TS
+  esp-aes 256 esp-sha256-hmac` (mode tunnel), `crypto ipsec profile RIT-VPN` (set transform-set), `interface Tunnel0` (its own /30
+  10.b.255.48, `tunnel source`, `tunnel destination`, `tunnel mode ipsec ipv4`, `tunnel protection ipsec profile`), OSPF on the tunnel's /30;
+  at the edge `ip nat inside` on Tunnel0 too (found by the walk-through: with the line pulled the branch reached the file server but not the
+  internet, because what arrives on the tunnel wasn't translated); both saved. The tunnel's OSPF cost is the box's (bandwidth 100 kb/s, cost
+  1000), so the line (cost 1) carries everything while it's up.
+- **Engine:** `js/net/vpn.js` (pure: tunnel names, ISAKMP policies and their defaults, `ikeMatch` setting by setting with the lifetime free,
+  keys per peer, transform sets parsed and matched, the SA's spi). `js/net/rtcli.js`: tunnel interfaces (made by naming them, up from the
+  start, GRE until told; `tunnel source | destination | mode ipsec ipv4 | mode gre ip | protection ipsec profile` and their `no` forms; in
+  `allIfs` after the ports; line protocol from the simulation), the crypto commands and their modes (`(config-isakmp)#`,
+  `(cfg-crypto-trans)#`, `(ipsec-profile)#`), the running configuration as this kind of router prints it (defaults left out), `show crypto
+  isakmp sa | policy`, `show crypto ipsec sa | transform-set | profile`, `show interfaces tunnel N`; the routing processes'
+  `passive-interface` takes a tunnel. `js/net/sim.js`: `tunnels()` (once a pass): each end's way to the other judged on connected, static and
+  BGP routes only (never OSPF or EIGRP, which depend on the tunnels themselves) and leaving by a provider-facing interface; the ends paired
+  by source and destination; GRE up as soon as there's a way, IPsec only once IKE (policies, keys) and IPsec (transform sets) agree; the
+  ISAKMP SA's state (MM_NO_STATE, MM_KEY_EXCH, QM_IDLE). A working tunnel joins its two ends as a point-to-point link in the layer 2 graph
+  (`edges0`), so routing, ARP and OSPF carry over unchanged; OSPF prices a tunnel at 100 kb/s. `rtWans` finds every fibre terminal by the
+  provider it carries (`isp` on the device: provider B's `ont2`, the branch's `bont`); `routeBR` marks a tunnel crossed and `routerCount`
+  counts it at both ends (`show crypto ipsec sa`'s encaps and decaps).
+- **The page:** the branch's fibre ONT (the home ONT's housing, printed with provider C's name, as provider B's) on both drawings: on the
+  logical diagram above and right of the branch router; on the floor plan on the branch office's front wall, its run out of the router's upper
+  right, above the leased line and the shop's run, along under the office's name (the cupboard has no clear place: the leased line, the
+  shop's run and the branch switch's runs cross all of it). Clear on three campuses in both fonts, EN-J6's drawings unchanged.
+- **Checks:** 5 unit tests (5 of 5 on a copy); the drive section (`VPn`); 6 contrast states ("enterprise: EN-J7"); 43 Node plants and 8 page
+  plants. Queued in the scratchpad's `q7.sh` after EN-J6's; results go here as they come in.
+- **Node plants, 2 December 2026: all 43 caught**, after the wrong-ways test was made stronger. The first run caught 31; the 12 missed showed
+  the test judged each line by its cause alone, which is worked out from the two configurations, so an engine that let any two transform sets,
+  policies or keys agree, or any far end pair, still passed. Each case about the tunnel now also names the simulation's own reason, at the edge
+  router and at the branch (`tunnels().edge/brt.Tunnel0.why`); two cases added (the line not described, no ISAKMP policy at the branch). The
+  last two misses needed the branch's own end: no protection there says `noprot`; and "a tunnel's way out may be any interface" needed a
+  test with the branch's internet port up while its provider can't be reached (the line on the provider's own address; the provider out,
+  then back), the tunnel down "for want of a way out" each time. Each re-run: the test passes clean and fails with its plant.
+- **Known simplification:** a tunnel whose way to the far end isn't out of a provider-facing interface stays down (a real router would bring
+  it up over the leased line, and then lose it with the line); the host route is the fix either way.
+- Re-aimed for EN-J5: "provider B's interface never found" (the terminals are now found by the provider they carry).
 
 ## Objectives
 

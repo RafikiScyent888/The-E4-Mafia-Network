@@ -72,6 +72,7 @@ export const CAMPUS_LAYOUT = {
   brt: { x: 120, y: 1290, lab: "right", px: 150, py: 1315, room: "bcomms" }, bsw2: { x: 380, y: 1430, px: 150, py: 1405, room: "bcomms" },
   bpc1: { x: 620, y: 1350, px: 540, py: 1335, room: "boffice" }, bpc2: { x: 840, y: 1430, px: 780, py: 1335, room: "boffice" },
   ont2: { x: 900, y: -60, lab: "right", px: 600, py: 175, room: "data" },
+  bont: { x: 430, y: 1240, lab: "right", px: 900, py: 1290, room: "boffice" },   /* the branch's own fibre line (Level 5, work order 7) */
   /* the firewall and the web server in its screened subnet (Level 5, work order 6): on the logical diagram on the top row with provider B's
      terminal, the firewall left of the edge router and the web server left of it; on the floor plan in the data room's two free places */
   fw: { x: 420, y: -60, lab: "right", px: 700, py: 110, room: "data" }, web: { x: 120, y: -60, lab: "right", px: 700, py: 205, room: "data" },   /* on the floor plan a column of their own: the data room is drawn wider once the firewall is out of its box */   /* provider B's fibre terminal on the data room's wall (Level 5, work order 5): above the edge router on the logical diagram (it grows upward for it), on the data room's top strip on the plan */
@@ -344,6 +345,23 @@ export function bgpKit(net) {
   net.isp2 = { name: B.name, up: true, outage: false, core: "192.0.2.1", peer: B.peer, cust: B.ours, mask: B.mask, bgp: { as: B.as, peer: B.peer, rid: "192.0.2.1", cust: B.ours, custAs: 65010 } };
   net.devices.ont2 = { id: "ont2", kind: "ont", label: "Fibre ONT", sub: B.name, on: true, fixed: ["data", "on the data room's wall, where provider B's fibre comes in"] };
   net.rooms.ont2 = "data";
+}
+/* the branch's own internet line, and the VPN's records (Level 5, work order 7): the leased line is the branch's only way to HQ, and last
+   month roadworks cut its duct for a day. The owner wants a backup with no second cable across town: a business fibre line from a local
+   provider at the branch (its terminal on the office's front wall, a fixed /30 handed over on the branch router's Gi0/2), and a
+   site-to-site IPsec tunnel from the branch router to the edge router over the internet, which OSPF uses only while the leased line is
+   down. The records: the tunnel's own /30 (10.b.255.48), the ISAKMP policy (AES 256, SHA-256, a pre-shared key, group 14), the key, the
+   transform set's and the profile's names, the descriptions */
+const PROV_C = ["Riverside Fibre", "Northgate Fibre", "Kestrel Broadband"], VPN_KEYS = ["Tunn3l!Br4nch#26", "B4ckup.L1nk!77", "S1te2S1te#Key9"];
+export function vpnKit(net) {
+  const p = net.plan, r = rng(net.seed ^ 0x7c3d), i = Math.floor(r() * 3), lk = p.branch.link.net.split(".").slice(0, 3).join(".") + ".";
+  const C = { name: PROV_C[i], peer: "192.0.2.41", ours: "192.0.2.42", mask: "255.255.255.252", net: "192.0.2.40", port: "Gi0/2" };
+  net.isp3 = { name: C.name, up: true, outage: false, core: "192.0.2.33", peer: C.peer, cust: C.ours, mask: C.mask };
+  p.vpn = { C: C, key: VPN_KEYS[Math.floor(r() * 3)], policy: 10, encr: "aes 256", hash: "sha256", group: 14, life: 86400, ts: "RIT-TS", prof: "RIT-VPN", tunIf: "Tunnel0",
+    tun: { net: lk + "48", mask: "255.255.255.252", hq: lk + "49", br: lk + "50" }, hqSrc: "Gi0/0", hqPub: p.bgp.A.ours,
+    desc: { hq: p.branch.name.toUpperCase() + "-VPN", br: "HQ-VPN", wan: "ISP-C-" + C.name.split(" ")[0].toUpperCase() } };
+  net.devices.bont = { id: "bont", kind: "ont", isp: "isp3", label: "Fibre ONT", sub: C.name, on: true, fixed: ["boffice", "on the branch office's front wall, where the local provider's fibre comes in"] };
+  net.rooms.bont = "boffice";
 }
 /* the firewall (Level 5, work order 6): Rafiki's insurer wants one between the internet and the campus, and the new public website on a
    network of its own that the internet can reach and the campus is kept apart from (a screened subnet). The firewall is in its box in the

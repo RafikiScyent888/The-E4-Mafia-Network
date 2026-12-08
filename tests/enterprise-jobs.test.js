@@ -749,3 +749,128 @@ test("EN-J6: rungs and the ladder; a saved job replays exactly; the help never n
   const R = B.restore(EJ6, JSON.parse(JSON.stringify(B.save(U))));
   assert.equal(JSON.stringify(R.sim.net), JSON.stringify(U.sim.net));
 });
+
+/* ---------------------------------------------------------------- EN-J7, a site-to-site VPN to the branch */
+const EJ7 = ENTERPRISE_JOBS.find((d) => d.id === "EN-J7");
+const solve7 = (J, swap) => { const acts = EJ7.solve(J.v); return swap ? swap(acts) : acts; };
+/* the lines typed over SSH from the service desk PC: the branch router's session first (k 0), the edge router's second (k 1) */
+const sdAt = (acts, k) => { const s = acts.map((x, i) => (x.dev === "sd1" && /^ssh /.test(x.line || "") ? i : -1)).filter((i) => i >= 0); return [s[k], k + 1 < s.length ? s[k + 1] : acts.length]; };
+const sdSwap = (k, from, to, after) => (acts) => { const [a, e] = sdAt(acts, k), out = acts.slice(); let gate = after ? -1 : a; for (let i = a; i < e; i++) { const x = out[i]; if (after && gate < 0 && x.line === after) { gate = i; continue; } if (gate >= 0 && x.dev === "sd1" && x.line === from) { out[i] = to == null ? null : Object.assign({}, x, { line: to }); break; } } return out.filter(Boolean); };
+const sdAdd = (k, after, lines) => (acts) => { const [a, e] = sdAt(acts, k), i = acts.findIndex((x, j) => j >= a && j < e && x.line === after); return acts.slice(0, i + 1).concat(lines.map((l) => ({ t: "cmd", dev: "sd1", line: l })), acts.slice(i + 1)); };
+const pullLine = (J) => { const f = J.sim.net.cables.find((c) => c.kind === "fibre" && [c.a.dev, c.b.dev].includes("brt") && [c.a.dev, c.b.dev].includes("edge")); B.act(J, { t: "pull", cable: f.id }); };
+
+test("EN-J7 starts with its work still to do, for the real reason; the walk-through passes every line", () => {
+  for (const s of seeds.slice(0, Math.max(1, N - 1))) {
+    let J = B.open(EJ7, s), c = B.check(J);
+    for (const r of c.res) { if (EJ7.already.indexOf(r.id) >= 0) assert.ok(r.ok, s + " " + r.id + " met before any work: " + r.ev); else { assert.equal(r.ok, false, s + " " + r.id); assert.ok(r.ev && r.ev.length > 10); } }
+    assert.equal(line(J, "ont").cause, "none"); assert.equal(line(J, "wan").cause, "addr"); assert.equal(line(J, "tun").cause, "notun"); assert.equal(line(J, "under").cause, "line");
+    assert.equal(line(J, "prot").cause, "notun"); assert.equal(line(J, "ike").cause, "notun"); assert.equal(line(J, "fail").cause, "notun");
+    J = B.open(EJ7, s); run(J, EJ7.solve(J.v)); c = B.check(J);
+    for (const r of c.res) assert.ok(r.ok, s + " " + r.id + " not met after the walk-through: " + r.ev);
+    assert.equal(J.done, true);
+  }
+});
+
+test("EN-J7: the routers' own view (the ISAKMP SA, the IPsec SAs, the tunnel, OSPF across it, the line preferred) and the tunnel taking over with the line pulled", () => {
+  const s = seeds[0], J = B.open(EJ7, s); run(J, EJ7.solve(J.v)); const p = J.v.plan, V = p.vpn, B2 = p.branch, esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const E = p.fw.out.edgeIp;
+  const [ike, ips, tun, nb, rt, pol, run1, br] = sshOn(J, E, ["show crypto isakmp sa", "show crypto ipsec sa", "show interfaces tunnel 0", "show ip ospf neighbor", "show ip route", "show crypto isakmp policy", "show running-config", "show ip interface brief"]);
+  assert.match(ike, new RegExp("^" + esc(V.C.ours) + "\\s+" + esc(V.hqPub) + "\\s+QM_IDLE\\s+\\d+ ACTIVE$", "m"), "phase 1 up: QM_IDLE");
+  assert.match(ips, /^interface: Tunnel0$/m); assert.match(ips, /transform: esp-256-aes esp-sha256-hmac ,/); assert.match(ips, new RegExp("remote crypto endpt\\.: " + esc(V.C.ours)));
+  assert.match(ips, /#pkts encaps: 0,/, "nothing through the tunnel while the leased line is up");
+  assert.match(tun, /^Tunnel0 is up, line protocol is up$/m); assert.match(tun, /Tunnel protocol\/transport IPSEC\/IP/); assert.match(tun, new RegExp("Tunnel protection via IPSec \\(profile \"" + V.prof + "\"\\)")); assert.match(tun, new RegExp("Tunnel source " + esc(V.hqPub) + " \\(GigabitEthernet0/0\\), destination " + esc(V.C.ours)));
+  assert.match(nb, new RegExp("FULL/\\S+\\s+\\S+\\s+" + esc(V.tun.br) + "\\s+Tunnel0$", "m"), "full neighbours across the tunnel");
+  assert.match(rt, new RegExp("^O\\s+" + esc(B2.lan.net) + "/24 \\[110/\\d+\\] via " + esc(B2.link.br) + ", GigabitEthernet0/9$", "m"), "the branch by the leased line");
+  assert.match(pol, /Protection suite of priority 10/); assert.match(pol, /AES - Advanced Encryption Standard \(256 bit keys\)\./); assert.match(pol, /Diffie-Hellman group:\s+#14 \(2048 bit\)/); assert.match(pol, /Pre-Shared Key/);
+  assert.match(run1, /^crypto isakmp policy 10$/m); assert.match(run1, /^ encr aes 256$/m); assert.match(run1, /^ hash sha256$/m); assert.match(run1, /^ authentication pre-share$/m); assert.match(run1, /^ group 14$/m);
+  assert.match(run1, new RegExp("^crypto ipsec transform-set " + V.ts + " esp-aes 256 esp-sha256-hmac$", "m")); assert.match(run1, /^interface Tunnel0$/m); assert.match(run1, /^ tunnel mode ipsec ipv4$/m); assert.match(run1, /^ ip nat inside$/m);
+  assert.match(br, /^Tunnel0\s+\S+\s+YES manual\s+up\s+up$/m);
+  /* the branch router's side: its route to HQ's public address out of its own line */
+  const [brt] = sshOn(J, B2.link.br, ["show ip route"]);
+  assert.match(brt, new RegExp("^S\\s+" + esc(V.hqPub) + "/32 \\[1/0\\] via " + esc(V.C.peer), "m"));
+  /* the line pulled: the branch reaches the file server and the internet through the tunnel, and the counters climb */
+  pullLine(J);
+  const tr = (B.act(J, { t: "cmd", dev: "bpc1", line: "tracert -d " + p.srv.fsrv.ip }) || {}).out || ""; assert.match(tr, new RegExp("\\s" + esc(V.tun.hq) + "\\s"), "the second hop is the edge router's end of the tunnel");
+  const pg = (B.act(J, { t: "cmd", dev: "bpc1", line: "ping 8.8.8.8" }) || {}).out || ""; assert.match(pg, /Reply from 8\.8\.8\.8: bytes=32/, "out to the internet through HQ, translated at the edge");
+  const [ips2, nb2] = sshOn(J, E, ["show crypto ipsec sa", "show ip route " + B2.lan.net]);
+  assert.match(ips2, /#pkts encaps: [1-9]\d*,/); assert.match(ips2, /#pkts decaps: [1-9]\d*,/);
+  /* a GRE tunnel facing an IPsec one never comes up; a key typed wrong stops phase 1 at MM_KEY_EXCH */
+  const K = B.open(EJ7, s); run(K, solve7(K, sdSwap(0, "crypto isakmp key " + V.key + " address " + V.hqPub, "crypto isakmp key " + V.key + "x address " + V.hqPub)));
+  const [ike3] = sshOn(K, E, ["show crypto isakmp sa"]); assert.match(ike3, /MM_KEY_EXCH/);
+  const [tun3] = sshOn(K, E, ["show interfaces tunnel 0"]); assert.match(tun3, /^Tunnel0 is up, line protocol is down$/m);
+});
+
+test("EN-J7: the tempting wrong ways each fail their own line for their own cause", () => {
+  const s = seeds[0], o = () => B.open(EJ7, s), p = o().v.plan, V = p.vpn, B2 = p.branch, w = (f) => { const J = o(); return run(J, solve7(J, f)); };
+  const hr = "ip route " + V.hqPub + " 255.255.255.255 " + V.C.peer;
+  const cases = [
+    ["the fibre ONT into the wrong port", (a) => a.map((x) => (x.t === "lay" && x.a.dev === "bont" ? Object.assign({}, x, { b: { dev: "brt", port: "Gi0/3" } }) : x)), "ont", "port"],
+    ["the branch's line on the wrong address", sdSwap(0, "ip address " + V.C.ours + " " + V.C.mask, "ip address " + V.C.peer + " " + V.C.mask), "wan", "addr", null, "route"],   /* the port is up and its route there, but it isn't the address the provider serves: no way out */
+    ["the branch's line left shut", sdSwap(0, "no shutdown", null, "interface " + V.C.port), "wan", "shut"],
+    ["no host route at the branch: the tunnel would ride the leased line", sdSwap(0, hr, null), "under", "brt", "far"],
+    ["the edge router's tunnel aimed at the wrong address", sdSwap(1, "tunnel destination " + V.C.ours, "tunnel destination " + V.C.peer), "tun", "dst", "far"],
+    ["the branch's tunnel starting from its LAN port", sdSwap(0, "tunnel source " + V.C.port, "tunnel source " + B2.lanPort), "tun", "src", "far"],
+    ["the branch's tunnel on the wrong address", sdSwap(0, "ip address " + V.tun.br + " " + V.tun.mask, "ip address " + V.tun.hq + " " + V.tun.mask), "tun", "addr"],
+    ["no protection on the branch's tunnel", sdSwap(0, "tunnel protection ipsec profile " + V.prof, null), "prot", "noprot", "ts-farnone", "noprot"],   /* and the branch router's own end says why: IPsec mode with no profile to protect it */
+    ["the edge router's tunnel left GRE", sdSwap(1, "tunnel mode ipsec ipv4", null), "prot", "mode", "mode"],
+    ["the edge router's ISAKMP hash left as it came", sdSwap(1, "hash sha256", null), "ike", "policy", "ike-policy"],
+    ["the branch router's group 5", sdSwap(0, "group " + V.group, "group 5"), "ike", "policy", "ike-policy"],
+    ["the key typed wrong at the branch", sdSwap(0, "crypto isakmp key " + V.key + " address " + V.hqPub, "crypto isakmp key " + V.key.toLowerCase() + " address " + V.hqPub), "ike", "key", "ike-key"],
+    ["the edge router's key for the wrong address", sdSwap(1, "crypto isakmp key " + V.key + " address " + V.C.ours, "crypto isakmp key " + V.key + " address " + V.C.peer), "ike", "nokey", "ike-nokey"],
+    ["the edge router's transform set with AES 128", sdSwap(1, "crypto ipsec transform-set " + V.ts + " esp-aes 256 esp-sha256-hmac", "crypto ipsec transform-set " + V.ts + " esp-aes esp-sha256-hmac"), "sa", "ts", "ts"],
+    ["the branch's transform set in transport mode", sdSwap(0, "mode tunnel", "mode transport"), "sa", "ts", "ts"],
+    ["no OSPF on the branch's tunnel", sdSwap(0, "network " + V.tun.net + " 0.0.0.3 area 0", null), "ospf", "net"],
+    ["OSPF passive on the edge router's tunnel", sdAdd(1, "network " + V.tun.net + " 0.0.0.3 area 0", ["passive-interface Tunnel0"]), "ospf", "passive"],
+    ["the tunnel's cost brought down to 1 at both ends", (a) => sdAdd(1, "tunnel protection ipsec profile " + V.prof, ["ip ospf cost 1"])(sdAdd(0, "tunnel protection ipsec profile " + V.prof, ["ip ospf cost 1"])(a)), "pref", "edge"],
+    ["the tunnel not translated at the edge", sdSwap(1, "ip nat inside", null), "fail", "nat"],
+    ["the branch router never saved", sdSwap(0, "copy running-config startup-config", null), "saved", "unsaved-brt"]
+  ];
+  /* the cases about the tunnel name the simulation's own reason too (found by the plants, 2 December 2026: each line's cause is worked out from
+     the two configurations, so an engine that let any two transform sets, policies or keys agree, or any far end pair, passed this test) */
+  cases.push(["the branch's line not described", sdSwap(0, "description " + V.desc.wan, null), "wan", "desc"]);
+  cases.push(["no ISAKMP policy at the branch", (a) => { let i = -1, skip = false; return a.filter((x) => { if (x.dev === "sd1" && /^ssh /.test(x.line || "")) i++; if (i !== 0) return true; if (/^crypto isakmp policy /.test(x.line || "")) { skip = true; return false; } if (skip && x.line === "exit") { skip = false; return false; } return !skip; }); }, "ike", "nopol", "ike-policy"]);
+  for (const [name, f, id, cause, why, brWhy] of cases) {
+    const J = w(f); assert.equal(line(J, id).cause, cause, name + ": " + line(J, id).ev);
+    if (why) { const t = (J.sim.tunnels().edge || {}).Tunnel0 || {}; assert.ok(!t.up && t.why === why, name + ": the simulation's own tunnel down for the same reason (" + t.up + ", " + t.why + ")"); }
+    if (brWhy) { const b = (J.sim.tunnels().brt || {}).Tunnel0 || {}; assert.ok(!b.up && b.why === brWhy, name + ": the branch router's own end down for its own reason (" + b.up + ", " + b.why + ")"); }
+  }
+  /* a tunnel down for a reason of IKE's: nothing for IPsec or OSPF to stand on */
+  { const J = w(sdSwap(0, "crypto isakmp key " + V.key + " address " + V.hqPub, "crypto isakmp key " + V.key.toLowerCase() + " address " + V.hqPub)); assert.equal(line(J, "sa").cause, "down"); assert.equal(line(J, "ospf").cause, "nbr"); }
+  /* no host route at the branch: the tunnel stays down, and the branch has no backup */
+  { const J = w(sdSwap(0, hr, null)); assert.equal(line(J, "fail").cause, "notun");
+    /* and the branch router's own end says why: its way to the edge router's public address isn't an internet port (it would be the
+       leased line, by the OSPF default), so it never sends: a tunnel goes out only where its provider is */
+    const b = (J.sim.tunnels().brt || {}).Tunnel0 || {}; assert.ok(!b.up && b.why === "route", "the branch router's tunnel down for want of a way out to the internet (" + b.up + ", " + b.why + ")"); }
+  /* the branch's provider out (its port still up, the host route still there): the tunnel goes down at the branch for want of a way out,
+     and comes back with the provider (found by the plants, 2 December 2026: an engine that took any route's port as the way out passed) */
+  { const J = w((a) => a); assert.ok(((J.sim.tunnels().brt || {}).Tunnel0 || {}).up, "up on the walk-through");
+    J.sim.net.isp3.outage = true; J.sim.bump();
+    const [st] = sshOn(J, B2.link.br, ["show ip interface brief"]); assert.match(st, new RegExp("^GigabitEthernet" + V.C.port.slice(2) + "\\s+" + V.C.ours.replace(/\./g, "\\.") + "\\s+YES \\w+\\s+up\\s+up", "m"), "the branch's internet port still up, on its address");
+    const b = (J.sim.tunnels().brt || {}).Tunnel0 || {}; assert.ok(!b.up && b.why === "route", "the provider out: the branch router's tunnel down for want of a way out (" + b.up + ", " + b.why + ")");
+    J.sim.net.isp3.outage = false; J.sim.bump(); assert.ok(((J.sim.tunnels().brt || {}).Tunnel0 || {}).up, "back with the provider"); }
+});
+
+test("EN-J7: other right ways pass: another policy number, a spare policy as well, a shorter lifetime, GRE over IPsec at both ends, the host route by interface, a cost above the line's", () => {
+  const s = seeds[0], o = () => B.open(EJ7, s), p = o().v.plan, V = p.vpn;
+  const f = (a) => {
+    a = sdSwap(0, "crypto isakmp policy " + V.policy, "crypto isakmp policy 20")(a);
+    a = sdAdd(1, "configure terminal", ["crypto isakmp policy 5", "encryption 3des", "hash md5", "authentication pre-share", "group 2", "exit"])(a);
+    a = sdAdd(1, "group " + V.group, ["lifetime 3600"])(a);
+    a = sdSwap(0, "tunnel mode ipsec ipv4", "tunnel mode gre ip")(a); a = sdSwap(1, "tunnel mode ipsec ipv4", "tunnel mode gre ip")(a);
+    a = sdSwap(0, "ip route " + V.hqPub + " 255.255.255.255 " + V.C.peer, "ip route " + V.hqPub + " 255.255.255.255 GigabitEthernet0/2")(a);
+    a = sdAdd(1, "tunnel protection ipsec profile " + V.prof, ["ip ospf cost 500"])(a);
+    return a;
+  };
+  const J = o(); run(J, solve7(J, f));
+  for (const r of B.check(J).res) assert.ok(r.ok, r.id + ": " + r.ev);
+});
+
+test("EN-J7: rungs and the ladder; a saved job replays exactly; the help never names a key, an address or the fix", () => {
+  const J = B.open(EJ7, seeds[0]), p = J.v.plan, V = p.vpn;
+  const texts = [].concat(...EJ7.reqs.map((q) => [q.text, q.rung1(J.v, J.sim), q.rung2(J.v, J.sim), q.ok(J.v, J.sim)]), [EJ7.mason]).map((x) => String(x).toLowerCase());
+  for (const t of texts) for (const bad of [p.secret, p.userPw, V.key, V.C.ours, V.C.peer, V.hqPub, V.tun.hq, V.tun.br, V.tun.net, V.ts, V.prof, "esp-aes", "group 14", "255.255.255.255", "tunnel mode ipsec"].map((x) => String(x).toLowerCase())) assert.ok(t.indexOf(bad) < 0, "names " + bad + ": " + t);
+  for (const q of EJ7.reqs) assert.ok(q.causes(J.sim, J.v).length >= 2, q.id + " has two causes or more, so the third rung can narrow");
+  const U = B.open(EJ7, seeds[0]); run(U, EJ7.solve(U.v).slice(0, 40));
+  const R = B.restore(EJ7, JSON.parse(JSON.stringify(B.save(U))));
+  assert.equal(JSON.stringify(R.sim.net), JSON.stringify(U.sim.net));
+});

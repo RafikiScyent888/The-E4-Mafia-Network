@@ -15,6 +15,7 @@ import { CORE, registerOS, pwOk, lldpTable, ospfShow, svcLines } from "./swcli.j
 
 const { CONFIG, EXEC_USER, EXEC_PRIV, SHOW, LINE, typed, pwText, hashish, ip4, isMask } = CORE;
 /* its ten ports, as the model shows them: eight copper (0/0 to 0/7) and the two SFP slots printed WAN (0/8, 0/9) */
+import { isTun, newTunnel, tunName, newPolicy, parseTransforms, transformText, ENCR_TEXT, HASH_TEXT, AUTH_TEXT, GROUP_TEXT, spiOf } from "./vpn.js";   /* the site-to-site VPN (Level 5, work order 7) */
 export const RT_PORTS = Array.from({ length: 10 }, function (_, i) { return "GigabitEthernet0/" + i; });
 export const RT_SFP = ["GigabitEthernet0/8", "GigabitEthernet0/9"];
 const short = function (n) { return n.replace("GigabitEthernet", "Gi"); };
@@ -29,7 +30,7 @@ export function newRouter(o = {}) {
     ifs: ifs, subs: {}, routes: [], excluded: [], pools: {}, acls: {}, nat: [], statics: [], lldp: true,
     links: o.links || {}, mac: o.mac || "00e0.4d██.████", serial: "██████████", startup: null, uptime: o.uptime || "2 minutes" };
 }
-const RT_KEYS = ["hostname", "enableSecret", "enablePassword", "encrypt", "con", "vty", "users", "domain", "rsa", "keyGen", "banner", "ifs", "subs", "routes", "excluded", "pools", "acls", "nat", "statics", "lldp", "ospf", "ntp", "logHosts", "logTrap", "snmp", "snmpUsers", "eigrp", "bgp", "natPools"];   /* ospf: made only when used (Level 4), so a router saved before reads as it was */
+const RT_KEYS = ["hostname", "enableSecret", "enablePassword", "encrypt", "con", "vty", "users", "domain", "rsa", "keyGen", "banner", "ifs", "subs", "routes", "excluded", "pools", "acls", "nat", "statics", "lldp", "ospf", "ntp", "logHosts", "logTrap", "snmp", "snmpUsers", "eigrp", "bgp", "natPools", "isakmp", "transformSets", "ipsecProfiles"];   /* ospf: made only when used (Level 4), so a router saved before reads as it was */
 /* LLDP on: everywhere unless turned off (no lldp run), and on a port unless it's told not to send or listen there.
    A router saved before LLDP could be turned off has it on (undefined) */
 export function lldpSends(r, n) { const f = r.ifs[n]; return r.lldp !== false && !(f && f.lldpTx === false); }
@@ -63,6 +64,7 @@ const ifOf = function (r, n) { return isSub(n) ? r.subs[n] : r.ifs[n]; };
 export function allIfs(r) {
   const out = [];
   RT_PORTS.forEach(function (n) { out.push(n); Object.keys(r.subs).filter(function (s) { return s.split(".")[0] === n; }).sort(function (a, b) { return +a.split(".")[1] - +b.split(".")[1]; }).forEach(function (s) { out.push(s); }); });
+  Object.keys(r.ifs).filter(isTun).sort(function (a, b) { return +a.slice(6) - +b.slice(6); }).forEach(function (n) { out.push(n); });   /* tunnel interfaces, after the ports (Level 5, work order 7) */
   return out;
 }
 
@@ -70,6 +72,7 @@ export function allIfs(r) {
 export function rtStatus(r, n) {
   const phys = n.split(".")[0], p = r.ifs[phys], f = ifOf(r, n);
   if (!f) return ["deleted", "down"];
+  if (isTun(n)) { if (f.shutdown) return ["administratively down", "down"]; const t = r.tun && r.tun[n]; return ["up", t && t.up ? "up" : "down"]; }   /* a tunnel: up as an interface; its line protocol as the network works it out (sim.tunnels) */
   if (f.shutdown) return ["administratively down", "down"];
   if (p.shutdown) return isSub(n) ? ["down", "down"] : ["administratively down", "down"];
   if (!r.links[phys] || !r.links[phys].up) return ["down", "down"];
@@ -212,6 +215,8 @@ const bad = ["% Invalid input detected at '^' marker."], inc = ["% Incomplete co
 
 /* LLDP is a physical port's: a subinterface has none of its own */
 function lldpIf(S, k, v) { if (S.ifs.some(isSub)) return ["% Invalid input detected at '^' marker.", "  (LLDP runs on the physical port, not on a subinterface)"]; S.ifs.forEach(function (n) { const f = ifOf(S.sw, n); if (v) delete f[k]; else f[k] = false; }); return []; }
+const ifAny = function (a, i) { return tunName(a, i) || rtName(a, i); };   /* a port or a tunnel, for the routing processes' interface commands */
+const onTun = function (S) { return !!S.ifs && S.ifs.every(isTun); };   /* tunnel commands exist only on a tunnel interface */
 function setIfs(S, k, v) { S.ifs.forEach(function (n) { const f = ifOf(S.sw, n); if (f) f[k] = v; }); return []; }
 function rtAddress(S, a) {
   if (!a.length) return inc;
@@ -371,7 +376,13 @@ const RT_IFACE = [
       ["helper-address", "Specify a destination address for UDP broadcasts", function (S, a) { S.ifs.forEach(function (n) { const f = ifOf(S.sw, n); if (!f) return; if (a.length && f.helpers) f.helpers = f.helpers.filter(function (h) { return h !== a[0]; }); if (!a.length || (f.helpers && !f.helpers.length)) delete f.helpers; }); return []; }]]],
     ["encapsulation", "Set encapsulation type for an interface", [["dot1Q", "IEEE 802.1Q Virtual LAN", function (S) { S.ifs.forEach(function (n) { if (isSub(n)) { const f = S.sw.subs[n]; f.vlan = null; f.native = false; f.ip = null; f.mask = null; } }); return []; }]]],
     ["speed", "Configure speed operation.", function (S) { return setIfs(S, "speed", "auto"); }],
-    ["duplex", "Configure duplex operation.", function (S) { return setIfs(S, "duplex", "auto"); }]]],
+    ["duplex", "Configure duplex operation.", function (S) { return setIfs(S, "duplex", "auto"); }],
+    ["tunnel", "protocol-over-protocol tunneling", [["source", "source of tunnel packets", function (S) { return setIfs(S, "src", null); }], ["destination", "destination of tunnel", function (S) { return setIfs(S, "dst", null); }], ["mode", "tunnel encapsulation method", function (S) { return setIfs(S, "mode", "gre"); }], ["protection", "Enable tunnel protection", function (S) { return setIfs(S, "prot", null); }]]]]],
+  ["tunnel", "protocol-over-protocol tunneling", [
+    ["source", "source of tunnel packets", function (S, a) { if (!onTun(S)) return bad; if (!a.length) return inc; const f = rtName(a, 0); if (!f || f.err || f.sub != null) return f && f.err === "incomplete" ? inc : bad; return setIfs(S, "src", f.name); }, { sub: [["GigabitEthernet", "the interface whose address the tunnel's packets come from"]] }],
+    ["destination", "destination of tunnel", function (S, a) { if (!onTun(S)) return bad; if (!a.length) return inc; if (!ip4(a[0])) return bad; return setIfs(S, "dst", a[0]); }, { sub: [["A.B.C.D", "ip address of the far end"]] }],
+    ["mode", "tunnel encapsulation method", [["ipsec", "IPSec tunnel encapsulation", [["ipv4", "over IPv4", function (S) { if (!onTun(S)) return bad; return setIfs(S, "mode", "ipsec"); }]]], ["gre", "generic route encapsulation protocol", [["ip", "over IP", function (S) { if (!onTun(S)) return bad; return setIfs(S, "mode", "gre"); }]]]]],
+    ["protection", "Enable tunnel protection", [["ipsec", "IPSec", [["profile", "Determine the ipsec policy profile to use.", function (S, a) { if (!onTun(S)) return bad; if (!a.length) return inc; if (!(S.sw.ipsecProfiles || {})[a[0]]) return ["% IPSec profile " + a[0] + " not found"]; return setIfs(S, "prot", a[0]); }, { sub: [["WORD", "Profile name"]] }]]]]]]],
   ["interface", "Select an interface to configure", null],
   ["do", "To run exec commands in config mode", null],
   ["end", "Exit from configure mode", function (S) { S.mode = "priv"; S.ifs = null; return []; }],
@@ -441,7 +452,7 @@ const RT_ROUTER = [
   ["passive-interface", "Suppress routing updates on an interface", function (S, a) {
     if (!a.length) return inc; const O = rtOspfOf(S.sw);
     if (/^d/i.test(a[0])) { O.passiveDefault = true; O.active = []; return []; }
-    const f = rtName(a, 0); if (!f || f.err) return bad;
+    const f = ifAny(a, 0); if (!f || f.err) return bad;
     if (O.passiveDefault) O.active = (O.active || []).filter(function (x) { return x !== f.name; }); else if (O.passive.indexOf(f.name) < 0) O.passive.push(f.name); return [];
   }],
   ["default-information", "Control distribution of default information", [["originate", "Distribute a default route", function (S) { rtOspfOf(S.sw).originate = true; return []; }]]],
@@ -462,7 +473,7 @@ const RT_ROUTER = [
     ["router-id", "router-id for this OSPF process", function (S) { delete rtOspfOf(S.sw).rid; return []; }],
     ["passive-interface", "Suppress routing updates on an interface", function (S, a) {
       const O = rtOspfOf(S.sw); if (/^d/i.test(a[0] || "")) { O.passiveDefault = false; O.active = []; return []; }
-      const f = rtName(a, 0); if (!f || f.err) return bad;
+      const f = ifAny(a, 0); if (!f || f.err) return bad;
       if (O.passiveDefault) { O.active = O.active || []; if (O.active.indexOf(f.name) < 0) O.active.push(f.name); } else O.passive = O.passive.filter(function (x) { return x !== f.name; }); return [];
     }],
     ["default-information", "Control distribution of default information", [["originate", "Distribute a default route", function (S) { delete rtOspfOf(S.sw).originate; return []; }]]],
@@ -484,7 +495,7 @@ const RT_EIGRP = [
   ["passive-interface", "Suppress routing updates on an interface", function (S, a) {
     if (!a.length) return inc; const E = eigOf(S.sw);
     if (/^d/i.test(a[0])) { E.passiveDefault = true; E.active = []; return []; }
-    const f = rtName(a, 0); if (!f || f.err) return bad;
+    const f = ifAny(a, 0); if (!f || f.err) return bad;
     if (E.passiveDefault) E.active = (E.active || []).filter(function (x) { return x !== f.name; }); else if (E.passive.indexOf(f.name) < 0) E.passive.push(f.name); return [];
   }],
   ["redistribute", "Redistribute IPv4 routes from another routing protocol", [["ospf", "Open Shortest Path First (OSPF)", function (S, a) {
@@ -499,7 +510,7 @@ const RT_EIGRP = [
     ["network", "Enable routing on an IP network", function (S, a) { const E = eigOf(S.sw), w = a[1] || (a[0] && ip4(a[0]) ? classfulWild(a[0]) : null); E.nets = E.nets.filter(function (x) { return !(x.net === a[0] && x.wild === w); }); return []; }],
     ["passive-interface", "Suppress routing updates on an interface", function (S, a) {
       const E = eigOf(S.sw); if (/^d/i.test(a[0] || "")) { E.passiveDefault = false; E.active = []; return []; }
-      const f = rtName(a, 0); if (!f || f.err) return bad;
+      const f = ifAny(a, 0); if (!f || f.err) return bad;
       if (E.passiveDefault) { E.active = E.active || []; if (E.active.indexOf(f.name) < 0) E.active.push(f.name); } else E.passive = E.passive.filter(function (x) { return x !== f.name; }); return [];
     }],
     ["redistribute", "Redistribute IPv4 routes from another routing protocol", [["ospf", "Open Shortest Path First (OSPF)", function (S) { const E = eigOf(S.sw); if (E.redist) delete E.redist.ospf; return []; }]]],
@@ -542,7 +553,44 @@ const RT_BGP = [
   ["end", "Exit from configure mode", function (S) { S.mode = "priv"; return []; }],
   ["exit", "Exit from routing protocol configuration mode", function (S) { S.mode = "config"; return []; }]
 ];
-const RT_CONFIG = pick(CONFIG, ["hostname", "enable", "line", "username", "crypto", "service", "banner", "ntp", "logging", "snmp-server", "do", "end", "exit"]).concat([
+/* ------------------------------------------------------------ the site-to-site VPN's settings (Level 5, work order 7) */
+const isa = function (S) { return S.sw.isakmp || (S.sw.isakmp = { policies: {}, keys: {} }); };
+const pol = function (S, k, v) { const P = isa(S).policies[S.pol]; if (P) P[k] = v; return []; };
+const RT_CRYPTO = ["crypto", "Encryption module", [has(has(CONFIG, "crypto")[2], "key"),
+  ["isakmp", "Configure ISAKMP Policy", [
+    ["policy", "Set policy for an ISAKMP protection suite", function (S, a) { if (!a.length) return inc; if (!/^\d+$/.test(a[0]) || +a[0] < 1 || +a[0] > 10000) return bad; const I = isa(S); if (!I.policies[+a[0]]) I.policies[+a[0]] = newPolicy(+a[0]); S.mode = "isakmp"; S.pol = +a[0]; return []; }, { sub: [["<1-10000>", "Priority of protection suite"]] }],
+    ["key", "Set pre-shared key for remote peer", function (S, a) { if (/^0$/.test(a[0] || "")) a = a.slice(1); if (a.length < 3) return inc; if (!/^address$/i.test(a[1])) return bad; if (!ip4(a[2])) return bad; isa(S).keys[a[2]] = a[0]; return []; }, { sub: [["WORD", "pre-shared key, then address and the peer's address"]] }]]],
+  ["ipsec", "Configure IPSEC policy", [
+    ["transform-set", "Define transform and settings", function (S, a) { if (a.length < 2) return inc; const t = parseTransforms(a.slice(1)); if (!t) return bad; S.sw.transformSets = S.sw.transformSets || {}; const old = S.sw.transformSets[a[0]]; t.mode = old ? old.mode : "tunnel"; S.sw.transformSets[a[0]] = t; S.mode = "trans"; S.ts = a[0]; return []; }, { sub: [["WORD", "Transform set tag, then its transforms (esp-aes 256, esp-sha256-hmac, ...)"]] }],
+    ["profile", "Configure an ipsec profile", function (S, a) { if (!a.length) return inc; S.sw.ipsecProfiles = S.sw.ipsecProfiles || {}; if (!S.sw.ipsecProfiles[a[0]]) S.sw.ipsecProfiles[a[0]] = { ts: null }; S.mode = "ipsecprof"; S.prof = a[0]; return []; }, { sub: [["WORD", "Profile name"]] }]]]]];
+const RT_NO_CRYPTO = ["crypto", "Encryption module", [
+  ["isakmp", "Configure ISAKMP Policy", [
+    ["policy", "Set policy for an ISAKMP protection suite", function (S, a) { if (!a.length) return inc; if (S.sw.isakmp) delete S.sw.isakmp.policies[+a[0]]; return []; }],
+    ["key", "Set pre-shared key for remote peer", function (S, a) { if (/^0$/.test(a[0] || "")) a = a.slice(1); if (a.length < 3) return inc; if (S.sw.isakmp) delete S.sw.isakmp.keys[a[2]]; return []; }]]],
+  ["ipsec", "Configure IPSEC policy", [
+    ["transform-set", "Define transform and settings", function (S, a) { if (!a.length) return inc; if (S.sw.transformSets) delete S.sw.transformSets[a[0]]; return []; }],
+    ["profile", "Configure an ipsec profile", function (S, a) { if (!a.length) return inc; if (S.sw.ipsecProfiles) delete S.sw.ipsecProfiles[a[0]]; return []; }]]]]];
+const PICK = function (words) { return [["aes", "AES - Advanced Encryption Standard.", function (S, a) { const k = !a.length ? "aes" : a[0] === "128" ? "aes" : /^(192|256)$/.test(a[0]) ? "aes " + a[0] : null; if (!k) return bad; return pol(S, "encr", k); }, { sub: [["128", "128 bit keys."], ["192", "192 bit keys."], ["256", "256 bit keys."]] }], ["3des", ENCR_TEXT["3des"], function (S) { return pol(S, "encr", "3des"); }], ["des", ENCR_TEXT.des, function (S) { return pol(S, "encr", "des"); }]]; };
+const RT_ISAKMP = [
+  ["encryption", "Set encryption algorithm for protection suite", PICK()],
+  ["hash", "Set hash algorithm for protection suite", Object.keys(HASH_TEXT).map(function (k) { return [k, HASH_TEXT[k], function (S) { return pol(S, "hash", k); }]; })],
+  ["authentication", "Set authentication method for protection suite", Object.keys(AUTH_TEXT).map(function (k) { return [k, AUTH_TEXT[k], function (S) { return pol(S, "auth", k); }]; })],
+  ["group", "Set the Diffie-Hellman group", function (S, a) { if (!a.length) return inc; if (!GROUP_TEXT[a[0]]) return bad; return pol(S, "group", +a[0]); }, { sub: Object.keys(GROUP_TEXT).map(function (k) { return [k, "Diffie-Hellman group " + GROUP_TEXT[k].slice(1)]; }) }],
+  ["lifetime", "Set lifetime for ISAKMP security association", function (S, a) { if (!a.length) return inc; if (!/^\d+$/.test(a[0]) || +a[0] < 60 || +a[0] > 86400) return bad; return pol(S, "life", +a[0]); }, { sub: [["<60-86400>", "lifetime in seconds"]] }],
+  ["no", "Negate a command or set its defaults", [["encryption", "Set encryption algorithm for protection suite", function (S) { return pol(S, "encr", "des"); }], ["hash", "Set hash algorithm for protection suite", function (S) { return pol(S, "hash", "sha"); }], ["authentication", "Set authentication method for protection suite", function (S) { return pol(S, "auth", "rsa-sig"); }], ["group", "Set the Diffie-Hellman group", function (S) { return pol(S, "group", 1); }], ["lifetime", "Set lifetime for ISAKMP security association", function (S) { return pol(S, "life", 86400); }]]],
+  ["end", "Exit from configure mode", function (S) { S.mode = "priv"; return []; }],
+  ["exit", "Exit from ISAKMP protection suite configuration mode", function (S) { S.mode = "config"; return []; }]];
+const RT_TRANS = [
+  ["mode", "encapsulation mode (transport/tunnel)", [["tunnel", "tunnel (datagram encapsulation) mode", function (S) { S.sw.transformSets[S.ts].mode = "tunnel"; return []; }], ["transport", "transport (payload encapsulation) mode", function (S) { S.sw.transformSets[S.ts].mode = "transport"; return []; }]]],
+  ["no", "Negate a command or set its defaults", [["mode", "encapsulation mode (transport/tunnel)", function (S) { S.sw.transformSets[S.ts].mode = "tunnel"; return []; }]]],
+  ["end", "Exit from configure mode", function (S) { S.mode = "priv"; return []; }],
+  ["exit", "Exit from crypto transform configuration mode", function (S) { S.mode = "config"; return []; }]];
+const RT_PROF = [
+  ["set", "Specify parameter values", [["transform-set", "Specify list of transform sets in priority order", function (S, a) { if (!a.length) return inc; if (!(S.sw.transformSets || {})[a[0]]) return ["ERROR: transform set with tag \"" + a[0] + "\" does not exist."]; S.sw.ipsecProfiles[S.prof].ts = a[0]; return []; }, { sub: [["WORD", "Transform set name"]] }]]],
+  ["no", "Negate a command or set its defaults", [["set", "Specify parameter values", [["transform-set", "Specify list of transform sets in priority order", function (S) { S.sw.ipsecProfiles[S.prof].ts = null; return []; }]]]]],
+  ["end", "Exit from configure mode", function (S) { S.mode = "priv"; return []; }],
+  ["exit", "Exit from crypto ipsec profile configuration mode", function (S) { S.mode = "config"; return []; }]];
+const RT_CONFIG = pick(CONFIG, ["hostname", "enable", "line", "username"]).concat([RT_CRYPTO], pick(CONFIG, ["service", "banner", "ntp", "logging", "snmp-server", "do", "end", "exit"])).concat([
   ["router", "Enable a routing process", [["ospf", "Open Shortest Path First (OSPF)", function (S, a) {
     if (!a.length) return inc; if (!/^\d+$/.test(a[0]) || +a[0] < 1 || +a[0] > 65535) return bad;
     if (S.sw.ospf && S.sw.ospf.pid !== +a[0]) return ["% OSPF process " + S.sw.ospf.pid + " is already running: this router runs one"];
@@ -559,10 +607,11 @@ const RT_CONFIG = pick(CONFIG, ["hostname", "enable", "line", "username", "crypt
   ["lldp", "Global LLDP configuration subcommands", [["run", "Enable LLDP", function (S) { S.sw.lldp = true; return []; }]]],
   ["interface", "Select an interface to configure", function (S, a) {
     if (!a.length) return inc;
+    const t = tunName(a, 0); if (t) { if (t.err === "incomplete") return inc; if (t.err) return bad; if (!S.sw.ifs[t.name]) S.sw.ifs[t.name] = newTunnel(); S.mode = "if"; S.ifs = [t.name]; return []; }   /* a tunnel interface is made by naming it */
     const f = rtName(a, 0); if (!f) return bad; if (f.err === "incomplete") return inc; if (f.err) return bad;
     if (f.sub != null && !S.sw.subs[f.name]) S.sw.subs[f.name] = { desc: "", vlan: null, native: false, ip: null, mask: null, shutdown: false, nat: null, aclIn: null, aclOut: null };   /* a subinterface is made by naming it */
     S.mode = "if"; S.ifs = [f.name]; return [];
-  }, { sub: [["GigabitEthernet", "GigabitEthernet IEEE 802.3z (add .N for a subinterface)"]] }],
+  }, { sub: [["GigabitEthernet", "GigabitEthernet IEEE 802.3z (add .N for a subinterface)"], ["Tunnel", "Tunnel interface"]] }],
   ["ip", "Global IP configuration subcommands", [
     has(has(CONFIG, "ip")[2], "domain-name"), has(has(CONFIG, "ip")[2], "ssh"),
     ["route", "Establish static routes", function (S, a) { return ipRoute(S, a, false); }, { sub: [["A.B.C.D", "Destination prefix, then its mask, then the next hop's address or the way-out interface"]] }],
@@ -579,10 +628,10 @@ const RT_CONFIG = pick(CONFIG, ["hostname", "enable", "line", "username", "crypt
     if (a.length < 2) return inc;
     return aclLine(S, a[0], type, a.slice(1));
   }, { sub: [["<1-99>", "IP standard access list (sources)"], ["<100-199>", "IP extended access list (protocol, source, destination, port)"]] }],
-  ["no", "Negate a command or set its defaults", pick(has(CONFIG, "no")[2], ["hostname", "enable", "username", "service", "banner", "ntp", "logging", "snmp-server"]).concat([
+  ["no", "Negate a command or set its defaults", pick(has(CONFIG, "no")[2], ["hostname", "enable", "username", "service", "banner", "ntp", "logging", "snmp-server"]).concat([RT_NO_CRYPTO,
     ["router", "Enable a routing process", [["ospf", "Open Shortest Path First (OSPF)", function (S) { delete S.sw.ospf; return []; }], ["eigrp", "Enhanced Interior Gateway Routing Protocol (EIGRP)", function (S) { delete S.sw.eigrp; return []; }], ["bgp", "Border Gateway Protocol (BGP)", function (S) { delete S.sw.bgp; return []; }]]],
     ["lldp", "Global LLDP configuration subcommands", [["run", "Enable LLDP", function (S) { S.sw.lldp = false; return []; }]]],
-    ["interface", "Select an interface to configure", function (S, a) { const f = rtName(a, 0); if (!f || f.err || f.sub == null) return ["% Invalid input detected at '^' marker.", "  (only a subinterface can be removed)"]; delete S.sw.subs[f.name]; return []; }],
+    ["interface", "Select an interface to configure", function (S, a) { const t = tunName(a, 0); if (t && !t.err) { delete S.sw.ifs[t.name]; return []; } const f = rtName(a, 0); if (!f || f.err || f.sub == null) return ["% Invalid input detected at '^' marker.", "  (only a subinterface can be removed)"]; delete S.sw.subs[f.name]; return []; }],
     ["ip", "Global IP configuration subcommands", [
       has(has(has(CONFIG, "no")[2], "ip")[2], "domain-name"),
       ["route", "Establish static routes", function (S, a) { return ipRoute(S, a, true); }],
@@ -678,6 +727,7 @@ function rtNat(r, live) {
   return L;
 }
 function rtIfDetail(r, n, live) {
+  if (isTun(n)) return tunDetail(r, n, live);
   const f = ifOf(r, n), s = rtStatus(r, n), a = addrOf(r, n, live);
   const L = [n + " is " + s[0] + ", line protocol is " + s[1], "  Hardware is BR-4200 Gigabit Ethernet, address is " + r.mac + " (bia " + r.mac + ")"];
   if (f.desc) L.push("  Description: " + f.desc);
@@ -699,6 +749,10 @@ function rtRunning(r, startup) {
   if (r.domain) L.push("ip domain-name " + r.domain);
   Object.keys(r.users).forEach(function (u) { L.push("username " + u + " secret " + pw(r.users[u], "secret")); });
   if (r.domain || Object.keys(r.users).length) L.push("!");
+  const I = r.isakmp;   /* the VPN's settings (Level 5, work order 7): only what differs from the defaults, as this kind of router prints them */
+  if (I && (Object.keys(I.policies).length || Object.keys(I.keys).length)) { Object.keys(I.policies).map(Number).sort(function (a, b) { return a - b; }).forEach(function (k) { const P = I.policies[k]; L.push("crypto isakmp policy " + k); if (P.encr !== "des") L.push(" encr " + P.encr); if (P.hash !== "sha") L.push(" hash " + P.hash); if (P.auth !== "rsa-sig") L.push(" authentication " + P.auth); if (P.group !== 1) L.push(" group " + P.group); if (P.life !== 86400) L.push(" lifetime " + P.life); }); Object.keys(I.keys).forEach(function (ip) { L.push("crypto isakmp key " + I.keys[ip] + " address " + ip); }); L.push("!"); }
+  Object.keys(r.transformSets || {}).forEach(function (k) { const T = r.transformSets[k]; L.push("crypto ipsec transform-set " + k + " " + transformText(T)); L.push(" mode " + (T.mode || "tunnel")); L.push("!"); });
+  Object.keys(r.ipsecProfiles || {}).forEach(function (k) { L.push("crypto ipsec profile " + k); if (r.ipsecProfiles[k].ts) L.push(" set transform-set " + r.ipsecProfiles[k].ts); L.push("!"); });
   allIfs(r).forEach(function (n) {
     const f = ifOf(r, n); L.push("interface " + n);
     if (f.desc) L.push(" description " + f.desc);
@@ -710,8 +764,9 @@ function rtRunning(r, startup) {
     (f.helpers || []).forEach(function (h) { L.push(" ip helper-address " + h); });
     if (f.mtu) L.push(" ip mtu " + f.mtu); if (f.ospfCost) L.push(" ip ospf cost " + f.ospfCost); if (f.ospfPri != null) L.push(" ip ospf priority " + f.ospfPri);
     if (f.lldpTx === false) L.push(" no lldp transmit"); if (f.lldpRx === false) L.push(" no lldp receive");
+    if (isTun(n)) { if (f.src) L.push(" tunnel source " + f.src); if (f.mode === "ipsec") L.push(" tunnel mode ipsec ipv4"); if (f.dst) L.push(" tunnel destination " + f.dst); if (f.prot) L.push(" tunnel protection ipsec profile " + f.prot); }
     if (f.shutdown) L.push(" shutdown");
-    if (!isSub(n)) { if (f.speed !== "auto") L.push(" speed " + f.speed); if (f.duplex !== "auto") L.push(" duplex " + f.duplex); }
+    if (!isSub(n) && !isTun(n)) { if (f.speed !== "auto") L.push(" speed " + f.speed); if (f.duplex !== "auto") L.push(" duplex " + f.duplex); }
     L.push("!");
   });
   if (r.ospf) { const O = r.ospf; L.push("router ospf " + O.pid); if (O.rid) L.push(" router-id " + O.rid); if (O.refBw && O.refBw !== 100) L.push(" auto-cost reference-bandwidth " + O.refBw);
@@ -806,7 +861,9 @@ function rtProtocols(S) {
   }
   return out;
 }
-const RT_SHOW = pick(SHOW, ["startup-config", "history", "clock", "users", "ssh", "crypto", "ntp", "logging", "snmp"]).concat([
+const RT_SHOW = pick(SHOW, ["startup-config", "history", "clock", "users", "ssh"]).concat([["crypto", "Encryption module", [has(has(SHOW, "crypto")[2], "key"),
+  ["isakmp", "Show ISAKMP", [["sa", "Show ISAKMP Security Associations", function (S) { return ikeSaShow(S); }], ["policy", "Show ISAKMP protection suite policy", function (S) { return ikePolicyShow(S.sw); }]]],
+  ["ipsec", "Show IPSEC policy", [["sa", "IPSEC SA table", function (S) { return ipsecSaShow(S); }], ["transform-set", "Crypto transform sets", function (S) { return tsShow(S.sw); }], ["profile", "ipsec profile information", function (S) { return profShow(S.sw); }]]]]]], pick(SHOW, ["ntp", "logging", "snmp"])).concat([
   ["version", "System hardware and software status", function (S) { const r = S.sw; return ["BR-4200 Network Operating System, Version 4.2.1", "", r.hostname + " uptime is " + r.uptime, "", "Model number: BR-4200 (8 x 10/100/1000 + 2 x SFP routed ports)", "Base MAC address: " + r.mac, "System serial number: " + r.serial, "", "System returned to ROM by " + (r.restart || "power-on"), "", "Configuration register: 0x2102"]; }],
   ["running-config", "Current operating configuration", function (S) { return rtRunning(S.sw); }],
   ["ip", "IP information", [
@@ -825,17 +882,62 @@ const RT_SHOW = pick(SHOW, ["startup-config", "history", "clock", "users", "ssh"
   ["lldp", "LLDP information (neighbour discovery)", [["neighbors", "LLDP neighbor entries", function (S, a) { if (S.sw.lldp === false) return ["% LLDP is not enabled"]; return lldpTable(S.sw, a[0] && /^d/i.test(a[0]), RT_PORTS.filter(function (n) { return !(S.sw.ifs[n] && S.sw.ifs[n].lldpRx === false); })); }, { sub: [["detail", "Show detailed information: each neighbour's management address"]] }]]],
   ["interfaces", "Interface status and configuration", function (S, a) {
     if (!a.length) return allIfs(S.sw).reduce(function (L, n) { return L.concat(rtIfDetail(S.sw, n, S.live)); }, []);
+    const t = tunName(a, 0); if (t) { if (t.err || !S.sw.ifs[t.name]) return bad; return rtIfDetail(S.sw, t.name, S.live); }
     const f = rtName(a, 0); if (!f || f.err || !ifOf(S.sw, f.name)) return bad;
     return rtIfDetail(S.sw, f.name, S.live);
-  }, { sub: [["GigabitEthernet", "GigabitEthernet IEEE 802.3z"]] }]
+  }, { sub: [["GigabitEthernet", "GigabitEthernet IEEE 802.3z"], ["Tunnel", "Tunnel interface"]] }]
 ]);
 const RT_USER = EXEC_USER.map(function (c) { return c[0] === "show" ? ["show", c[1], RT_SHOW.filter(function (x) { return ["version", "clock", "history", "users", "ip", "interfaces"].indexOf(x[0]) >= 0; })] : c[0] === "ping" ? ["ping", c[1], function (S, a) { return rtPing(S, a); }] : c; });
 const RT_CLEAR_IP = ["ip", "IP", [["nat", "Clear NAT", [["translation", "Clear dynamic translation", function (S) { if (S.live) S.live("clear-nat"); return []; }]]], ["dhcp", "Delete items from the DHCP database", [["binding", "DHCP address bindings", function (S) { if (S.live) S.live("clear-dhcp"); return []; }]]], ["access-list", "Clear access list statistical information", [["counters", "Clear access list counters", function (S) { if (S.live) S.live("clear-hits"); return []; }]]]]];
 const RT_PRIV = EXEC_PRIV.map(function (c) { return c[0] === "show" ? ["show", c[1], RT_SHOW] : c[0] === "ping" ? ["ping", c[1], function (S, a) { return rtPing(S, a); }] : c[0] === "clear" ? ["clear", c[1], c[2].concat([RT_CLEAR_IP])] : c; });
 
+/* ------------------------------------------------------------ the VPN, as the router shows it (Level 5, work order 7) */
+const TS_SHOW = function (t) { return [t.esp ? t.esp.replace(/^esp-aes 128$/, "esp-aes").replace(/^esp-aes (192|256)$/, "esp-$1-aes") : null, t.auth].filter(Boolean).join(" "); };
+function tunDetail(r, n, live) {
+  const f = r.ifs[n], s = rtStatus(r, n), a = addrOf(r, n, live), src = f.src ? addrOf(r, f.src, live) : null, T = (live && live("tunnel")) || {}, t = T[n] || {};
+  const L = [n + " is " + s[0] + ", line protocol is " + s[1], "  Hardware is Tunnel"];
+  if (f.desc) L.push("  Description: " + f.desc);
+  L.push(a ? "  Internet address is " + a.ip + "/" + bits(a.mask) : "  Internet address is not set");
+  L.push("  MTU " + (f.mode === "ipsec" ? 9922 : 1476) + " bytes, BW 100 Kbit/sec, DLY 50000 usec,", "  Encapsulation TUNNEL, loopback not set", "  Keepalive not set");
+  L.push("  Tunnel linestate evaluation " + (s[1] === "up" ? "up" : "down" + (t.why ? " - " + ({ src: "tunnel source is down or has no address", dst: "no tunnel destination", route: "no route to tunnel destination", far: "the far end doesn't answer", mode: "the far end's tunnel isn't the same kind", noprot: "IPSec mode with no protection", ike: "no IKE security association", ipsec: "no IPSec security association", prot: "the far end doesn't protect its tunnel", acl: "IKE refused on the way in" }[t.why] || t.why) : "")));
+  L.push("  Tunnel source " + (src ? src.ip : "UNKNOWN") + (f.src ? " (" + f.src + ")" : "") + ", destination " + (f.dst || "UNKNOWN"));
+  L.push("   Tunnel Subblocks:", "      src-track:", "         " + n + " source tracking subblock associated with " + (f.src || "(none)"));
+  L.push("  Tunnel protocol/transport " + (f.mode === "ipsec" ? "IPSEC/IP" : "GRE/IP"), "  Tunnel TTL 255, Fast tunneling enabled");
+  if (f.prot) L.push("  Tunnel protection via IPSec (profile \"" + f.prot + "\")");
+  const pk = t.pk || { enc: 0, dec: 0 };
+  L.push("  Last input never, output never, output hang never", "  5 minute input rate 0 bits/sec, 0 packets/sec", "     " + pk.dec + " packets input, " + pk.dec * 100 + " bytes, 0 no buffer", "     " + pk.enc + " packets output, " + pk.enc * 100 + " bytes, 0 underruns");
+  return L;
+}
+function ikeSaShow(S) {
+  const T = (S.live && S.live("tunnel")) || {}, L = ["IPv4 Crypto ISAKMP SA", "dst             src             state          conn-id status"];
+  Object.keys(T).forEach(function (n, i) { const t = T[n]; if (!t.ike) return; L.push(pad(t.dst, 16) + pad(t.src, 16) + pad(t.ike, 15) + String(1001 + i).padStart(7) + " " + (t.ike === "QM_IDLE" ? "ACTIVE" : "")); });
+  return L.concat(["", "IPv6 Crypto ISAKMP SA", ""]);
+}
+function ikePolicyShow(r) {
+  const I = r.isakmp, P = I ? Object.keys(I.policies).map(Number).sort(function (a, b) { return a - b; }).map(function (k) { return I.policies[k]; }) : [], L = ["", "Global IKE policy"];
+  P.concat([{ n: 65507, encr: "aes", hash: "sha", auth: "pre-share", group: 5, life: 86400, dflt: true }]).forEach(function (x) { if (x.dflt) L.push("Default protection suite of priority " + x.n); else L.push("Protection suite of priority " + x.n); L.push("        encryption algorithm:   " + ENCR_TEXT[x.encr], "        hash algorithm:         " + HASH_TEXT[x.hash], "        authentication method:  " + AUTH_TEXT[x.auth], "        Diffie-Hellman group:   " + GROUP_TEXT[x.group], "        lifetime:               " + x.life + " seconds, no volume limit"); });
+  return L;
+}
+function ipsecSaShow(S) {
+  const T = (S.live && S.live("tunnel")) || {}, r = S.sw, L = [];
+  Object.keys(T).forEach(function (n) {
+    const t = T[n], f = r.ifs[n]; if (!f || !f.prot) return;
+    const pk = t.pk || { enc: 0, dec: 0 }, sa = !!t.ipsec, out = spiOf(t.src || "", t.dst || ""), inn = spiOf(t.dst || "", t.src || ""), hex = function (x) { return "0x" + x.toString(16).toUpperCase() + "(" + x + ")"; };
+    L.push("", "interface: " + n, "    Crypto map tag: " + n + "-head-0, local addr " + (t.src || "0.0.0.0"), "", "   protected vrf: (none)", "   local  ident (addr/mask/prot/port): (0.0.0.0/0.0.0.0/0/0)", "   remote ident (addr/mask/prot/port): (0.0.0.0/0.0.0.0/0/0)", "   current_peer " + (f.dst || "0.0.0.0") + " port 500", "     PERMIT, flags={origin_is_acl,}");
+    L.push("    #pkts encaps: " + pk.enc + ", #pkts encrypt: " + pk.enc + ", #pkts digest: " + pk.enc, "    #pkts decaps: " + pk.dec + ", #pkts decrypt: " + pk.dec + ", #pkts verify: " + pk.dec, "    #pkts compressed: 0, #pkts decompressed: 0", "    #send errors 0, #recv errors 0", "");
+    L.push("     local crypto endpt.: " + (t.src || "0.0.0.0") + ", remote crypto endpt.: " + (f.dst || "0.0.0.0"), "     plaintext mtu 1438, path mtu 1500, ip mtu 1500, ip mtu idb " + (f.src || "(none)"), "     current outbound spi: " + (sa ? hex(out) : "0x0(0)"), "     PFS (Y/N): N, DH group: none", "");
+    const ts = sa ? TS_SHOW(t.ipsec) : "";
+    L.push("     inbound esp sas:"); if (sa) L.push("      spi: " + hex(inn), "        transform: " + ts + " ,", "        in use settings ={Tunnel, }", "        sa timing: remaining key lifetime (k/sec): (4607999/3540)", "        Status: ACTIVE(ACTIVE)", "");
+    L.push("     inbound ah sas:", "", "     outbound esp sas:"); if (sa) L.push("      spi: " + hex(out), "        transform: " + ts + " ,", "        in use settings ={Tunnel, }", "        sa timing: remaining key lifetime (k/sec): (4607999/3540)", "        Status: ACTIVE(ACTIVE)", "");
+    L.push("     outbound ah sas:", "");
+  });
+  return L;
+}
+function tsShow(r) { const L = []; Object.keys(r.transformSets || {}).forEach(function (k) { const t = r.transformSets[k]; L.push("Transform set default: { esp-aes esp-sha-hmac  }", "   will negotiate = { Transport,  },", "", "Transform set " + k + ": { " + TS_SHOW(t) + "  }", "   will negotiate = { " + (t.mode === "transport" ? "Transport" : "Tunnel") + ",  },", ""); }); return L.length ? L : ["Transform set default: { esp-aes esp-sha-hmac  }", "   will negotiate = { Transport,  },", ""]; }
+function profShow(r) { const L = []; Object.keys(r.ipsecProfiles || {}).forEach(function (k) { const P = r.ipsecProfiles[k]; L.push("IPSEC profile " + k, "        Security association lifetime: 4608000 kilobytes/3600 seconds", "        Responder-Only (Y/N): N", "        PFS (Y/N): N", "        Mixed-mode : Disabled", "        Transform sets={", P.ts ? "                " + P.ts + ":  { " + TS_SHOW((r.transformSets || {})[P.ts] || {}) + "  } ," : "", "        }", ""); }); return L; }
 registerOS("router", {
-  tree: { user: RT_USER, priv: RT_PRIV, config: RT_CONFIG, if: RT_IFACE, line: RT_LINE2, dhcp: RT_POOL, nacl: RT_NACL, sacl: RT_NACL, router: RT_ROUTER, eigrp: RT_EIGRP, bgp: RT_BGP },
-  prompts: { if: "(config-if)#", dhcp: "(dhcp-config)#", nacl: "(config-ext-nacl)#", sacl: "(config-std-nacl)#", router: "(config-router)#", eigrp: "(config-router)#", bgp: "(config-router)#" },
+  tree: { user: RT_USER, priv: RT_PRIV, config: RT_CONFIG, if: RT_IFACE, line: RT_LINE2, dhcp: RT_POOL, nacl: RT_NACL, sacl: RT_NACL, router: RT_ROUTER, eigrp: RT_EIGRP, bgp: RT_BGP, isakmp: RT_ISAKMP, trans: RT_TRANS, ipsecprof: RT_PROF },
+  prompts: { if: "(config-if)#", dhcp: "(dhcp-config)#", nacl: "(config-ext-nacl)#", sacl: "(config-std-nacl)#", router: "(config-router)#", eigrp: "(config-router)#", bgp: "(config-router)#", isakmp: "(config-isakmp)#", trans: "(cfg-crypto-trans)#", ipsecprof: "(ipsec-profile)#" },
   keys: RT_KEYS, fresh: function () { return newRouter(); }, config: rtRunning, image: "BR-4200 Network Operating System, Version 4.2.1",
   bootUp: function (r, n) { const f = ifOf(r, n); if (f) f.shutdown = false; }
 });

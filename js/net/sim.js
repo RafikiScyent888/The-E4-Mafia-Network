@@ -12,6 +12,7 @@ import { solve as bgpSolve } from "./bgp.js";
 import { solve as stpSolve, costOf as stpCost } from "./stp.js";
 import * as RT from "./rtcli.js";
 import { fwVerdict, FW_PORTS } from "./fwcli.js";   /* the firewall (Level 5, work order 6): a router's shape, judged as a firewall */
+import { isTun, ikeMatch, keyFor, profileTs, tsMatch } from "./vpn.js";   /* the site-to-site VPN (Level 5, work order 7) */
 import { applyNetplan, reboot as rebootServer, dhcpdHears, dhcpdPick, dhcpdLease, dhcpdRefused, dhcpdRelease, clock as lxClock } from "./linux.js";
 import * as SVC from "./svc.js";
 
@@ -416,6 +417,8 @@ export class Sim {
     const m = this.d.mesh;
     if (m && this.meshLink().ok && this.meshLink().kind === "wifi") e.push(["mesh", "router:lan"]);   /* a wired link is a cable: it's in the edges already */
     for (const id in this.d) { const l = this.wifiLink(id); if (l && l.connected) e.push([id, l.ap.node]); }
+    const T = this.tunnels();   /* a tunnel that works joins its two ends, point to point (Level 5, work order 7) */
+    for (const id in T) for (const n in T[id]) { const t = T[id][n]; if (t.edge && id < t.peer) e.push([this.rtNode(id, n), this.rtNode(t.peer, t.pif)]); }
     return e;
   }
   /* a VLAN's own node inside a managed switch: VLAN 1 is the switch itself, as it always was */
@@ -1163,7 +1166,7 @@ export class Sim {
     const ids = Object.keys(this.d).filter(function (id) { const x = this.d[id]; return x.kind === "mswitch" && x.sw.os === "l3switch" && x.sw.ospf && x.sw.routing && this.on(id); }, this);
     const brs = Object.keys(this.d).filter(function (id) { const x = this.d[id]; return x.kind === "brouter" && x.sw.ospf && this.on(id); }, this);   /* a business router running OSPF (the campus's edge router, Level 4) */
     const ext = this.ospfExterns(brs);   /* what each boundary router redistributes from EIGRP (Level 5, work order 4); nothing anywhere else */
-    const sig = JSON.stringify(Object.keys(this.d).filter(function (id) { return this.d[id].kind === "mswitch"; }, this).map(function (id) { const w = this.d[id].sw; return [id, this.on(id), w.ports, w.svis, w.ospf, w.routes, w.routing, w.vlans, w.pcs, w.stp, w.vlan1]; }, this)) + JSON.stringify(brs.map(function (id) { const w = this.d[id].sw, wan = this.rtWan(id); return [id, w.ifs, w.subs, w.ospf, w.routes, wan && wan.lease]; }, this)) + JSON.stringify(this.net.cables) + JSON.stringify(ext);
+    const sig = JSON.stringify(Object.keys(this.d).filter(function (id) { return this.d[id].kind === "mswitch"; }, this).map(function (id) { const w = this.d[id].sw; return [id, this.on(id), w.ports, w.svis, w.ospf, w.routes, w.routing, w.vlans, w.pcs, w.stp, w.vlan1]; }, this)) + JSON.stringify(brs.map(function (id) { const w = this.d[id].sw, wan = this.rtWan(id); return [id, w.ifs, w.subs, w.ospf, w.routes, wan && wan.lease]; }, this)) + JSON.stringify(this.net.cables) + JSON.stringify(ext) + JSON.stringify(this.tunnels());
     if (this._ospf && this._ospf.sig === sig) return this._ospf.res;
     if (!this._emOn) return this.withEdges(function () { return this.ospfAll0(); });   /* worked out again: its segments from one set of links */
     const routers = {}, segs = {};
@@ -1186,7 +1189,7 @@ export class Sim {
       RT.allIfs(R).forEach(function (n) {
         const a = RT.addrOf(R, n, bare); if (!a || RT.rtStatus(R, n)[1] !== "up") return; up.push(a.ip);
         const st = O.nets.find(function (x) { return ospfMatch(a.ip, x.net, x.wild); }); if (!st) return;
-        const rec = n.indexOf(".") > 0 ? r.subs[n] : r.ifs[n], mbps = rec.speed && rec.speed !== "auto" ? +rec.speed : 1000;
+        const rec = n.indexOf(".") > 0 ? r.subs[n] : r.ifs[n], mbps = rec.tunnel ? 0.1 : rec.speed && rec.speed !== "auto" ? +rec.speed : 1000;   /* a tunnel's bandwidth is 100 kb/s from the box: cost 1000 (Level 5, work order 7) */
         ifs.push({ name: n, ip: a.ip, mask: a.mask, area: st.area, cost: rec.ospfCost || ospfCost(mbps, O.refBw), passive: ospfPassive(O, n), mtu: rec.mtu || 1500, pri: rec.ospfPri, seg: segOf(this.rtNode(id, n)) });
       }, this);
       const rid = O.rid || up.sort(function (a, b) { return ip2n(b) - ip2n(a); })[0] || "0.0.0.0";
@@ -1345,9 +1348,69 @@ export class Sim {
     RT.RT_PORTS.forEach(function (n) { const c = this.cableAt(id, RT_PORT(n)); if (!c || c.kind === "console") return; const v = c.kind === "cat6" && this.panelEnd(c) ? this.viaPanel(c) : c; if (!v) return; const far = v.a.dev === id ? v.b : v.a, up = this.cableUp(c); L[n] = { up: up, far: far.dev, lldp: up ? this.lldpOf(far) : null }; }, this);
     return L;
   }
-  syncRouter(id) { const x = this.d[id]; if (!x || x.kind !== "brouter") return null; x.sw.links = this.routerLinks(id); x.sw.uptime = x.sw.uptimeFixed || (2 + this.n) + " minutes"; return x.sw; }
+  syncRouter(id) { const x = this.d[id]; if (!x || x.kind !== "brouter") return null; x.sw.links = this.routerLinks(id); x.sw.tun = this.tunnels()[id] || {}; x.sw.uptime = x.sw.uptimeFixed || (2 + this.n) + " minutes"; return x.sw; }
   /* the router as it runs now, for working things out: its configuration with its links fresh (a copy: a check changes nothing) */
-  rtView(id) { return Object.assign({}, this.d[id].sw, { links: this.routerLinks(id) }); }
+  rtView(id) { return Object.assign({}, this.d[id].sw, { links: this.routerLinks(id), tun: this.tunnels()[id] || {} }); }
+  /* the site-to-site tunnels (Level 5, work order 7): each router's tunnel interfaces, each end's way to the other over the internet, and
+     whether the two ends agree (vpn.js: the ISAKMP policies, the keys, the transform sets). A tunnel that works joins its two ends as a
+     point-to-point link (edges0), so routing and OSPF run across it. Its way across the internet is judged on the routes that don't
+     depend on any link a tunnel makes (connected, static, BGP: never OSPF or EIGRP), and must leave by a provider-facing interface.
+     Per router, per tunnel: { up (its line protocol), edge, peer, pif, why, ike (the ISAKMP SA's state), ipsec (the agreed transform
+     set), src, dst }. Worked out, never stored */
+  tunnels() { return this._tunCalc ? {} : this.scoped("tun", this.tunnels0); }   /* once a pass */
+  tunnels0() {
+    if (this._tunCalc) return {};
+    const ids = Object.keys(this.d).filter(function (id) { const x = this.d[id]; return x.kind === "brouter" && x.sw.os !== "fw" && Object.keys(x.sw.ifs).some(isTun); }, this);
+    if (!ids.length) return {};
+    const sig = JSON.stringify(ids.map(function (id) { const w = this.d[id].sw; return [id, this.on(id), w.ifs, w.routes, w.isakmp, w.transformSets, w.ipsecProfiles, w.bgp]; }, this)) + JSON.stringify(this.net.cables) + JSON.stringify([this.net.isp, this.net.isp2, this.net.isp3]);
+    if (this._tun && this._tun.sig === sig) return this._tun.res;
+    this._tunCalc = true;
+    try {
+      const side = {}, res = {};
+      ids.forEach(function (id) {
+        const R = this.rtView(id), live = this.rtLive(id), bare = function (k, m) { return k === "learned" || k === "eigrp" ? null : live(k, m); }, W = this.rtWans(id, R);
+        side[id] = {}; res[id] = {};
+        Object.keys(R.ifs).filter(isTun).forEach(function (n) {
+          const f = R.ifs[n], sa = f.src ? RT.addrOf(R, f.src, bare) : null, base = { mode: f.mode || "gre", prot: f.prot || null, src: sa ? sa.ip : null, dst: f.dst || null };
+          let s;
+          if (!this.on(id) || f.shutdown) s = Object.assign({ why: "shut" }, base);
+          else if (!f.src || !sa || RT.rtStatus(R, f.src)[1] !== "up") s = Object.assign({ why: "src" }, base);
+          else if (!f.dst) s = Object.assign({ why: "dst" }, base);
+          else { const rt = RT.lookup(R, f.dst, bare), w = rt && W.find(function (q) { return q.iface === rt.iface && q.up && q.ok; }); s = w ? Object.assign({ ok: true, out: w.iface, isp: w.isp }, base) : Object.assign({ why: "route", via: rt ? rt.iface : null }, base); }
+          side[id][n] = s;
+        }, this);
+      }, this);
+      const crypt = function (s) { return s.mode === "ipsec" || !!s.prot; };
+      ids.forEach(function (id) {
+        Object.keys(side[id]).forEach(function (n) {
+          const s = side[id][n], out = { up: false, edge: false, why: s.why || null, src: s.src, dst: s.dst, mode: s.mode, ike: null, ipsec: null };
+          res[id][n] = out; if (!s.ok) return;
+          if (s.mode === "ipsec" && !s.prot) { out.why = "noprot"; return; }   /* an IPsec tunnel with nothing to protect it never comes up */
+          if (!crypt(s)) out.up = true;   /* plain GRE: up as soon as there's a way to the far end's address, whatever the far end does */
+          let peer = null; ids.forEach(function (pid) { if (pid === id) return; Object.keys(side[pid]).forEach(function (pn) { const q = side[pid][pn]; if (!peer && q.ok && q.src === s.dst && q.dst === s.src) peer = { id: pid, n: pn, s: q }; }); });
+          if (!peer) { out.why = "far"; if (crypt(s)) out.ike = "MM_NO_STATE"; return; }
+          const A = this.d[id].sw, B = this.d[peer.id].sw, q = peer.s;
+          if (q.mode !== s.mode) { out.why = "mode"; return; }
+          if (crypt(s) !== crypt(q)) { out.why = "prot"; if (crypt(s)) out.ike = "MM_NO_STATE"; return; }
+          if (crypt(s)) {
+            const acl = function (rid, ss, from) { const f = rid === id ? A.ifs[ss.out] : B.ifs[ss.out]; if (!f || !f.aclIn) return true; const V = RT.aclVerdict(rid === id ? A : B, f.aclIn, { proto: "udp", src: from, dst: ss.src, port: 500, sport: 500 }); return V.permit; };
+            if (!acl(id, s, q.src) || !acl(peer.id, q, s.src)) { out.why = "acl"; out.ike = "MM_NO_STATE"; return; }
+            if (!ikeMatch(A, B)) { out.why = "ike-policy"; out.ike = "MM_NO_STATE"; return; }
+            const ka = keyFor(A, s.dst), kb = keyFor(B, q.dst);
+            if (!ka || !kb) { out.why = !ka ? "ike-nokey" : "ike-farkey"; out.ike = "MM_NO_STATE"; return; }
+            if (ka !== kb) { out.why = "ike-key"; out.ike = "MM_KEY_EXCH"; return; }
+            out.ike = "QM_IDLE";
+            const ta = profileTs(A, s.prot), tb = profileTs(B, q.prot);
+            if (!ta.ts || !tb.ts) { out.why = !ta.ts ? "ts-none" : "ts-farnone"; return; }
+            if (!tsMatch(ta.ts, tb.ts)) { out.why = "ts"; return; }
+            out.ipsec = ta.ts;
+          }
+          Object.assign(out, { up: true, edge: true, why: null, peer: peer.id, pif: peer.n });
+        }, this);
+      }, this);
+      this._tun = { sig: sig, res: res }; return res;
+    } finally { this._tunCalc = false; }
+  }
   /* the provider's side: the interface cabled to the modem, the modem in sync, and its address (handed out by the provider to
      "ip address dhcp", or set by hand: it must be the address the provider gave the business) */
   rtWan(id, R) {
@@ -1362,8 +1425,11 @@ export class Sim {
      there, provider B's (the interface cabled to its fibre terminal, a fixed /30). On every earlier level only the first: nothing changes */
   rtWans(id, R) {
     R = R || this.rtView(id); const out = [], a = this.rtWan(id, R); if (a) out.push(Object.assign({ isp: "isp" }, a));
-    const b = this.net.isp2, n = b && RT.RT_PORTS.find(function (k) { return R.links[k] && R.links[k].far === "ont2"; });
-    if (n) { const f = R.ifs[n], up = R.links[n].up && !f.shutdown && this.on("ont2") && b.up && !b.outage, ok = up && f.ip === b.cust && f.mask === b.mask; out.push({ isp: "isp2", iface: n, up: up, lease: null, ok: ok, addr: ok ? f.ip : null, gw: b.peer, fixed: true }); }
+    RT.RT_PORTS.forEach(function (n) {   /* a fibre terminal cabled to it: provider B's (EN-J5), or the branch's own provider's (EN-J7); each says which provider it carries */
+      const L = R.links[n], o = L && this.d[L.far], key = o && o.kind === "ont" ? o.isp || "isp2" : null, b = key && this.net[key]; if (!b) return;
+      const f = R.ifs[n], up = L.up && !f.shutdown && this.on(L.far) && b.up && !b.outage, ok = up && f.ip === b.cust && f.mask === b.mask;
+      out.push({ isp: key, iface: n, up: up, lease: null, ok: ok, addr: ok ? f.ip : null, gw: b.peer, fixed: true });
+    }, this);
     return out;
   }
   /* the providers as BGP sees them, for a router running it: each set up for this customer (its AS, its end of the link, the customer's
@@ -1404,7 +1470,8 @@ export class Sim {
       if (k === "leases") return (x.leases || []).slice();
       if (k === "nat") return (x.xlate || []).slice();
       if (k === "hits") return x.hits || {};
-      if (k === "conns") return (x.conns || []).slice();   /* the conversations a firewall is tracking (show conn) */
+      if (k === "conns") return (x.conns || []).slice();
+      if (k === "tunnel") { const T = self.tunnels()[id] || {}, pk = x.vpnPk || {}, o = {}; Object.keys(T).forEach(function (n) { o[n] = Object.assign({}, T[n], { pk: pk[n] || { enc: 0, dec: 0 } }); }); return o; }   /* the VPN's tunnels and what crossed them (Level 5, work order 7) */   /* the conversations a firewall is tracking (show conn) */
       if (k === "arp") return self.rtArp(id);
       if (k === "clear-nat") { x.xlate = []; return null; }
       if (k === "clear-dhcp") { x.leases = []; return null; }
@@ -1495,7 +1562,7 @@ export class Sim {
     if (rt.nh && this.d[owners[0]].kind === "brouter") {   /* on into another business router (the enterprise's branch over its leased line, the firewall, the edge): it carries on from its interface on this network */
       if (!pass(outIf, "in", rep) || !pass(inIf, "out", rep) || !fwRep(outIf)) return Object.assign({ fail: "no-reply", hops: [gwIp], why: "reply blocked" }, base);
       const r = this.routeBR(id, { ip: a.ip, mask: a.mask, gw: rt.nh, kind: a.kind }, dst, owners[0], odom, proto, oneWay, (depth || 0) + 1);
-      return Object.assign({}, r, { via: rid, addr: a, inIf: inIf, acls: acls, hops: [gwIp].concat(r.hops || []), routers: (r.routers || 0) + 1, natVia: r.nat ? (r.natVia || r.via) : undefined, fwVia: FW ? rid : r.fwVia, fwAcls: FW ? acls : r.fwAcls });   /* the translation is the far router's (the edge's), not this one's */
+      return Object.assign({}, r, { via: rid, addr: a, inIf: inIf, acls: acls, hops: [gwIp].concat(r.hops || []), routers: (r.routers || 0) + 1, natVia: r.nat ? (r.natVia || r.via) : undefined, fwVia: FW ? rid : r.fwVia, fwAcls: FW ? acls : r.fwAcls, tun: isTun(outIf) ? [rid, outIf, owners[0]] : r.tun });   /* tun: the tunnel it crossed (Level 5, work order 7) */   /* the translation is the far router's (the edge's), not this one's */
     }
     if (rt.nh && this.routes3(owners[0])) {   /* on to a layer 3 switch: it carries on by its own table */
       if (!pass(outIf, "in", rep) || !pass(inIf, "out", rep) || !fwRep(outIf)) return Object.assign({ fail: "no-reply", hops: [gwIp], why: "reply blocked" }, base);
@@ -1506,7 +1573,7 @@ export class Sim {
     const back = owners.filter(function (o) { return this.canReply(o, a.ip, odom); }, this);
     if (!back.length) return Object.assign({ fail: "no-reply", hops: [gwIp], why: "their gateway" }, base);   /* the router answers tracert's first probe; nothing after it */
     if (!pass(outIf, "in", rep) || !pass(inIf, "out", rep) || !fwRep(outIf)) return Object.assign({ fail: "no-reply", hops: [gwIp], why: "reply blocked" }, base);
-    return Object.assign({ local: false, routed: true, owner: back, outIf: outIf, next: dst, hops: [gwIp, dst] }, base);
+    return Object.assign({ local: false, routed: true, owner: back, outIf: outIf, next: dst, hops: [gwIp, dst], tun: isTun(outIf) ? [rid, outIf, back[0]] : undefined }, base);
   }
 
   /* a packet the router sends itself (its ping, a TFTP copy): out by its own routing table, from the way-out interface's

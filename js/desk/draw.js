@@ -141,7 +141,7 @@ export function linksOf(sim) {
 
 export function drawLogical(svg, sim, o) {
   svg.innerHTML = ""; defs(svg, "i-");
-  const ids = ["isp", "modem", "router", "rtr", "tv", "switch", "msw", "meet", "bsw", "mpc", "mgr", "tech", "pc", "bpc", "hire", "printer", "injector", "injector2", "ap", "camera", "mesh", "phone", "laptop", "guest", "cinj1", "cam1", "cinj2", "cam2", "dpc1", "dpc2"].concat(campus(sim) ? ["edge", "core1", "core2", "dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "sd1", "hd1", "pr1", "bn1", "bn2", "fin", "pr3", "tr1", "tr2", "anxc", "anxa", "cl1", "cl2", "fsrv", "bksrv", "brt", "bsw2", "bpc1", "bpc2", "srt", "ssw", "spc1", "ont2", "fw", "web"] : []).filter(function (id) { return shown(sim, id) && !sim.d[id].undocumented; });
+  const ids = ["isp", "modem", "router", "rtr", "tv", "switch", "msw", "meet", "bsw", "mpc", "mgr", "tech", "pc", "bpc", "hire", "printer", "injector", "injector2", "ap", "camera", "mesh", "phone", "laptop", "guest", "cinj1", "cam1", "cinj2", "cam2", "dpc1", "dpc2"].concat(campus(sim) ? ["edge", "core1", "core2", "dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "sd1", "hd1", "pr1", "bn1", "bn2", "fin", "pr3", "tr1", "tr2", "anxc", "anxa", "cl1", "cl2", "fsrv", "bksrv", "brt", "bsw2", "bpc1", "bpc2", "srt", "ssw", "spc1", "ont2", "bont", "fw", "web"] : []).filter(function (id) { return shown(sim, id) && !sim.d[id].undocumented; });
   /* the business with its cameras (SB-J5) is drawn taller: their injectors and cameras get rows of their own */
   const up5 = campus(sim) && (shown(sim, "ont2") || branchOn(sim)) ? 74 : 0;   /* the branch's leased line leaves the edge router upward (Level 5, work order 3), and provider B's fibre terminal sits above it (work order 5): the diagram grows upward for them, every earlier one exactly as it was */
   svg.setAttribute("viewBox", campus(sim) ? "-44 " + (-26 - up5) + " 1150 " + ((shopOn(sim) ? 1910 : branchOn(sim) ? 1540 : annexOn(sim) ? 1210 : 820) + up5) : sim.net.site === "business" && (shown(sim, "dpc1") || shown(sim, "dpc2")) ? "-180 -26 1016 " + CAM_H : "-6 -26 836 " + (sim.net.site === "business" && sim.d.cam1 ? CAM_H : 546));   /* the department's PCs (SB-J10), once out of their boxes, get a column of their own left of the back switch */
@@ -376,6 +376,9 @@ export function drawPlan(svg, sim, o) {
        of its own and in from the right, clear of the branch switch's name and the shop's room name (EN-J4's drive, 1 December 2026: drawn as an
        ordinary bowed run it passed under "SHOP BACK ROOM") */
     if (!paths && shopOn(sim) && [c.a.dev, c.b.dev].sort().join() === "brt,srt" && P.brt && P.srt) { runs.push({ c: c, d: ["M" + (P.brt.px + 24) + " " + (P.brt.py + 14) + " L 300 " + (P.brt.py + 14) + " L 300 " + P.srt.py + " L " + (P.srt.px + 24) + " " + P.srt.py], mid: [300, Math.round((P.brt.py + P.srt.py) / 2)] }); continue; }
+    /* the branch router to the branch's own fibre ONT on the office's front wall (Level 5, work order 7): out of the router's upper right, above
+       the leased line and the shop's run, into the office and along under its name to the terminal */
+    if (!paths && [c.a.dev, c.b.dev].sort().join() === "bont,brt" && P.brt && P.bont) { runs.push({ c: c, d: ["M" + (P.brt.px + 24) + " " + (P.brt.py - 12) + " L 410 " + (P.brt.py - 12) + " L 410 " + P.bont.py + " L " + (P.bont.px - 24) + " " + P.bont.py], mid: [640, P.bont.py] }); continue; }
     /* the edge router to the firewall (Level 5, work order 6): bowed downward, under core switch 1's tile and clear of the leased line's label
        above (bowed up, it ran through "TO THE ... BRANCH") */
     const pair = [c.a.dev, c.b.dev].sort().join();

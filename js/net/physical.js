@@ -70,7 +70,7 @@ export function physicalState(sim, id) {
   if (INJ[model]) ports.push({ name: "DC IN", label: "Power adapter cord (DC IN, " + (model === "injectorDual" ? "right" : "left") + " side)", plug: x.power ? "in" : "out", dc: true, link: false, speed: 0, damage: null, coax: false, lights: null });
   const L = function (role, name, state, color) { leds.push({ role: role, name: name, state: state, color: color || "green" }); };
   if (model === "ont") {   /* the provider's light on the fibre, the alarm when there's none, the Ethernet to the router */
-    const b = sim.net.isp2 || {}, pon = on && b.up && !b.outage, eth = ports[0].link;
+    const b = sim.net[(sim.d[id] && sim.d[id].isp) || "isp2"] || {}, pon = on && b.up && !b.outage, eth = ports[0].link;
     L("POWER", "POWER", on ? "on" : "off"); L("PON", "PON", pon ? "on" : on ? "blinking" : "off"); L("ALARM", "ALARM", on && !pon ? "on" : "off", "red"); L("LINK/ACT", "LINK/ACT", eth ? "blinking" : "off"); L("ETHERNET", "ETHERNET", eth ? "on" : "off");
     opts.sub = "BUSINESS TERMINAL";
   } else if (model === "modem") {

@@ -3,7 +3,7 @@
    to the enterprise, smallest first. Every line is an ordered list of causes, as on the other levels: the first one really there is
    what the check saw, everything before it is ruled out by the network. */
 import { CAMPUS_JOBS, reachCauses, said } from "./campus.js";
-import { coreLinks, svcKit, monKit, branchKit, shopKit, bgpKit, fwKit } from "../net/campus.js";
+import { coreLinks, svcKit, monKit, branchKit, shopKit, bgpKit, fwKit, vpnKit } from "../net/campus.js";
 import { fwVerdict, byName as fwByName } from "../net/fwcli.js";
 import { exec } from "../net/cmd.js";
 import { unsaved, saveConfig, spanDest, LEVELS3, snmpKey, pwOk } from "../net/swcli.js";
@@ -1114,4 +1114,179 @@ const EJ6 = {
   summary(v) { const W = FWR(v); return ["The firewall sits between the edge router and the campus. Each interface has a name and a level: outside 0, the screened subnet 50, inside 100. A higher level may start a conversation with a lower one, never the other way, unless a list applied where the traffic arrives says so.", "OSPF runs across it, and core switch 2's direct link to the edge router is shut, so nothing goes round it.", "The website lives on a network of its own. The internet reaches it by HTTPS alone, through the edge router's mapping and the outside list. It can answer the inside but never call it.", "The branch and the shop come in on the outside, over the edge router, so the list lets their own networks in. Pings get their replies only because the firewall now inspects ICMP: out of the box it tracks TCP and UDP, not ICMP."]; }
 };
 
-export const ENTERPRISE_JOBS = [EJ1, EJ2, EJ3, EJ4, EJ5, EJ6];
+/* ------------------------------------------------------------ EN-J7, a site-to-site VPN to the branch */
+/* the plan approved 24 November 2026 ("a site-to-site VPN to the branch"): the branch's own fibre line from a local provider, an IPsec tunnel
+   from the branch router to the edge router over the internet (a tunnel interface at each end, IKE phase 1 on the records' ISAKMP policy and
+   pre-shared key, phase 2 on the records' transform set through an IPsec profile), OSPF across it as the backup the leased line falls back
+   to, tried with the line pulled; the leased line still carries everything while it's up */
+const VP = function (v) { return v.plan.vpn; };
+const TUN = "Tunnel0", TENDS = ["edge", "brt"];
+const tIf = function (sim, id) { return sim.d[id].sw.ifs[TUN] || null; };
+const tSt = function (sim, id) { return (sim.tunnels()[id] || {})[TUN] || null; };
+const tWant = function (v, id) { const V = VP(v); return id === "edge" ? { ip: V.tun.hq, src: GI(V.hqSrc), dst: V.C.ours } : { ip: V.tun.br, src: GI(V.C.port), dst: V.hqPub }; };
+const noTun = function (sim) { return TENDS.find(function (id) { return !tIf(sim, id); }) || null; };
+const notunC = function (sim) { const m = noTun(sim); return C("notun", !!m, m ? Cap(theR(m)) + " has no tunnel interface yet" : "", "Both routers have their tunnel.", m ? "show ip interface brief on " + theR(m) + ": no " + TUN + "." : ""); };
+const bontCab = function (sim) { return sim.net.cables.find(function (c) { return c.a.dev === "bont" || c.b.dev === "bont"; }) || null; };
+/* the branch's fibre terminal cabled to the branch router's Gi0/2 */
+function ont7Causes(sim, v) {
+  const V = VP(v), c = bontCab(sim), far = c ? (c.a.dev === "bont" ? c.b : c.a) : null, right = !!far && far.dev === "brt" && far.port === V.C.port;
+  return [C("none", !c, "The branch's fibre ONT isn't cabled", "It's cabled.", "The Cable runs table: nothing from the branch's fibre ONT."),
+    C("port", !!c && !right, "The fibre ONT is cabled to " + (far ? (far.dev === "brt" ? "the branch router's " + far.port : sim.d[far.dev].label) : "") + ", not the branch router's " + V.C.port + " as the records have it", "It's in the records' port.", "The Cable runs table: the fibre ONT's run."),
+    C("link", !!c && right && !sim.cableUp(c), "The fibre ONT's run has no link", "It has a link.", "The Cable runs table: No link.")];
+}
+/* the branch router on the provider's /30, open, described */
+function wan7Causes(sim, v) {
+  const V = VP(v), f = RIF(sim, "brt", V.C.port);
+  return [C("addr", f.ip !== V.C.ours || f.mask !== V.C.mask, "The branch router's " + V.C.port + " isn't on the address the provider handed over", "It's on the provider's address.", "show ip interface brief on the branch router: " + GI(V.C.port) + " " + (f.ip || "unassigned") + "."),
+    C("shut", f.ip === V.C.ours && f.mask === V.C.mask && !!f.shutdown, "The branch router's " + V.C.port + " is shut", "It's open.", "show ip interface brief on the branch router: " + GI(V.C.port) + " administratively down."),
+    C("desc", f.ip === V.C.ours && f.mask === V.C.mask && !f.shutdown && String(f.desc || "").toUpperCase() !== V.desc.wan, "The branch router's " + V.C.port + " isn't described as the records say", "It's described.", "show interfaces description on the branch router: " + GI(V.C.port) + ".")];
+}
+/* each router's tunnel interface: the records' address, its source (its own way to the internet) and destination (the far end's public address) */
+function tun7Causes(sim, v) {
+  const bad = function (k) { return TENDS.find(function (id) { const f = tIf(sim, id), w = tWant(v, id); if (!f) return false; return k === "addr" ? f.ip !== w.ip || f.mask !== VP(v).tun.mask : k === "src" ? f.src !== w.src : k === "dst" ? f.dst !== w.dst : !!f.shutdown; }) || null; };
+  const a = bad("addr"), s = !a && bad("src"), d = !a && !s && bad("dst"), sh = !a && !s && !d && bad("shut");
+  return [notunC(sim),
+    C("addr", !noTun(sim) && !!a, a ? Cap(theR(a)) + "'s tunnel isn't on the records' address in the tunnel's own /30" : "", "Both ends are addressed.", a ? "show ip interface brief on " + theR(a) + ": " + TUN + "." : ""),
+    C("src", !noTun(sim) && !!s, s ? Cap(theR(s)) + "'s tunnel doesn't start from its own internet line: its source isn't the interface the records give" : "", "Each starts from its internet line.", s ? "show interfaces tunnel 0 on " + theR(s) + ": Tunnel source." : ""),
+    C("dst", !noTun(sim) && !!d, d ? Cap(theR(d)) + "'s tunnel isn't aimed at the far end's public address" : "", "Each is aimed at the other.", d ? "show interfaces tunnel 0 on " + theR(d) + ": destination." : ""),
+    C("shut", !noTun(sim) && !!sh, sh ? Cap(theR(sh)) + "'s tunnel is shut" : "", "Both are open.", sh ? "show ip interface brief on " + theR(sh) + ": " + TUN + " administratively down." : "")];
+}
+/* each end's way to the other's public address leaves by its own internet line (judged on what doesn't depend on any tunnel: connected,
+   static and BGP routes) */
+function under7Causes(sim, v) {
+  const V = VP(v), way = function (id, dst) { const R = sim.rtView(id), live = sim.rtLive(id), bare = function (k, m) { return k === "learned" || k === "eigrp" ? null : live(k, m); }, rt = RT.lookup(R, dst, bare), w = rt && sim.rtWans(id, R).find(function (q) { return q.iface === rt.iface && q.up && q.ok; }); return { ok: !!w, rt: RT.lookup(R, dst, live) }; };
+  const bw = sim.rtWans("brt").find(function (q) { return q.iface === GI(V.C.port) && q.up && q.ok; }), b = way("brt", V.hqPub), e = way("edge", V.C.ours);
+  return [C("line", !bw, "The branch's own internet line isn't up yet", "It's up.", "show ip interface brief on the branch router: " + GI(V.C.port) + "."),
+    C("brt", !!bw && !b.ok, "The branch router has no way to HQ's public address out of its own fibre line: the only way it knows is " + (b.rt ? "its default route, learned by OSPF over the leased line, and a tunnel can't ride the line it's there to back up" : "none at all"), "It goes out its own line.", "show ip route " + V.hqPub + " on the branch router: " + (b.rt ? b.rt.code + " via " + (b.rt.nh || b.rt.iface) : "% Network not in table") + "."),
+    C("edge", !!bw && b.ok && !e.ok, "The edge router has no way to the branch's public address out of its internet line", "It goes out its line.", "show ip route " + V.C.ours + " on the edge router.")];
+}
+/* both ends protected by IPsec: an IPsec tunnel (or GRE) with the records' profile, which names a transform set */
+function prot7Causes(sim, v) {
+  const V = VP(v), np = !noTun(sim) && TENDS.find(function (id) { return !tIf(sim, id).prot; }) || null, md = !noTun(sim) && !np && tIf(sim, "edge").mode !== tIf(sim, "brt").mode;
+  const nts = !noTun(sim) && !np && !md && TENDS.find(function (id) { const P = (sim.d[id].sw.ipsecProfiles || {})[tIf(sim, id).prot]; return !P || !P.ts; }) || null;
+  return [notunC(sim),
+    C("noprot", !!np, np ? Cap(theR(np)) + "'s tunnel has no IPsec protection: " + (tIf(sim, np).mode === "ipsec" ? "an IPsec tunnel with nothing protecting it never comes up" : "what crosses the internet would go in the clear") : "", "Both are protected.", np ? "show interfaces tunnel 0 on " + theR(np) + ": no Tunnel protection line." : ""),
+    C("mode", md, "The two tunnels aren't the same kind: one is IPsec, the other GRE", "Both are the same kind.", "show interfaces tunnel 0 on both routers: Tunnel protocol/transport."),
+    C("nots", !!nts, nts ? "The IPsec profile on " + theR(nts) + " names no transform set" : "", "Each profile names one.", nts ? "show crypto ipsec profile on " + theR(nts) + "." : "")];
+}
+/* IKE phase 1: the records' ISAKMP policy at both ends, and each holding the records' key for the other's address */
+function ike7Causes(sim, v) {
+  const V = VP(v), recs = function (id) { const I = sim.d[id].sw.isakmp; return !!I && Object.keys(I.policies).some(function (k) { const P = I.policies[k]; return P.encr === V.encr && P.hash === V.hash && P.auth === "pre-share" && P.group === V.group; }); };
+  const nop = TENDS.find(function (id) { const I = sim.d[id].sw.isakmp; return !I || !Object.keys(I.policies).length; }) || null, nr = !nop && TENDS.find(function (id) { return !recs(id); }) || null;
+  const peerOf = function (id) { return id === "edge" ? V.C.ours : V.hqPub; }, kk = function (id) { return RT_KEY(sim.d[id].sw, peerOf(id)); };
+  const nk = !nop && !nr && TENDS.find(function (id) { return !kk(id); }) || null, wk = !nop && !nr && !nk && TENDS.find(function (id) { return kk(id) !== V.key; }) || null, t = tSt(sim, "edge");
+  return [notunC(sim),
+    C("nopol", !noTun(sim) && !!nop, nop ? Cap(theR(nop)) + " has no ISAKMP policy: nothing to offer the other end" : "", "Both have a policy.", nop ? "show crypto isakmp policy on " + theR(nop) + ": only the default suite." : ""),
+    C("policy", !noTun(sim) && !!nr, nr ? Cap(theR(nr)) + "'s ISAKMP policy isn't the records' (encryption, hash, authentication, group)" : "", "Both are the records'.", nr ? "show crypto isakmp policy on " + theR(nr) + "; show crypto isakmp sa: MM_NO_STATE." : ""),
+    C("nokey", !noTun(sim) && !!nk, nk ? Cap(theR(nk)) + " has no pre-shared key for the other end's address" : "", "Each has a key for the other.", nk ? "show running-config | include isakmp key on " + theR(nk) + "." : ""),
+    C("key", !noTun(sim) && !!wk, wk ? Cap(theR(wk)) + "'s pre-shared key isn't the records' key: the two ends can't prove themselves to each other" : "", "The keys match.", "show crypto isakmp sa on " + (wk ? theR(wk) : "") + ": MM_KEY_EXCH."),
+    C("other", !noTun(sim) && !nop && !nr && !nk && !wk && (!t || t.ike !== "QM_IDLE"), "IKE never completes between the two routers", "Phase 1 is up: QM_IDLE.", "show crypto isakmp sa on the edge router.")];
+}
+const RT_KEY = function (r, ip) { return (r.isakmp && r.isakmp.keys && r.isakmp.keys[ip]) || null; };
+/* IPsec phase 2: the two transform sets agree (the records': AES 256 with SHA-256, tunnel mode), the tunnel up at both ends */
+function sa7Causes(sim, v) {
+  const V = VP(v), tsOf = function (id) { const f = tIf(sim, id), P = f && (sim.d[id].sw.ipsecProfiles || {})[f.prot]; return P && P.ts ? (sim.d[id].sw.transformSets || {})[P.ts] : null; };
+  const wr = !noTun(sim) && TENDS.find(function (id) { const t = tsOf(id); return !t || t.esp !== "esp-aes 256" || t.auth !== "esp-sha256-hmac" || (t.mode || "tunnel") !== "tunnel"; }) || null, t = tSt(sim, "edge"), b = tSt(sim, "brt");
+  return [notunC(sim),
+    C("ts", !!wr, wr ? Cap(theR(wr)) + "'s transform set isn't the records' (ESP with AES 256 and SHA-256, tunnel mode)" : "", "Both are the records'.", wr ? "show crypto ipsec transform-set on " + theR(wr) + "; show crypto ipsec sa: no esp sas." : ""),
+    C("down", !noTun(sim) && !wr && !(t && t.edge && b && b.edge), "The tunnel isn't up at both ends", "Tunnel0 is up, line protocol up, at both.", "show interfaces tunnel 0 on both routers: line protocol.")];
+}
+/* OSPF across the tunnel: full neighbours on it at both ends */
+function ospf7Causes(sim, v) {
+  const V = VP(v), cov = function (id) { const O = sim.d[id].sw.ospf; return !!O && O.nets.some(function (x) { return RT.wildMatch(tWant(v, id).ip, x.net, x.wild); }); };
+  const nc = TENDS.find(function (id) { return !cov(id); }) || null, pas = !nc && TENDS.find(function (id) { const O = sim.d[id].sw.ospf; return O.passiveDefault ? (O.active || []).indexOf(TUN) < 0 : O.passive.indexOf(TUN) >= 0; }) || null;
+  const L = sim.ospfLive("edge"), full = !!L && L.nbrs.some(function (q) { return q.iface === TUN && /^FULL/.test(q.state); });
+  return [notunC(sim),
+    C("net", !noTun(sim) && !!nc, nc ? "No network statement on " + theR(nc) + " covers its end of the tunnel: OSPF doesn't run on it" : "", "OSPF runs on both ends.", nc ? "show ip ospf interface brief on " + theR(nc) + ": no " + TUN + "." : ""),
+    C("passive", !noTun(sim) && !!pas, pas ? "OSPF is passive on " + theR(pas) + "'s tunnel: it sends no hellos there" : "", "Neither end is passive.", pas ? "show ip protocols on " + theR(pas) + ": Passive Interface(s)." : ""),
+    C("nbr", !noTun(sim) && !nc && !pas && !full, "The two routers aren't full OSPF neighbours across the tunnel", "They're full neighbours across it.", "show ip ospf neighbor on the edge router: nothing on " + TUN + ".")];
+}
+/* while the leased line is up, HQ and the branch use it: the tunnel stays the backup */
+function pref7Causes(sim, v) {
+  const B = BR(v), fs = v.plan.srv.fsrv.ip, viaT = function (id, dst) { const t = RT.lookup(sim.rtView(id), dst, sim.rtLive(id)); return !!t && (t.iface === TUN || (t.paths || []).some(function (q) { return q.iface === TUN; })); };
+  const e = viaT("edge", B.lan.gw), b = viaT("brt", fs);
+  return [C("edge", e, "The edge router reaches the branch through the tunnel while the leased line is up: the tunnel's OSPF cost has been brought down to the line's, or below", "The line carries it.", "show ip route " + B.lan.net + " on the edge router: via " + TUN + "."),
+    C("brt", !e && b, "The branch router reaches HQ through the tunnel while the leased line is up", "The line carries it.", "show ip route " + fs + " on the branch router: via " + TUN + ".")];
+}
+/* with the leased line pulled (on a copy of the network), the branch still reaches HQ and the internet, through the tunnel */
+function fail7Causes(sim, v) {
+  const s2 = copy5(sim), f = lineFibre(s2); if (f) s2.net.cables = s2.net.cables.filter(function (c) { return c !== f; });
+  const fs = v.plan.srv.fsrv.ip, r1 = s2.route("bpc1", fs, { proto: "tcp", port: 22, sport: 50022 }), r2 = s2.route("bpc1", "8.8.8.8"), ok = !!(r1.routed || r1.local) && !!r2.internet;
+  const t = (s2.tunnels().edge || {})[TUN], L = s2.ospfLive("edge"), full = !!L && L.nbrs.some(function (q) { return q.iface === TUN && /^FULL/.test(q.state); });
+  return [C("notun", !ok && !(t && t.edge), "With the leased line down, " + (noTun(sim) ? "there's no tunnel to fall back on" : "the tunnel goes down too") + ": the branch loses HQ and the internet", "The branch carries on through the tunnel.", "show interfaces tunnel 0 on the branch router, with the leased line pulled."),
+    C("ospf", !ok && !!(t && t.edge) && !full, "With the leased line down, the tunnel is up but nothing routes over it", "The branch carries on through the tunnel.", "show ip route on the branch router, with the leased line pulled."),
+    C("nat", !ok && !!(t && t.edge) && full && !!(r1.routed || r1.local) && r2.fail === "no-nat", "With the leased line down, the branch's internet traffic reaches the edge router through the tunnel and goes no further: nothing arriving on the tunnel is translated", "The branch carries on through the tunnel.", "show ip nat translations on the edge router, and show running-config interface " + TUN + ", with the leased line pulled."),
+    C("other", !ok && !!(t && t.edge) && full && !(r1.routed || r1.local ? r2.fail === "no-nat" : false), "With the leased line down, branch PC 1 can't reach " + (!(r1.routed || r1.local) ? "the file server" : "the internet"), "The branch carries on through the tunnel.", "tracert from branch PC 1, with the leased line pulled.")];
+}
+function saved7Causes(sim) { return TENDS.map(function (id) { return C("unsaved-" + id, unsaved(sim.d[id].sw), Cap(theR(id)) + " hasn't been saved", "It's saved.", "show startup-config on " + theR(id) + ": it's not what's running."); }); }
+const EJ7 = {
+  id: "EN-J7", level: "enterprise", title: "A site-to-site VPN to the branch, over its own internet line, as the leased line's backup",
+  already: ["pref", "works", "saved"],
+  start(seed) {
+    const b = EJ6.start(seed), sim = b.sim;
+    for (const a of EJ6.solve(b.v)) { if (a.t === "cmd") exec(sim, a.dev, a.line, a.win, a.text); else sim.apply(a); }
+    vpnKit(sim.net); sim.cli = {};
+    return { sim: sim, v: Object.assign({}, b.v, { runs: sim.net.extra.runs || 0 }) };
+  },
+  brief(v) { return { quote: "When the roadworks cut the branch's line last month, they sat there a whole day with nothing. I'm not paying for a second line across town. The branch has its own fibre now from a local company: use it as the backup, encrypted, and I don't want it carrying anything while the leased line works.", from: "Rafiki, owner" }; },
+  mason: "A tunnel is a link like any other once it's up, so build it the way you'd build a link: both ends addressed, each aimed at the other's public address, each able to get there without the line it's backing up. Then the two ends have to agree on everything, phase 1 and phase 2, before a single packet is protected. Prove it the way you'd prove a backup: take the main line away and watch.",
+  limits: function (v) {
+    const p = v.plan, V = VP(v), B = p.branch;
+    return ["The branch's fibre ONT (from " + V.C.name + ") is on the branch office's front wall. The provider hands over " + V.C.ours + " " + V.C.mask + " (its end " + V.C.peer + "), to go on the branch router's " + V.C.port + ", described " + V.desc.wan + ". No NAT there: only the tunnel uses it.",
+      "The tunnel: " + TUN + " at each end, in its own /30 (" + V.tun.net + " " + V.tun.mask + "): the edge router " + V.tun.hq + ", the branch router " + V.tun.br + ". The edge router's end starts from its provider A line (" + V.hqSrc + ", " + V.hqPub + ") and aims at the branch's line (" + V.C.ours + "); the branch router's the other way round. Its way to HQ's public address must not depend on the leased line.",
+      "IKE phase 1: ISAKMP policy " + V.policy + ", encryption AES 256, hash SHA-256, authentication by pre-shared key, Diffie-Hellman group " + V.group + ". The pre-shared key, the same at both ends: " + V.key + ".",
+      "IPsec phase 2: transform set " + V.ts + ", ESP with AES 256 and SHA-256 HMAC, tunnel mode, in an IPsec profile named " + V.prof + "; the tunnel is IPsec (tunnel mode ipsec ipv4), protected by that profile.",
+      "OSPF area 0 across the tunnel. While the leased line is up it carries everything between HQ and the branch, as now: leave the tunnel's cost as it comes (1000). The branch's internet still comes through HQ either way: whatever arrives at the edge router through the tunnel is translated there, as what arrives on the leased line is.",
+      "Both routers are reached by SSH from the service desk PC: the branch router at its end of the leased line (" + B.link.br + "), the edge router at its end of the firewall's link (" + p.fw.out.edgeIp + "); user " + p.user + ", password " + p.userPw + ", enable " + p.secret + ". Both saved."];
+  },
+  reqs: [
+    { id: "ont", text: "The branch's fibre ONT is cabled to the branch router's port in the records", causes: ont7Causes,
+      ok: function () { return "The fibre ONT is cabled and linked."; }, rung1: function () { return "The Cable runs table; the records' port."; }, rung2: function () { return "A provider's line is useless until its terminal is cabled to the router that will use it."; } },
+    { id: "wan", text: "The branch router's end of the new line is on the provider's address, open and described", causes: wan7Causes,
+      ok: function () { return "The branch router is on its new line."; }, rung1: function () { return "show ip interface brief and show interfaces description on the branch router."; }, rung2: function () { return "A business line comes with a fixed handover: your end takes exactly the address the provider gave, and nothing else."; } },
+    { id: "tun", text: "Each router has its tunnel interface: the records' address, starting from its own internet line, aimed at the far end's public address", causes: tun7Causes,
+      ok: function () { return "Both tunnel interfaces are set up."; }, rung1: function () { return "show interfaces tunnel 0 on each router."; }, rung2: function () { return "A tunnel's source is where its packets come from on the internet and its destination where they go: each end's destination is the other's source."; } },
+    { id: "under", text: "Each end reaches the other's public address out of its own internet line", causes: under7Causes,
+      ok: function () { return "Each end can reach the other over the internet."; }, rung1: function () { return "show ip route for the far end's public address, on each router."; }, rung2: function () { return "A backup can't depend on what it backs up: the way to the far end's public address has to leave by the local internet line, even when a broader route says otherwise. The most specific route wins."; } },
+    { id: "prot", text: "Both ends of the tunnel are protected by IPsec, with the records' profile", causes: prot7Causes,
+      ok: function () { return "Both ends are protected."; }, rung1: function () { return "show interfaces tunnel 0 and show crypto ipsec profile on each router."; }, rung2: function () { return "Tunnel protection ties a profile to the tunnel; the profile names the transform set; both ends must be the same kind of tunnel."; } },
+    { id: "ike", text: "IKE phase 1 completes: the records' ISAKMP policy and pre-shared key at both ends", causes: ike7Causes,
+      ok: function () { return "Phase 1 is up."; }, rung1: function () { return "show crypto isakmp sa and show crypto isakmp policy on each router."; }, rung2: function () { return "Phase 1 needs one policy both ends agree on, setting for setting, and the same key held for each other's address. MM_NO_STATE points at the policies, MM_KEY_EXCH at the key."; } },
+    { id: "sa", text: "IPsec phase 2 completes and the tunnel is up at both ends: the records' transform set at both", causes: sa7Causes,
+      ok: function () { return "Phase 2 is up; the tunnel is up at both ends."; }, rung1: function () { return "show crypto ipsec sa and show crypto ipsec transform-set on each router."; }, rung2: function () { return "Phase 2 is a second agreement inside the first: the transform sets must match exactly, or the security associations never form even with phase 1 up."; } },
+    { id: "ospf", text: "OSPF runs across the tunnel: the two routers are full neighbours on it", causes: ospf7Causes,
+      ok: function () { return "They're full neighbours across the tunnel."; }, rung1: function () { return "show ip ospf neighbor and show ip ospf interface brief on each router."; }, rung2: function () { return "A tunnel is a link: OSPF runs on it only where a network statement covers its address, and passive means no hellos."; } },
+    { id: "pref", text: "While the leased line is up, it carries everything between HQ and the branch", causes: pref7Causes,
+      ok: function () { return "The leased line is preferred; the tunnel waits."; }, rung1: function () { return "show ip route for the branch's network on the edge router."; }, rung2: function () { return "OSPF takes the lowest total cost: a backup has to cost more than the path it backs up."; } },
+    { id: "fail", text: "With the leased line down, the branch still reaches HQ and the internet, through the tunnel (tried on a copy of the network)", causes: fail7Causes,
+      ok: function () { return "With the line pulled, the branch carries on through the tunnel."; }, rung1: function () { return "The tunnel's state and the branch router's routes, with the leased line pulled."; }, rung2: function () { return "A backup is proven only by taking the main path away: everything has to come up again on what's left."; } },
+    { id: "works", text: "Everyone at HQ, the branch and the shop still works, pings answered", causes: works6Causes,
+      ok: function () { return "Every PC is online, pings answered; both printers and every switch answer."; }, rung1: function () { return "ping 8.8.8.8 from each PC; tracert from the branch PCs."; }, rung2: function () { return "Nothing in this job should change how anyone gets out today: the tunnel only waits."; } },
+    { id: "saved", text: "The edge router and the branch router are saved", causes: saved7Causes,
+      ok: function () { return "Both saved."; }, rung1: function () { return "show startup-config on each router."; }, rung2: function () { return "What isn't saved is gone at the next power cut."; } }
+  ],
+  solve(v) {
+    const p = v.plan, V = VP(v), B = p.branch, out = [];
+    out.push({ t: "lay", a: { dev: "bont", port: "ETH" }, b: { dev: "brt", port: V.C.port } });
+    const s = function (l) { out.push({ t: "cmd", dev: "sd1", line: l }); };
+    const common = function (src, dst, tip, nat) { return ["crypto isakmp policy " + V.policy, "encryption aes 256", "hash sha256", "authentication pre-share", "group " + V.group, "exit", "crypto isakmp key " + V.key + " address " + dst,
+      "crypto ipsec transform-set " + V.ts + " esp-aes 256 esp-sha256-hmac", "mode tunnel", "exit", "crypto ipsec profile " + V.prof, "set transform-set " + V.ts, "exit",
+      "interface " + TUN, "ip address " + tip + " " + V.tun.mask, "tunnel source " + src, "tunnel destination " + dst, "tunnel mode ipsec ipv4", "tunnel protection ipsec profile " + V.prof].concat(nat ? ["ip nat inside"] : [], ["exit",
+      "router ospf 1", "network " + V.tun.net + " 0.0.0.3 area 0", "exit"]); };
+    /* the branch router, by SSH from the service desk over the leased line */
+    ["ssh " + p.user + "@" + B.link.br, p.userPw, "enable", p.secret, "configure terminal", "interface " + V.C.port, "description " + V.desc.wan, "ip address " + V.C.ours + " " + V.C.mask, "no shutdown", "exit",
+      "ip route " + V.hqPub + " 255.255.255.255 " + V.C.peer].concat(common(V.C.port, V.hqPub, V.tun.br), ["end", "copy running-config startup-config", "", "exit"]).forEach(s);
+    /* the edge router */
+    ["ssh " + p.user + "@" + p.fw.out.edgeIp, p.userPw, "enable", p.secret, "configure terminal"].concat(common(V.hqSrc, V.C.ours, V.tun.hq, true), ["end", "copy running-config startup-config", "", "show crypto isakmp sa", "exit"]).forEach(s);
+    return out;
+  },
+  answer(v) {
+    const p = v.plan, V = VP(v), B = p.branch;
+    return ["Cable the branch's fibre ONT to the branch router's " + V.C.port + ".",
+      "SSH from the service desk PC to the branch router: interface " + V.C.port + ": description " + V.desc.wan + ", ip address " + V.C.ours + " " + V.C.mask + ", no shutdown; ip route " + V.hqPub + " 255.255.255.255 " + V.C.peer + " (so the tunnel never rides the leased line).",
+      "On both routers: crypto isakmp policy " + V.policy + " (encryption aes 256, hash sha256, authentication pre-share, group " + V.group + "); crypto isakmp key " + V.key + " address <the other end's public address>; crypto ipsec transform-set " + V.ts + " esp-aes 256 esp-sha256-hmac (mode tunnel); crypto ipsec profile " + V.prof + ", set transform-set " + V.ts + ".",
+      "interface " + TUN + ": ip address (" + V.tun.br + " at the branch, " + V.tun.hq + " at the edge) " + V.tun.mask + ", tunnel source (" + V.C.port + " at the branch, " + V.hqSrc + " at the edge), tunnel destination (the other's public address: " + V.hqPub + " from the branch, " + V.C.ours + " from the edge), tunnel mode ipsec ipv4, tunnel protection ipsec profile " + V.prof + "; at the edge also ip nat inside on " + TUN + "; router ospf 1, network " + V.tun.net + " 0.0.0.3 area 0. Save both; show crypto isakmp sa: QM_IDLE."];
+  },
+  summary(v) { return ["The branch has a second way home that needs no second cable: an IPsec tunnel over its own fibre line to the edge router's provider A line.", "The tunnel's own route to HQ's public address is a host route out of the branch's fibre line: without it, the only way there was the default route OSPF learns over the leased line, and the backup would have ridden the very line it backs up.", "Phase 1 (the ISAKMP policy and the key) and phase 2 (the transform set) both had to agree before anything was protected; show crypto isakmp sa and show crypto ipsec sa say which one stopped.", "OSPF runs across the tunnel at cost 1000 against the line's 1, so the line carries everything while it's up; pull it, and the branch's routes move to the tunnel.", "The tunnel is an inside interface for NAT at the edge, like the leased line: the branch's internet traffic still gets translated when it comes home the other way."]; }
+};
+export const ENTERPRISE_JOBS = [EJ1, EJ2, EJ3, EJ4, EJ5, EJ6, EJ7];

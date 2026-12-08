@@ -136,6 +136,22 @@ const planRunsClear = (p) => p.evaluate(() => {
     if (along > 80) out.push(ends.join("-") + " run along a wall for " + Math.round(along) + " units"); });
   return { runs: runs, out: out };
 });
+/* one run against every other on the floor plan (7 December 2026): the longest stretch it lies within 3 units of another, outside the device tiles
+   (they cover a run's ends). Not a rule for every run: the plans' bundles share a lane on purpose (the service desk's three runs, the risers);
+   a run given its own route to keep clear of another is held to it. */
+const runOnRuns = (p, ends) => p.evaluate((ends) => {
+  const svg = document.getElementById("plan"), TB = [...svg.querySelectorAll(".pdev rect.tile")].map((o) => o.getBoundingClientRect());
+  const inT = (pt) => TB.some((b) => pt.x > b.left - 1 && pt.x < b.right + 1 && pt.y > b.top - 1 && pt.y < b.bottom + 1);
+  const R = [...svg.querySelectorAll("path[data-ends]")].map((pa) => { const L = pa.getTotalLength(), M = pa.getScreenCTM(), N = Math.max(20, Math.ceil(L / 2)), a = [];
+    for (let s = 0; s <= N; s++) { const q = pa.getPointAtLength(L * s / N), pt = new DOMPoint(q.x, q.y).matrixTransform(M); a.push({ x: pt.x, y: pt.y, t: inT(pt) }); }
+    return { ends: pa.dataset.ends, a, k: Math.hypot(M.a, M.b), step: L / N }; });
+  const key = (e) => e.split(" ").sort().join(" "), mine = R.filter((r) => key(r.ends) === key(ends));   /* either way round it was laid; a run drawn in pieces is each of them */
+  if (!mine.length) return { found: false, len: 0, other: "" };
+  let len = 0, other = "";
+  mine.forEach((me) => R.forEach((r) => { if (key(r.ends) === key(ends)) return; let cur = 0;
+    me.a.forEach((pt) => { const on = !pt.t && r.a.some((q) => Math.hypot(q.x - pt.x, q.y - pt.y) < 3 * me.k); cur = on ? cur + me.step : 0; if (cur > len) { len = cur; other = r.ends; } }); }));
+  return { found: true, len: len, other: other };
+}, ends);
 const planBothFonts = async (p, what) => {
   for (const dys of [false, true]) {
     if (dys) { await p.click("#dys"); await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(150); }
@@ -3039,10 +3055,11 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
       const plan = await BJ(p, () => window.__e4b.T.sim.net.plan), S = plan.srv, fs = S.fsrv.ip, b16 = fs.split(".").slice(0, 2).join(".") + ".0.0/16";
       check((await BJ(p, () => window.__e4b.T.def.id)) === job && (await BJ(p, () => window.__e4b.T.seed)) === seed && /Level 5 · Enterprise/.test(await p.$eval("#labtitle", (n) => n.textContent)), tag + "opens the job on the campus asked for, under Level 5 · Enterprise");
       const lim = await p.$eval(".limits", (n) => n.textContent);
-      const MN = plan.mon || {}, BRn = plan.branch || {}, SHp = plan.shop || {}, BGn = plan.bgp || {}, FW = plan.fw || {};
+      const MN = plan.mon || {}, BRn = plan.branch || {}, SHp = plan.shop || {}, BGn = plan.bgp || {}, FW = plan.fw || {}, VPn = plan.vpn || { C: {}, tun: {}, desc: {} };
       const need = job === "EN-J1" ? [plan.secret, plan.user, plan.userPw, S.user, S.pw, S.fsrv.host, fs, SV.CHRONY_CONF, SV.RSYSLOG_CONF, "/var/log/syslog", b16].concat(GEAR.map((id) => gearAddr(plan, id)))
         : job === "EN-J2" ? [plan.secret, plan.user, plan.userPw, S.user, S.pw, fs, MN.user, MN.group, MN.authPw, MN.privPw, MN.file, "port " + MN.src, "port " + MN.dst, "eno3", "/etc/snmp/snmptrapd.conf"].concat(GEAR.map((id) => gearAddr(plan, id)))
         : job === "EN-J3" ? [plan.secret, plan.console, plan.user, plan.userPw, plan.domain, S.user, S.pw, BRn.host, BRn.link.net + "/30", BRn.lan.gw, BRn.lan.net + "/24", BRn.hqDesc, BRn.brDesc, BRn.lanDesc, BRn.hqPort, BRn.lanPort, "port " + BRn.swPort, BRn.km + " km", DHm.CONF, "1000BASE-LX"]
+        : job === "EN-J7" ? [plan.secret, plan.user, plan.userPw, VPn.C.name, VPn.C.ours, VPn.C.mask, VPn.C.peer, VPn.C.port, VPn.desc.wan, VPn.tun.net, VPn.tun.mask, VPn.tun.hq, VPn.tun.br, VPn.hqSrc, VPn.hqPub, "policy " + VPn.policy, "group " + VPn.group, VPn.key, VPn.ts, VPn.prof, "(1000)", BRn.link.br, FW.out && FW.out.edgeIp]
         : job === "EN-J6" ? [plan.secret, plan.user, plan.userPw, FW.host, FW.out.port, FW.out.ip, FW.out.mask, FW.out.edgePort, FW.out.edgeIp, FW.out.edgeDesc, FW.ins.port, "port " + FW.ins.corePort, FW.ins.ip, FW.dmz.port, FW.dmz.ip, FW.dmz.mask, FW.web.host, FW.web.ip, FW.web.pub, FW.poolEnd, FW.oldCore2, FW.campus + "/16", SHp.lan.net + "/24", FW.acl, "level 0", "level 100", "level 50"]
         : job === "EN-J5" ? [plan.secret, plan.console, BGn.A.name, BGn.B.name, BGn.A.ours, BGn.A.peer, BGn.B.ours, BGn.B.peer, BGn.A.mask, "our AS " + BGn.A.as, "our AS " + BGn.B.as, "yours " + BGn.as, BGn.block.net + "/29", BGn.block.first, BGn.block.last, BGn.pool, "weight " + BGn.weight, BGn.bDesc, BGn.A.port, BGn.B.port]
         : job === "EN-J4" ? [plan.secret, plan.console, SHp.name, SHp.host, SHp.secret, SHp.console, SHp.user, SHp.userPw, "autonomous system " + SHp.as, SHp.link.net + "/30", SHp.brDesc, SHp.shopDesc, SHp.brPort, SHp.shopPort, SHp.run + " m", "bandwidth 1000000 kb/s", "delay 10", "reliability 255", "MTU 1500", "external type 2"] : [plan.secret];
@@ -3051,6 +3068,7 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
       check((await p.$$("#check .rq.bad")).length === (await BJ(p, () => window.__e4b.T.def.reqs.filter((q) => (window.__e4b.T.def.already || []).indexOf(q.id) < 0).length)), tag + "the first check finds the work to do");
       if (job === "EN-J1") check(/chrony\.conf on the file server: no allow line/.test(first) && /show running-config \| include ntp on the edge router: nothing/.test(first) && /rsyslog\.conf: the imudp lines start with #/.test(first) && /show logging on the edge router: no Logging to line/.test(first), tag + "the first check says what it saw, line by line: chrony's file with no allow line, the edge router with no NTP server, rsyslog's UDP lines commented out, the edge router with no log host");
       if (job === "EN-J3") check(/The work order's van list: the branch router, in its box/.test(first) && /show ip interface brief on the edge router: GigabitEthernet0\/9 unassigned/.test(first) && /show ip protocols on the branch router: nothing/.test(first) && /ping \S+ from the branch PC 1; tracert/.test(first), tag + "the first check says what it saw, line by line: the branch router in its box, the edge router's Gi0/9 unassigned, no OSPF at the branch, branch PC 1 getting no answer from the file server");
+      if (job === "EN-J7") check(/The Cable runs table: nothing from the branch's fibre ONT/.test(first) && new RegExp("show ip interface brief on the branch router: GigabitEthernet0/2 unassigned").test(first) && /show ip interface brief on the edge router: no Tunnel0/.test(first) && /show interfaces tunnel 0 on the branch router, with the leased line pulled/.test(first), tag + "the first check says what it saw: the fibre ONT not cabled, the branch router's Gi0/2 unassigned, no tunnel yet, nothing to fall back on with the line pulled");
       if (job === "EN-J6") check(/The work order's van list: the firewall, in its box/.test(first) && /show nameif on the firewall/.test(first) && new RegExp("show ip interface brief on the edge router: GigabitEthernet0/2 " + esc(FW.ins.ip)).test(first) && /show running-config router on the firewall: nothing/.test(first) && /show ip interface brief on the edge router: GigabitEthernet0\/3 up/.test(first) && new RegExp("show ip nat translations on the edge router: no static entry for " + esc(FW.web.ip)).test(first), tag + "the first check says what it saw: the firewall in its box, nothing named, the edge router on its old address, no OSPF on the firewall, core switch 2's link up, the website not mapped");
       if (job === "EN-J5") check(/The Cable runs table: nothing from provider B's fibre ONT/.test(first) && /show ip interface brief on the edge router: GigabitEthernet0\/0, method DHCP/.test(first) && /show ip bgp summary on the edge router: % BGP not active/.test(first) && new RegExp("show ip bgp on the edge router: no " + esc(BGn.block.net)).test(first), tag + "the first check says what it saw, line by line: the fibre ONT not cabled, Gi0/0 on DHCP, no BGP, the block not announced");
       if (job === "EN-J4") check(/show ip interface brief on the branch router: GigabitEthernet0\/1 administratively down/.test(first) && /show ip protocols on the branch router: no EIGRP/.test(first) && new RegExp("show ip route " + esc(fs) + " on the shop router: a static route via " + esc(SHp.lan.vpn)).test(first) && /show ip route on the shop router: Gateway of last resort is not set/.test(first), tag + "the first check says what it saw, line by line: the branch router's end of the run shut, no EIGRP at the branch, the shop router's static route to the old VPN box, no way out at the shop");
@@ -3133,6 +3151,29 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         await p.click("#vPhy"); await p.waitForTimeout(80);
         const outside3 = await roomNamesOutside(p);
         check(outside3.length === 0 && (await p.evaluate(() => [...document.querySelectorAll("#plan text.rl")].some((t) => /BRANCH, ACROSS TOWN/.test(t.textContent)))), tag + "the floor plan: the branch's band, every room's name inside its room's box (" + outside3.join(", ") + ")");
+      }
+      if (job === "EN-J7") {   /* the service desk's two SSH sessions refused nothing; then the edge router over SSH: phase 1 up, the IPsec SAs, the tunnel up with
+         its protection, OSPF full across it, the branch by the leased line; branch PC 1's tracert by the line; the fibre ONT's Lights tab; both drawings carry it */
+        const L = (d, l) => step(p, { t: "cmd", dev: d, line: l });
+        await dev(p, "sd1"); await tab(p, "Command Prompt"); const t0 = await term(p);
+        check(!/% Invalid|% Incomplete|% Ambiguous|ERROR:|% IPSec profile/.test(t0), tag + "no line refused in the service desk's SSH sessions" + (/(% Invalid|% Incomplete|% Ambiguous|ERROR:|% IPSec profile).*$/m.test(t0) ? " (" + t0.match(/(% Invalid|% Incomplete|% Ambiguous|ERROR:|% IPSec profile).*$/m)[0] + ")" : ""));
+        for (const l of ["ssh " + plan.user + "@" + FW.out.edgeIp, plan.userPw, "enable", plan.secret, "show crypto isakmp sa", "show crypto ipsec sa", "show interfaces tunnel 0", "show ip ospf neighbor", "show ip route", "exit"]) await L("sd1", l);
+        const e = await term(p), cut = (a2, b2) => e.slice(e.lastIndexOf(a2), b2 ? e.lastIndexOf(b2) : undefined);
+        const ik = cut("show crypto isakmp sa", "show crypto ipsec sa"), ip = cut("show crypto ipsec sa", "show interfaces tunnel 0"), tn = cut("show interfaces tunnel 0", "show ip ospf neighbor"), nb = cut("show ip ospf neighbor", "show ip route"), rt = cut("show ip route");
+        check(new RegExp(esc(VPn.C.ours) + "\\s+" + esc(VPn.hqPub) + "\\s+QM_IDLE\\s+\\d+ ACTIVE").test(ik), tag + "show crypto isakmp sa on the edge router, over SSH from the service desk: QM_IDLE to the branch's address");
+        const sasIn = ip.slice(ip.indexOf("inbound esp sas:"), ip.indexOf("inbound ah sas:")), sasOut = ip.slice(ip.indexOf("outbound esp sas:"));   /* both directions' SAs, each with its transform (a plant took the inbound one's away and the outbound one still matched) */
+        check(ip.indexOf("inbound esp sas:") >= 0 && ip.indexOf("outbound esp sas:") >= 0 && /transform: esp-256-aes esp-sha256-hmac ,/.test(sasIn) && /transform: esp-256-aes esp-sha256-hmac ,/.test(sasOut) && /#pkts encaps: 0,/.test(ip), tag + "show crypto ipsec sa on the edge router: an inbound and an outbound ESP SA, each with AES 256 and SHA-256, nothing through it while the line is up");
+        check(/Tunnel0 is up, line protocol is up/.test(tn) && /Tunnel protocol\/transport IPSEC\/IP/.test(tn) && new RegExp("Tunnel protection via IPSec \\(profile \"" + VPn.prof + "\"\\)").test(tn), tag + "show interfaces tunnel 0 on the edge router: up, IPsec, protected by the records' profile");
+        check(new RegExp(esc(VPn.tun.br) + "\\s+Tunnel0").test(nb), tag + "show ip ospf neighbor on the edge router: the branch router across the tunnel");
+        check(new RegExp("^O\\s+" + esc(BRn.lan.net) + "/24 \\[110/\\d+\\] via " + esc(BRn.link.br) + ", GigabitEthernet0/9$", "m").test(rt), tag + "show ip route on the edge router: the branch by the leased line, not the tunnel");
+        await L("bpc1", "tracert -d " + fs); check(new RegExp("\\s" + esc(BRn.link.hq) + "\\s").test((await term(p)).split("tracert -d " + fs).pop()), tag + "tracert from branch PC 1 to the file server: by the leased line (HQ's end of it is the second hop)");
+        await dev(p, "bont"); await tab(p, "Lights"); const lt = await p.$eval("#win", (n) => n.textContent);
+        check(/PON/.test(lt) && /ETHERNET/.test(lt), tag + "the branch's fibre ONT has a Lights tab: PON and ETHERNET");
+        await p.click("#vLog"); await p.waitForTimeout(60);
+        check((await p.$$eval("#net [data-d]", (ns) => ns.map((n) => n.dataset.d))).indexOf("bont") >= 0, tag + "the logical diagram: the branch's fibre ONT on it");
+        await p.click("#vPhy"); await p.waitForTimeout(40);
+        check((await p.$$eval("#plan [data-d]", (ns) => ns.map((n) => n.dataset.d))).indexOf("bont") >= 0, tag + "the floor plan: the branch's fibre ONT in the branch office");
+        const ro = await runOnRuns(p, "bont brt"); check(ro.found && ro.len <= 16, tag + "the floor plan: the branch router's run to its fibre ONT keeps clear of every other run (drawn as an ordinary run it rides on the leased line out of the router)" + (ro.len > 16 ? " (on " + ro.other + " for " + Math.round(ro.len) + " units)" : "") + (ro.found ? "" : " (no such run)"));
       }
       if (job === "EN-J6") {   /* from the service desk: a ping out, then the firewall over SSH (names and levels, routes, the list, packet-tracer, what it tracks), curl to the
          website; from the web server's own console: the file server out of reach; the firewall's Physical tab; both drawings carry the firewall and the web server */

@@ -1388,6 +1388,27 @@ Object.assign(PLAN, {
       for (const l of ["ssh " + m[1] + "@" + v.gw, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"])) await type(p, l);
     },
     proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, v.pc); await tab(p, "Command Prompt"); await type(p, "tracert -d " + v.fs); }
+  },
+  "EN-06": {
+    look: async (p, v) => {
+      await dev(p, "bpc1"); await tab(p, "Command Prompt"); await type(p, "ipconfig /all"); const o = (await term(p)).split("ipconfig /all").pop();
+      check(v.kind === "routers" ? new RegExp("Default Gateway[ .]*: " + v.bad.replace(/\./g, "\\.")).test(o) : /Autoconfiguration IPv4 Address[ .]*: 169\.254\./.test(o), "EN-06 " + v.kind + ": ipconfig /all on branch PC 1 shows what it got this morning");
+      if (v.kind === "helper") { const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.gw, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show running-config | include helper", "exit"]) await type(p, l); check((await term(p)).indexOf("ip helper-address " + v.bk) >= 0, "EN-06: the branch router relays to the backup server's address"); }
+      else { await entSrvLogin(p); await type(p, "cat /etc/dhcp/dhcpd.conf"); const c = (await term(p)).split("cat /etc/dhcp/dhcpd.conf").pop(); await type(p, "exit"); check(v.kind === "nosub" ? c.indexOf("subnet " + v.net) < 0 : c.indexOf("option routers " + v.bad) >= 0, "EN-06 " + v.kind + ": the DHCP server's file read over SSH"); }
+    },
+    wrong: async (p) => { for (const d of ["bpc1", "bpc2"]) { await dev(p, d); await tab(p, "Command Prompt"); await type(p, "ipconfig /renew"); } },   /* the desks asking again, with nothing put right */
+    fix: async (p, v) => {
+      if (v.kind === "helper") { const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.gw, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal", "interface " + v.lanPort, "no ip helper-address " + v.bk, "ip helper-address " + v.fs, "end", "copy running-config startup-config", "", "exit"]) await type(p, l); }
+      else {
+        const S = await entSrvLogin(p); await type(p, "sudo nano /etc/dhcp/dhcpd.conf"); await type(p, S.pw);
+        const txt = await p.$eval(".term .nano-text", (n) => n.value), fixed = v.kind === "routers" ? txt.replace("option routers " + v.bad + ";", "option routers " + v.gw + ";") : txt.replace(/\nhost /, "\nsubnet " + v.net + " netmask 255.255.255.0 {\n  range " + v.net.replace(/0$/, "21") + " " + v.net.replace(/0$/, "254") + ";\n  option routers " + v.gw + ";\n}\n\nhost ");
+        check(fixed !== txt, "EN-06: the branch's subnet put right in nano");
+        await p.fill(".term .nano-text", fixed); await p.press(".term .nano-text", "Control+o"); await p.click(".term .nano-ok"); await p.waitForTimeout(40); await p.press(".term .nano-text", "Control+x"); await p.waitForTimeout(40);
+        await type(p, "sudo dhcpd -t -cf /etc/dhcp/dhcpd.conf"); await type(p, "sudo systemctl restart isc-dhcp-server"); await type(p, "exit");
+      }
+      for (const d of ["bpc1", "bpc2"]) { await dev(p, d); await tab(p, "Command Prompt"); await type(p, "ipconfig /renew"); }
+    },
+    proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, "bpc2"); await tab(p, "Command Prompt"); await type(p, "ping " + v.fs); }
   }
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {

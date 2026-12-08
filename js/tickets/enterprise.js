@@ -478,5 +478,82 @@ const EN05 = {
   }
 };
 
-export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05];
+/* ---------------------------------------------------------------- EN-06 */
+/* Both branch desks without a network on Monday morning. The branch's desks take their addresses from the file server's DHCP service
+   through the branch router (its ip helper-address, EN-J3). On Friday two tidy-ups happened: a contractor tidied the branch router's
+   configuration, and the server team tidied the DHCP server's file. One of them broke the branch: the router's helper typed with the
+   backup server's address (.11 for .10), where no DHCP server answers; or the branch's subnet left out of the server's file; or its
+   gateway option changed to the template's .254. Over the weekend the desks' leases ran out, and at nine this morning both asked again.
+   The fix: at its source (the router, saved; or the file, and the service restarted on it), then each desk asking again, and reaching HQ. */
+const EN06_DESKS = ["bpc1", "bpc2"];
+const branchBlock = function (t, net) { const m = new RegExp("(\\n# [^\\n]*\\n)?subnet " + net.replace(/\./g, "\\.") + " netmask [^{]*\\{[^}]*\\}\\n").exec(t); return m ? m[0] : null; };
+const EN06 = {
+  id: "EN-06", n: "06", level: 5, site: "branch", tier: "common", title: "Both branch desks without a network on Monday morning", priority: 1, due: "1 h",
+  kinds: ["helper", "nosub", "routers"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, Br = p.branch, r = rng(hash("EN-06:" + seed)), kind = r.pick(EN06.kinds), fs = p.srv.fsrv.ip, bk = p.srv.bksrv.ip;
+    const F = sim.d.fsrv.lx.files, t0 = F[DH.CONF].text, block = branchBlock(t0, Br.lan.net), bad = Br.lan.net.replace(/\.0$/, ".254");
+    const root = { via: "ssh", mode: "shell", user: p.srv.user, root: true, tries: 0, sudoOk: true };
+    if (kind === "helper") { const run = function (l) { exec(sim, "bpc1", l); }; ["ssh " + p.user + "@" + Br.lan.gw, p.userPw, "enable", p.secret, "configure terminal", "interface " + Br.lanPort, "no ip helper-address " + fs, "ip helper-address " + bk, "end", "copy running-config startup-config", "", "exit"].forEach(run); }
+    else {
+      const t = kind === "nosub" ? t0.replace(block, "") : t0.replace(block, block.replace(/option routers [^;]*;/, "option routers " + bad + ";"));
+      F[DH.CONF] = { text: t, at: "Nov 20 17:12" }; lxExec(sim, "fsrv", root, "systemctl restart isc-dhcp-server");
+    }
+    /* the weekend: both desks' leases ran out; at nine this morning both asked again */
+    EN06_DESKS.forEach(function (id) { const f = sim.d[id].ifaces[0]; f.lease = null; sim.dhcp(id, "boot"); });
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, br: Br.name, host: Br.host, gw: Br.lan.gw, net: Br.lan.net, lanPort: Br.lanPort, fs: fs, bk: bk, bad: bad, block0: block, helpers0: JSON.stringify([fs]) } };
+  },
+  brief(v) { return { quote: "Neither desk at the " + v.br + " branch can reach anything this morning: not HQ's files, not email, not the internet. They were fine on Friday. On Friday afternoon a contractor tidied the branch router's configuration, and the server team tidied the DHCP server's file on the file server; both say they changed nothing that matters." }; },
+  mason: "Start at the desk: what did it get when it asked for an address, and from whom? That tells you which end to look at.",
+  affected: function () { return "bpc1"; },
+  options(v) {
+    const all = {
+      helper: { id: "helper", text: "The branch router relays the desks' requests for an address to a server where no DHCP service answers" },
+      nosub: { id: "nosub", text: "The DHCP server's file has nothing for the branch's network, so it doesn't answer requests from there" },
+      routers: { id: "routers", text: "The branch's leases now carry a default gateway that isn't the branch router, so the desks can't leave their network" }
+    };
+    const why = {
+      helper: "show running-config on the branch router: its LAN port relays to the file server, " + v.fs + ".",
+      nosub: "The DHCP server's file has a subnet for the branch's network (cat /etc/dhcp/dhcpd.conf).",
+      routers: v.kind === "nosub" || v.kind === "helper" ? "The desks have no lease at all to carry a gateway: ipconfig shows an address they gave themselves (169.254)." : ""
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN06.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "line", text: "The leased line is down, so nothing from the branch gets to HQ", why: "show ip ospf neighbor on the branch router lists the edge router FULL across the line, and the line's far end answers a ping from the router." },
+      { id: "stopped", text: "The DHCP service on the file server is stopped", why: "HQ's desks still get their addresses from it (ipconfig /renew on an HQ desk), and systemctl status isc-dhcp-server says it's active." },
+      { id: "ports", text: "The branch switch's ports to the desks were shut in the tidy-up", why: "Each desk's adapter is connected: ipconfig shows it with an address, never Media disconnected." }
+    ]);
+  },
+  rung1(v) { return "On a branch desk: ipconfig /all (its address, its gateway, and its DHCP server), then ipconfig /renew. Then the two ends of the relay: the branch router's running configuration, and the DHCP server's file and its log (journalctl -u isc-dhcp-server)."; },
+  rung2() { return "A desk asks for an address with a broadcast; a router carries it on only to the address its relay names, and the DHCP server answers only for a network it has a subnet for, with the options that subnet gives."; },
+  fixHints(v) { return ["What the desk got when it asked: nothing (an address it gave itself), or a lease, and which server gave it.", "The records: the desks addressed by the file server through the branch router, their gateway the branch router.", "Put it right where it went wrong; then each desk asks again."]; },
+  helpersRight(c, v) { const f = c && (c.ifs || {})["GigabitEthernet0/" + v.lanPort.replace(/^Gi0\//, "")]; return !!f && JSON.stringify(f.helpers || []) === v.helpers0; },
+  serverRight(sim, v) { const F = sim.d.fsrv.lx.files[DH.CONF], t = (F && F.text) || "", b = branchBlock(t, v.net), D = sim.d.fsrv.lx.dhcpd; return !!b && b.replace(/^\n# [^\n]*\n/, "") === v.block0.replace(/^\n# [^\n]*\n/, "") && !!D && D.state === "active" && !!D.run && D.run.file === t; },
+  deskRight(sim, v, id) { const l = sim.d[id].ifaces[0].lease; return !!l && l.server === v.fs && l.gw === v.gw && online(sim, id); },
+  exhibits(sim, v) { return EN06_DESKS.every(function (id) { return !EN06.deskRight(sim, v, id); }); },
+  fixed(sim, v) { const sw = sim.d.brt.sw; return EN06.helpersRight(sw, v) && EN06.helpersRight(sw.startup, v) && EN06.serverRight(sim, v) && EN06_DESKS.every(function (id) { return EN06.deskRight(sim, v, id); }); },
+  partial(v, sim) {
+    const sw = sim.d.brt.sw, l = EN06_DESKS.map(function (id) { return EN06.deskRight(sim, v, id); });
+    if (!EN06.helpersRight(sw, v)) return "The desks work, but the branch router doesn't relay as the records have it: to the file server alone.";
+    if (!EN06.helpersRight(sw.startup, v)) return "The desks work, but the branch router's saved configuration still relays to the wrong server: after a reload the desks lose their addresses at the next renewal.";
+    if (!EN06.serverRight(sim, v)) return "The desks work, but the branch's subnet in the DHCP server's file isn't as the records have it, or the service isn't running what the file says.";
+    if (l.indexOf(false) >= 0) return "One desk works; the other still has what it got this morning: it has to ask again too.";
+    return "It works, but not the way the records have it.";
+  },
+  /* a branch desk reaching HQ */
+  proves(f, sim, v) { return f.cmd === "ping" && EN06_DESKS.indexOf(f.dev) >= 0 && f.replies > 0 && !!f.ip && f.ip.indexOf(v.net.replace(/0$/, "")) !== 0; },
+  proofText: "a ping from a branch desk to HQ that gets replies",
+  evidence: [
+    { id: "apipa", test: function (f, v) { return EN06_DESKS.indexOf(f.dev) >= 0 && f.cmd === "ipconfig" && !!f.apipa; }, text: function () { return "ipconfig on a branch desk: an address it gave itself (169.254), no DHCP server answered"; } },
+    { id: "badgw", test: function (f, v) { return EN06_DESKS.indexOf(f.dev) >= 0 && f.cmd === "ipconfig" && f.gw === v.bad; }, text: function (f, v) { return "ipconfig /all on a branch desk: a lease from the file server, its default gateway " + v.bad; } },
+    { id: "relay", test: function (f, v) { return f.on === "brt" && /ip helper-address/.test(devOut(f)); }, text: function (f, v) { return "the branch router's LAN port: ip helper-address " + (v.kind === "helper" ? v.bk : v.fs); } },
+    { id: "conf", test: function (f, v) { const o = srvOut(f); return !!o && /dhcpd\.conf/.test(f.line) && /subnet /.test(o); }, text: function (f, v) { return v.kind === "nosub" ? "the DHCP server's file: no subnet for the branch's network" : v.kind === "routers" ? "the DHCP server's file: the branch's subnet with option routers " + v.bad : "the DHCP server's file: the branch's subnet as the records have it"; } }
+  ],
+  summary(v) {
+    const how = { helper: "the contractor retyped the branch router's relay as ip helper-address " + v.bk + ", the backup server, where no DHCP service runs, and saved it", nosub: "the server team's tidy-up took the branch's subnet out of the DHCP server's file and restarted the service: it no longer answered for the branch's network", routers: "the server team's tidy-up changed the branch's option routers to " + v.bad + " and restarted the service: every lease told the desks to leave their network through an address nobody has" };
+    return { cause: "On Friday " + how[v.kind] + ". Over the weekend the desks' leases ran out, and when they asked again on Monday " + (v.kind === "routers" ? "they got leases with the wrong gateway." : "no answer came back: they gave themselves 169.254 addresses."), fix: { helper: "On the branch router: interface " + v.lanPort + ", no ip helper-address " + v.bk + ", ip helper-address " + v.fs + ", saved.", nosub: "On the file server: the branch's subnet put back in /etc/dhcp/dhcpd.conf (its range and gateway as the records have them), dhcpd -t, and the service restarted.", routers: "On the file server: option routers " + v.gw + " in the branch's subnet, dhcpd -t, and the service restarted." }[v.kind] + " Then ipconfig /renew on both desks, and a ping to HQ." };
+  }
+};
+
+export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06];
 export const ENTERPRISE_COMING = [];

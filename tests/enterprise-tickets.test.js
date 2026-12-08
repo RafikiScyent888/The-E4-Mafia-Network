@@ -562,3 +562,101 @@ test("EN-05: the brief and every hint never name the right answer, a password or
     }
   }
 });
+
+const EN06 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-06");
+const DHC = "/etc/dhcp/dhcpd.conf";
+const dhEdit = (T, text, restart) => { const S = T.v.plan.srv, f = (l, t) => ({ t: "cmd", dev: "sd1", line: l, text: t }); return [f("ssh " + S.user + "@" + S.fsrv.ip), f(S.pw), f("sudo nano " + DHC), f(S.pw), f("^O", text), f("^X")].concat(restart === false ? [] : [f("sudo systemctl restart isc-dhcp-server")], [f("exit")]); };
+const renew06 = () => ["bpc1", "bpc2"].map((d) => on(d)("ipconfig /renew"));
+const fix06 = (T, save) => T.v.kind === "helper" ? onBr(T, "sd1", ["configure terminal", "interface " + T.v.lanPort, "no ip helper-address " + T.v.bk, "ip helper-address " + T.v.fs, "end"].concat(save === false ? [] : ["copy running-config startup-config", ""]))
+  : dhEdit(T, T.v.kind === "nosub" ? T.sim.d.fsrv.lx.files[DHC].text.replace(/\nhost /, T.v.block0 + "\nhost ") : T.sim.d.fsrv.lx.files[DHC].text.replace("option routers " + T.v.bad + ";", "option routers " + T.v.gw + ";"), save);   /* save false: the relay not saved, or the file not restarted on */
+
+test("EN-06: the fault shows: both branch desks without a lease from the file server (169.254, or the wrong gateway); the relay and the server's file say why", () => {
+  for (const s of seedsOf(EN06)) {
+    const T = E.open(EN06, s), v = T.v;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN06.exhibits(T.sim, v));
+    const o = out(T, [on("bpc1")("ipconfig /all"), on("bpc2")("ipconfig"), on("bpc1")("ping -n 2 " + v.fs)]);
+    if (v.kind === "routers") { assert.match(o, new RegExp("Default Gateway[ .]*: " + v.bad.replace(/\./g, "\\.")), s + " a lease with the wrong gateway"); }
+    else { assert.match(o, /Autoconfiguration IPv4 Address[ .]*: 169\.254\./, s + " an address it gave itself"); }
+    assert.doesNotMatch(o, /Reply from \S+: bytes=/, s + " HQ doesn't answer");
+    const r = out(T, onBr(T, "sd1", ["show running-config | include helper", "show ip ospf neighbor"]));
+    assert.match(r, new RegExp("ip helper-address " + (v.kind === "helper" ? v.bk : v.fs).replace(/\./g, "\\.")), s + " the relay"); assert.match(r, /FULL/, s + " the line up");
+    const c = out(T, srv(T, ["cat " + DHC]));
+    if (v.kind === "nosub") assert.ok(c.indexOf("subnet " + v.net) < 0, s + " no subnet for the branch"); else assert.ok(c.indexOf("subnet " + v.net) >= 0);
+    const ev = T.evidence.map((e) => e.id); for (const id of [v.kind === "routers" ? "badgw" : "apipa", "relay", "conf"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-06: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN06)) {
+    const T = E.open(EN06, s), o = EN06.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-06: put right at its source and both desks asking again fixes it; a branch desk's ping to HQ proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN06)) {
+    const T = E.open(EN06, s), v = T.v;
+    out(T, fix06(T)); assert.equal(T.fixed, false, s + " the source put right, the desks not yet asked again (" + v.kind + ")");
+    out(T, [on("bpc1")("ipconfig /renew")]); assert.equal(T.fixed, false, s + " one desk asked again");
+    out(T, [on("bpc1")("ping -n 2 " + v.fs)]); assert.equal(T.proven, false, s + " not fixed yet: one desk's ping proves nothing"); assert.match(T.partial || "", /the other still has what it got/, s + " Mason: the other desk");
+    out(T, [on("bpc2")("ipconfig /renew")]); assert.equal(T.fixed, true, s + " both desks asked again");
+    out(T, [on("sd1")("ping -n 2 " + v.gw)]); assert.equal(T.proven, false, s + " a ping from HQ proves nothing");
+    out(T, [on("bpc1")("ping -n 2 " + v.gw)]); assert.equal(T.proven, false, s + " a ping inside the branch proves nothing");
+    out(T, [on("bpc2")("ping -n 2 " + v.fs)]); assert.equal(T.proven, true, s + " a branch desk's ping to HQ proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN06.summary(v).cause.length > 60 && EN06.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-06: once it's fixed, the server's file changed again and not restarted isn't the fix: what it runs isn't what it would start with", () => {
+  for (const s of seedsOf(EN06)) {
+    const T = E.open(EN06, s), v = T.v;
+    out(T, fix06(T).concat(renew06())); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")");
+    const cur = T.sim.d.fsrv.lx.files[DHC].text; out(T, dhEdit(T, cur + "\n# checked by the network team\n", false));
+    assert.equal(T.sim.d.fsrv.lx.files[DHC].text, cur + "\n# checked by the network team\n", s + " the file holds the change");
+    assert.equal(T.fixed, false, s + " the file changed, the service not restarted");
+    out(T, dhEdit(T, cur, false)); assert.equal(T.fixed, true, s + " the file put back as the service runs it: fixed again");
+  }
+});
+
+test("EN-06: the tempting wrong fixes don't: the desks asking again alone, the branch router reloaded, DHCP restarted alone; a fixed address on a desk, the relay unsaved, or the file not restarted, isn't the fix", () => {
+  for (const s of seedsOf(EN06)) {
+    const T = E.open(EN06, s), v = T.v;
+    out(T, renew06()); assert.equal(T.fixed, false, s + " the desks asking again alone");
+    out(T, srv(T, ["sudo systemctl restart isc-dhcp-server", v.plan.srv.pw]).concat(renew06())); assert.equal(T.fixed, false, s + " DHCP restarted alone");
+    out(T, onBr(T, "sd1", ["reload", ""]).concat(renew06())); assert.equal(T.fixed, false, s + " the branch router reloaded"); assert.ok(EN06.exhibits(T.sim, v), s + " still showing");
+    if (v.kind === "helper") { const U = E.open(EN06, s); out(U, fix06(U, false).concat(renew06(), [on("bpc1")("ping -n 2 " + v.fs)])); assert.equal(U.fixed, false, s + " the relay unsaved"); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still relays/, s + " Mason: not saved"); }
+    else { const U = E.open(EN06, s); out(U, fix06(U, false).concat(renew06())); assert.equal(U.fixed, false, s + " the file put right, the service not restarted"); }
+  }
+});
+
+test("EN-06: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN06, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-06: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN06, 1)) {
+    const T = E.open(EN06, s);
+    for (const a of fix06(T).concat(renew06(), [on("bpc1")("ping -n 2 " + T.v.fs)])) E.act(T, a);
+    const R = E.restore(EN06, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-06: the brief and every hint never name the right answer, a password, the wrong address or the fix's command", () => {
+  for (const s of seedsOf(EN06)) {
+    const T = E.open(EN06, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN06.rung1(T.v, T.sim), EN06.rung2(T.v, T.sim), ...EN06.fixHints(T.v, T.sim), EN06.brief(T.v, T.sim).quote, EN06.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw, T.v.bk, T.v.bad].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password or address: " + x);
+      for (const cmd of ["ip helper-address ", "option routers", "subnet " + T.v.net, "copy running-config"]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});

@@ -2,12 +2,12 @@
    Rafiki's IT Services has grown past one campus: the work starts from the campus as Level 4 left it (CP-J10 done) and takes it
    to the enterprise, smallest first. Every line is an ordered list of causes, as on the other levels: the first one really there is
    what the check saw, everything before it is ruled out by the network. */
-import { CAMPUS_JOBS, reachCauses, said } from "./campus.js";
-import { coreLinks, svcKit, monKit, branchKit, shopKit, bgpKit, fwKit, vpnKit, raKit, cloudKit } from "../net/campus.js";
+import { CAMPUS_JOBS, reachCauses, said, nbrCausesFor } from "./campus.js";
+import { coreLinks, svcKit, monKit, branchKit, shopKit, bgpKit, fwKit, vpnKit, raKit, cloudKit, dcKit, DC_SPINES, DC_LEAVES, DC_HOSTS } from "../net/campus.js";
 import * as CLX from "../net/cloud.js";
 import { fwVerdict, byName as fwByName } from "../net/fwcli.js";
 import { exec } from "../net/cmd.js";
-import { unsaved, saveConfig, spanDest, LEVELS3, snmpKey, pwOk } from "../net/swcli.js";
+import { unsaved, saveConfig, spanDest, LEVELS3, snmpKey, pwOk, l3Route } from "../net/swcli.js";
 import { SFP_MODULES, Sim } from "../net/sim.js";
 import * as RT from "../net/rtcli.js";
 import * as DH from "../net/dhcpd.js";
@@ -1651,4 +1651,218 @@ const EJ9 = {
   },
   summary(v) { return ["The ticket system runs in Rafiki's own VPC: a public subnet for the web front, a private one for the database, the provider's network doing the routing that the campus's switches do at home.", "A subnet is public only because its route table sends the internet to an internet gateway; the database's has none, and the database has no public address.", "Security groups let in only what a rule names, and keep track of each conversation, so replies need no rule: HTTPS from anywhere to the site, the database's port only from the web front's group, SSH only from the campus.", "The network team reaches both servers over a site-to-site VPN from the edge router to the provider's VPN gateway: a second ISAKMP policy, key, transform set and profile beside the branch's, and every subnet's route table sending the campus back to the VPN gateway.", "A cloud server answers SSH with Permission denied (publickey) to anyone without its key: reached, but not let in."]; }
 };
-export const ENTERPRISE_JOBS = [EJ1, EJ2, EJ3, EJ4, EJ5, EJ6, EJ7, EJ8, EJ9];
+
+
+/* ------------------------------------------------------------ EN-J10, the data hall's spine and leaf */
+/* the plan approved 24 November 2026 ("the data centre's spine and leaf"): the basement under HQ fitted out as a small data hall for
+   customers' servers. Two spine switches and three leaf switches, every leaf joined to both spines and nothing across a tier, every link
+   routed and in OSPF, so every path is in use and losing a spine cuts nobody off; leaf 1 the border leaf, joined to core switch 1 */
+const DCP = function (v) { return v.plan.dc; };
+const DCSW = DC_SPINES.concat(DC_LEAVES);
+const dcSay = function (sim, id) { return String(sim.d[id].label).replace(/^[A-Z](?=[a-z])/, function (m) { return m.toLowerCase(); }); };   /* "spine switch 1", "VM host 1", "core switch 1" */
+const tierOf = function (id) { return DC_SPINES.indexOf(id) >= 0 ? "spine" : DC_LEAVES.indexOf(id) >= 0 ? "leaf" : null; };
+const dcCab = function (sim, a, b) { return sim.net.cables.filter(function (c) { return c.kind === "cat6" && ((c.a.dev === a && c.b.dev === b) || (c.a.dev === b && c.b.dev === a)); }); };
+const dcEnd = function (c, dev) { return c.a.dev === dev ? c.a.port : c.b.port; };
+/* every routed end the records give: both ends of each fabric link and of the border, and each leaf's server port */
+const ends10 = function (P) {
+  const out = [];
+  P.links.concat([P.border]).forEach(function (l) { out.push({ id: l.a, port: l.ap, ip: l.ia, mask: l.mask, desc: l.da, far: l.b }, { id: l.b, port: l.bp, ip: l.ib, mask: l.mask, desc: l.db, far: l.a }); });
+  P.srv.forEach(function (S) { out.push({ id: S.leaf, port: S.port, ip: S.gw, mask: S.mask, desc: S.desc, far: S.host }); });
+  return out;
+};
+/* a switch's ports with something the records put on them; every other port is a spare, and shut */
+const used10 = function (P, id) { return ends10(P).filter(function (e) { return e.id === id; }).map(function (e) { return +e.port; }); };
+const spare10 = function (sim, P, id) { const u = used10(P, id), out = []; for (let k = 1; k <= 28; k++) if (u.indexOf(k) < 0 && !sim.d[id].sw.ports["GigabitEthernet0/" + k].shutdown) out.push(k); return out; };
+function rack10Causes(sim, v) {
+  const s = DC_SPINES.find(function (id) { return sim.d[id].boxed; }), l = DC_LEAVES.find(function (id) { return sim.d[id].boxed; });
+  return [C("spine", !!s, (s ? Cap(dcSay(sim, s)) : "A spine switch") + " is still in its box", "Both spine switches are racked in the data hall's middle rack.", "The work order's van list: " + (s ? dcSay(sim, s) : "a spine switch") + ", in its box."),
+    C("leaf", !!l, (l ? Cap(dcSay(sim, l)) : "A leaf switch") + " is still in its box", "Every leaf switch is racked at the top of its rack.", "The van list: " + (l ? dcSay(sim, l) : "a leaf switch") + ", in its box.")];
+}
+/* each switch set up as every switch here: named, locked, SSH only, routing on, its spares shut */
+function setup10Causes(sim, v) {
+  const p = v.plan, P = DCP(v), up = DCSW.filter(function (id) { return !sim.d[id].boxed; });
+  const k = function (id) { const w = sim.d[id].sw, u = (w.users || {})[p.user]; return { name: w.hostname !== P.sw[id].host, secret: !w.enableSecret || !pwOk(w.enableSecret, p.secret), console: !w.con.password || !pwOk(w.con.password, p.console) || w.con.login !== "password",
+    ssh: !w.domain || !(w.rsa >= 768) || !u || !pwOk(u, p.userPw) || w.vty.login !== "local" || w.vty.transport !== "ssh", routing: !w.routing, spare: spare10(sim, P, id).length > 0 }; };
+  const K = {}; up.forEach(function (id) { K[id] = k(id); });
+  const f = function (key) { return up.find(function (id) { return K[id][key]; }) || null; }, box = DCSW.find(function (id) { return sim.d[id].boxed; });
+  const n = f("name"), s = f("secret"), c = f("console"), h = f("ssh"), r = f("routing"), sp = f("spare"), W = function (id, d) { return id ? Cap(dcSay(sim, id)) : d; };
+  return [C("boxed", !!box, (box ? Cap(dcSay(sim, box)) : "A switch") + " is still in its box: there's nothing to set up yet", "All five are out of their boxes.", "The van list."),
+    C("name", !!n, W(n, "A switch") + " isn't named as the records say", "Each is named as the records say.", n ? "The prompt on " + dcSay(sim, n) + " says " + sim.d[n].sw.hostname + "." : "The prompt on each switch."),
+    C("secret", !!s, W(s, "A switch") + "'s enable secret isn't the campus's", "Each has the campus's enable secret.", "show running-config on " + (s ? dcSay(sim, s) : "each switch") + ": the enable secret."),
+    C("console", !!c, W(c, "A switch") + "'s console doesn't ask for the campus's console password", "Each console asks for it.", "show running-config on " + (c ? dcSay(sim, c) : "each switch") + ": line con 0."),
+    C("ssh", !!h, W(h, "A switch") + "'s remote logins aren't SSH only with the campus's local user (a domain, keys, the user, login local, transport input ssh)", "SSH only, with the campus's user, on each.", "show running-config on " + (h ? dcSay(sim, h) : "each switch") + ": line vty 0 15, the username, ip domain-name; show ip ssh."),
+    C("routing", !!r, W(r, "A switch") + " doesn't route: a layer 3 switch routes only once it's told to, and every link in this fabric is routed", "Routing is on, on each.", "show ip route on " + (r ? dcSay(sim, r) : "each switch") + ": the default gateway, not a routing table."),
+    C("spare", !!sp, W(sp, "A switch") + " has a port with nothing on it left open (port " + (sp ? spare10(sim, P, sp)[0] : "") + "): every port the records don't use is shut, as everywhere here", "Every spare port is shut.", "show interfaces status on " + (sp ? dcSay(sim, sp) : "each switch") + ": a port not in the records, not disabled.")];
+}
+/* the cables: every leaf to both spines on the records' ports, nothing across a tier, the border leaf to core switch 1, each host to its leaf */
+function cable10Causes(sim, v) {
+  const P = DCP(v), B = P.border, box = DCSW.find(function (id) { return sim.d[id].boxed; });
+  const across = sim.net.cables.find(function (c) { const t = tierOf(c.a.dev); return !!t && t === tierOf(c.b.dev); }) || null;
+  const miss = P.links.find(function (l) { return !dcCab(sim, l.a, l.b).length; }) || null;
+  const wrong = P.links.find(function (l) { const c = dcCab(sim, l.a, l.b)[0]; return c && (dcEnd(c, l.a) !== l.ap || dcEnd(c, l.b) !== l.bp); }) || null;
+  const bc = dcCab(sim, B.a, B.b)[0] || null, bw = !!bc && (dcEnd(bc, B.a) !== B.ap || dcEnd(bc, B.b) !== B.bp);
+  const hm = P.srv.find(function (S) { return !dcCab(sim, S.leaf, S.host).length; }) || null;
+  const hw = P.srv.find(function (S) { const c = dcCab(sim, S.leaf, S.host)[0]; return c && (dcEnd(c, S.leaf) !== S.port || dcEnd(c, S.host) !== "eno1"); }) || null;
+  const all = P.links.concat([B]).map(function (l) { return dcCab(sim, l.a, l.b)[0]; }).concat(P.srv.map(function (S) { return dcCab(sim, S.leaf, S.host)[0]; })).filter(Boolean);
+  const down = all.find(function (c) { return !sim.cableUp(c); }) || null, dn = down ? dcSay(sim, down.a.dev) + " (port " + down.a.port + ") and " + dcSay(sim, down.b.dev) + " (port " + down.b.port + ")" : "";
+  return [C("boxed", !!box, (box ? Cap(dcSay(sim, box)) : "A switch") + " is still in its box: nothing can be plugged into it", "All five are racked.", "The van list."),
+    C("across", !!across, across ? "A cable joins " + dcSay(sim, across.a.dev) + " to " + dcSay(sim, across.b.dev) + ": in a spine and leaf nothing joins two switches of the same tier" : "A cable joins two switches of the same tier", "Nothing joins two leaves or two spines.", "The Cable runs table: " + (across ? dcSay(sim, across.a.dev) + " to " + dcSay(sim, across.b.dev) : "a run between two of a kind") + "."),
+    C("miss", !!miss, miss ? Cap(dcSay(sim, miss.b)) + " isn't joined to " + dcSay(sim, miss.a) + ": every leaf is joined to every spine" : "A leaf isn't joined to every spine", "Every leaf is joined to both spines.", "The Cable runs table: nothing between " + (miss ? dcSay(sim, miss.b) + " and " + dcSay(sim, miss.a) : "a leaf and a spine") + "."),
+    C("ports", !!wrong, wrong ? "The run between " + dcSay(sim, wrong.a) + " and " + dcSay(sim, wrong.b) + " isn't on the records' ports (the spine's port " + wrong.ap + " to the leaf's port " + wrong.bp + ")" : "A fabric run isn't on the records' ports", "Every fabric run is on the records' ports.", "The Cable runs table: the run's two ends."),
+    C("border", !bc, "The border leaf isn't joined to core switch 1: the hall is cut off from the campus", "Leaf switch 1 is joined to core switch 1.", "The Cable runs table: nothing between leaf switch 1 and core switch 1."),
+    C("bports", bw, "The border run isn't on the records' ports (core switch 1's port " + B.ap + " to leaf switch 1's port " + B.bp + ")", "It's on the records' ports.", "The Cable runs table: the border run's two ends."),
+    C("host", !!hm, (hm ? Cap(dcSay(sim, hm.host)) : "A VM host") + " isn't cabled to its own leaf switch", "Each VM host is cabled to its leaf.", "The Cable runs table: nothing between " + (hm ? dcSay(sim, hm.host) + " and " + dcSay(sim, hm.leaf) : "a host and its leaf") + "."),
+    C("hports", !!hw, (hw ? Cap(dcSay(sim, hw.host)) : "A VM host") + "'s cable isn't on the records' ports (its port 1, eno1, to its leaf's port 1)", "Each host is on the records' ports.", "The Cable runs table: the host's run."),
+    C("down", !!down, down ? "The run between " + dn + " has no link: a port at one end is shut" : "A run has no link: a port at one end is shut", "Every run has a link.", "The Cable runs table: No link; show interfaces status at each end.")];
+}
+/* every routed end on the records' address, described */
+function routed10Causes(sim, v) {
+  const P = DCP(v), E = ends10(P).filter(function (e) { return !sim.d[e.id].boxed; }).map(function (e) { return Object.assign({ p: sim.d[e.id].sw.ports["GigabitEthernet0/" + e.port] }, e); });
+  const at = function (e, d) { return e ? Cap(dcSay(sim, e.id)) + "'s port " + e.port + " (to " + dcSay(sim, e.far) + ")" : d; };
+  const sw = E.find(function (e) { return !e.p.routed; }) || null, ip = E.find(function (e) { return e.p.routed && (e.p.ip !== e.ip || e.p.mask !== e.mask); }) || null;
+  const sh = E.find(function (e) { return e.p.routed && e.p.ip === e.ip && !!e.p.shutdown; }) || null, de = E.find(function (e) { return e.p.routed && e.p.ip === e.ip && String(e.p.desc || "").toUpperCase() !== e.desc; }) || null;
+  const box = DCSW.find(function (id) { return sim.d[id].boxed; });
+  return [C("boxed", !!box, (box ? Cap(dcSay(sim, box)) : "A switch") + " is still in its box", "All five are racked.", "The van list."),
+    C("sw", !!sw, at(sw, "A port the records route") + " is still a switch port: every link in this fabric is routed, and a port takes an address only once it stops being a switch port", "Every end the records give is a routed port.", sw ? "show running-config on " + dcSay(sim, sw.id) + ": interface GigabitEthernet0/" + sw.port + " has no \"no switchport\"." : "show running-config on each switch."),
+    C("ip", !!ip, at(ip, "A routed port") + " isn't on the records' address and mask" + (ip && ip.desc && /^HV/.test(ip.desc) ? " (its server network's first address)" : " (on a /30 the spine, or the core, takes the first usable address)"), "Every end is on the records' address.", ip ? "show ip interface brief on " + dcSay(sim, ip.id) + ": Gi0/" + ip.port + " " + (ip.p.ip || "unassigned") + "." : "show ip interface brief on each switch."),
+    C("shut", !!sh, at(sh, "A routed port") + " is shut", "Every end is open.", sh ? "show ip interface brief on " + dcSay(sim, sh.id) + ": Gi0/" + sh.port + " administratively down." : "show ip interface brief on each switch."),
+    C("desc", !!de, at(de, "A routed port") + " isn't described as the records say", "Every end is described.", de ? "show interfaces description on " + dcSay(sim, de.id) + ": Gi0/" + de.port + "." : "show interfaces description on each switch.")];
+}
+/* OSPF on every fabric link and the border: the campus's own neighbour causes, in the fabric's words */
+const nbr10 = nbrCausesFor(function (p) { return p.dc.links.concat([p.dc.border]); });
+function ospf10Causes(sim, v) { return nbr10(sim, v).map(function (c) { return Object.assign({}, c, { not: c.not.replace(/in the core/g, "in the fabric").replace(/of the core/g, "of the fabric") }); }); }
+/* each leaf's server network advertised, passive towards its host; the campus learns all three through the border */
+function srvnet10Causes(sim, v) {
+  const P = DCP(v), R = sim.ospfAll(), f = function (S) { const X = R.routers[S.leaf]; return X ? X.ifs.find(function (q) { return q.name === "GigabitEthernet0/" + S.port; }) : null; };
+  const noadv = P.srv.find(function (S) { return !f(S); }) || null, hello = P.srv.find(function (S) { const q = f(S); return q && !q.passive; }) || null;
+  const learn = P.srv.find(function (S) { return !sim.learned("core1").some(function (r) { return r.net === S.net && r.mask === S.mask; }); }) || null;
+  return [C("noadv", !!noadv, (noadv ? Cap(dcSay(sim, noadv.leaf)) + "'s server network (" + noadv.net + ")" : "A leaf's server network") + " isn't in OSPF: none of its network statements covers its port 1, so no other switch learns the way to that host", "Each leaf advertises its server network.", noadv ? "show ip ospf interface brief on " + dcSay(sim, noadv.leaf) + ": Gi0/" + noadv.port + " missing." : "show ip ospf interface brief on each leaf."),
+    C("hello", !!hello, (hello ? Cap(dcSay(sim, hello.leaf)) + "'s port " + hello.port : "A leaf's server port") + " says OSPF hello to its host: anything on that server that answered could feed the fabric routes", "Each server port is passive.", hello ? "show ip protocols on " + dcSay(sim, hello.leaf) + ": Passive Interface(s)." : "show ip protocols on each leaf."),
+    C("learn", !noadv && !!learn, "Core switch 1 hasn't learned " + (learn ? learn.net : "a server network") + ": the campus doesn't know the way to the hall's servers", "The campus learns all three.", "show ip route ospf on core switch 1: no " + (learn ? learn.net : "server network") + ".")];
+}
+/* each leaf to every other leaf's servers: two equal-cost paths, one through each spine */
+function ecmp10Causes(sim, v) {
+  const P = DCP(v), q = [];
+  DC_LEAVES.forEach(function (l) { P.srv.forEach(function (S) { if (S.leaf !== l) q.push({ l: l, S: S }); }); });
+  const use = function (x) { const w = sim.d[x.l]; return w.boxed || !w.sw.routing ? null : l3Route(sim.l3View(x.l), x.S.ip, sim.learned(x.l)); };
+  const via = function (x, r) { const h = (r.paths || [{ nh: r.nh }]).map(function (k) { return k.nh; }); return DC_SPINES.filter(function (s) { return P.links.some(function (L) { return L.a === s && L.b === x.l && h.indexOf(L.ia) >= 0; }); }); };
+  const none = q.find(function (x) { return !use(x); }) || null, st = q.find(function (x) { const r = use(x); return r && r.code === "S"; }) || null;
+  const one = q.find(function (x) { const r = use(x); return r && r.code !== "S" && via(x, r).length < 2; }) || null;
+  const say = function (x) { return x ? dcSay(sim, x.l) + " to " + x.S.net : "a leaf to another leaf's servers"; };
+  return [C("none", !!none, Cap(say(none)) + ": no route at all", "Every leaf has a route to every other leaf's servers.", none ? "show ip route on " + dcSay(sim, none.l) + ": no " + none.S.net + "." : "show ip route on each leaf."),
+    C("static", !!st, Cap(say(st)) + " goes by a static route: it beats OSPF (distance 1 against 110), takes one path only and never moves if that path fails", "Every route between the leaves is OSPF's.", st ? "show ip route on " + dcSay(sim, st.l) + ": S " + st.S.net + "." : "show ip route on each leaf."),
+    C("one", !!one, Cap(say(one)) + " goes one way only: the two uplinks don't both reach it at the same cost (a link missing, down or out of OSPF, or a cost set on one)", "Each leaf has two equal paths, one through each spine.", one ? "show ip route " + one.S.net + " on " + dcSay(sim, one.l) + ": one next hop; show ip ospf interface brief: the Cost column." : "show ip route on each leaf.")];
+}
+/* the hosts reach their gateways, each other and the file server; the service desk reaches them */
+const ok10 = function (s, a, ip) { const r = s.route(a, ip); return !r.fail && !!(r.local || r.routed); };
+const pairs10 = function (s, P) { for (const A of P.srv) for (const B of P.srv) if (A !== B && !ok10(s, A.host, B.ip)) return [A, B]; return null; };
+function reach10Causes(sim, v) {
+  const p = v.plan, P = DCP(v), gw = P.srv.find(function (S) { return !ok10(sim, S.host, S.gw); }) || null, pr = !gw ? pairs10(sim, P) : null;
+  const fs = !gw && !pr ? P.srv.find(function (S) { return !ok10(sim, S.host, p.srv.fsrv.ip); }) || null : null, sd = !gw && !pr && !fs ? P.srv.find(function (S) { return !ok10(sim, "sd1", S.ip); }) || null : null;
+  const h = function (S, d) { return S ? dcSay(sim, S.host) : d; };
+  return [C("gw", !!gw, Cap(h(gw, "a VM host")) + " gets no answer from its gateway (" + (gw ? dcSay(sim, gw.leaf) + "'s port 1, " + gw.gw : "its leaf's port 1") + ")", "Every host reaches its gateway.", gw ? "ping -c 4 " + gw.gw + " on " + dcSay(sim, gw.host) + "." : "ping each host's gateway from the host."),
+    C("pair", !!pr, pr ? Cap(dcSay(sim, pr[0].host)) + " gets no answer from " + dcSay(sim, pr[1].host) + " (" + pr[1].ip + ")" : "A VM host gets no answer from another", "Every host reaches every other.", pr ? "ping -c 4 " + pr[1].ip + " on " + dcSay(sim, pr[0].host) + "; show ip route on its leaf." : "ping between the hosts."),
+    C("fsrv", !!fs, Cap(h(fs, "a VM host")) + " gets no answer from the file server (" + p.srv.fsrv.ip + "): the hall and the campus don't know the way to each other", "Every host reaches the file server.", "ping -c 4 " + p.srv.fsrv.ip + " on " + h(fs, "a host") + "; show ip route on leaf switch 1 and core switch 1."),
+    C("sd1", !!sd, "The service desk PC gets no answer from " + h(sd, "a VM host"), "The service desk reaches every host.", sd ? "ping " + sd.ip + " from the service desk PC; tracert to see where it stops." : "ping each host from the service desk PC.")];
+}
+/* either spine off (on a copy): every host still reaches every other */
+const off10 = function (sim, id) { const s2 = copy5(sim), b4 = s2.links(); s2.net.devices[id].on = false; s2.relink(b4); return s2; };
+function spine10Causes(sim, v) {
+  const P = DCP(v), now = pairs10(sim, P), r = DC_SPINES.map(function (s) { return now ? null : pairs10(off10(sim, s), P); });
+  const say = function (x, s) { return x ? "With " + s + " off, " + dcSay(sim, x[0].host) + " can't reach " + dcSay(sim, x[1].host) + ": every leaf has to reach the other spine by a link that's up and in OSPF" : "With " + s + " off, a host can't reach another"; };
+  return [C("now", !!now, "The hosts don't all reach each other yet, with both spines on: a spine's failure can't be tried until they do", "Every host reaches every other with both spines on.", "ping between the hosts."),
+    C("s1", !!r[0], say(r[0], "spine switch 1"), "With spine switch 1 off, every host still reaches every other.", "From spine switch 1's console, shut its three fabric ports (interface range gi0/1 - 3, shutdown), ping between the hosts and read show ip route on each leaf; then no shutdown."),
+    C("s2", !!r[1], say(r[1], "spine switch 2"), "With spine switch 2 off, every host still reaches every other.", "From spine switch 2's console, shut its three fabric ports (interface range gi0/1 - 3, shutdown), ping between the hosts and read show ip route on each leaf; then no shutdown.")];
+}
+function saved10Causes(sim) {
+  return DCSW.concat(["core1"]).map(function (id) { return C("unsaved-" + id, unsaved(sim.d[id].sw), Cap(dcSay(sim, id)) + " hasn't been saved: a power cut takes the changes away", "All six are saved.", "show startup-config on " + dcSay(sim, id) + ": it's not what's running."); });
+}
+/* each switch's lines from its console: the name and locks, routing, its routed ports, OSPF, the spares shut */
+const swLines10 = function (v, id) {
+  const p = v.plan, P = DCP(v), L = ["hostname " + P.sw[id].host, "enable secret " + p.secret, "line console 0", "password " + p.console, "login", "exit", "ip domain-name " + p.domain, "username " + p.user + " secret " + p.userPw, "crypto key generate rsa modulus 2048", "line vty 0 15", "login local", "transport input ssh", "exit", "ip routing"];
+  ends10(P).filter(function (e) { return e.id === id; }).forEach(function (e) { L.push("interface gi0/" + e.port, "description " + e.desc, "no switchport", "ip address " + e.ip + " " + e.mask, "no shutdown", "exit"); });
+  const S = P.srv.find(function (s) { return s.leaf === id; });
+  L.push("router ospf 1", "network " + P.fabric.block + " 0.0.0.255 area 0");
+  if (S) L.push("network " + S.net + " 0.0.0.255 area 0", "passive-interface gi0/" + S.port);
+  if (P.border.b === id) L.push("network " + P.border.net + " 0.0.0.3 area 0");
+  L.push("exit");
+  const u = used10(P, id), sp = []; for (let k = 1; k <= 28; k++) if (u.indexOf(k) < 0) sp.push("gi0/" + k);
+  L.push("interface range " + sp.join(" , "), "shutdown", "exit");
+  return L;
+};
+const EJ10 = {
+  id: "EN-J10", level: "enterprise", title: "The data hall: a spine and leaf in the basement, every link routed, every path in use",
+  already: ["works", "saved"],   /* switches fresh from their boxes have nothing unsaved */
+  start(seed) {
+    const b = EJ9.start(seed), sim = b.sim;
+    for (const a of EJ9.solve(b.v)) { if (a.t === "cmd") exec(sim, a.dev, a.line, a.win, a.text); else sim.apply(a); }
+    dcKit(sim.net); DCSW.concat(DC_HOSTS).forEach(function (id) { sim.arp[id] = sim.arp[id] || {}; });
+    sim.cli = {};
+    return { sim: sim, v: Object.assign({}, b.v, { runs: sim.net.extra.runs || 0 }) };
+  },
+  brief() { return { quote: "From January we're hosting customers' servers. The basement's fitted out as a data hall: racks, power, cooling. The installer has racked three VM hosts down there, and the switches are in their boxes. I'm told the traffic in a hall like that goes server to server far more than in and out, so don't build it like the floors upstairs. Join it to our network, and make sure losing a switch in the middle never cuts a customer off.", from: "Rafiki, owner" }; },
+  mason: "In a spine and leaf every leaf is the same distance from every other: up to a spine and down again, through whichever spine. So cable the tiers to each other and never within one, and route every link, so there's nothing for spanning tree to block and OSPF can share the load over both spines. Rack and cable, then each switch from its console, then the border, then prove it with a spine switched off.",
+  limits: function (v) {
+    const p = v.plan, P = DCP(v), B = P.border, S = p.srv;
+    return ["The data hall is in HQ's basement, down the riser from the data room. In their boxes there: spine switches 1 and 2 (" + P.sw.spine1.host + ", " + P.sw.spine2.host + ") for the middle rack, and leaf switches 1 to 3 (" + P.sw.leaf1.host + " to " + P.sw.leaf3.host + "), one at the top of each rack; all MSW-3900X, layer 3. Each set up as every switch here (enable secret " + p.secret + ", console password " + p.console + ", SSH only with the user " + p.user + ", password " + p.userPw + ", domain " + p.domain + "), routing on, every port the records don't use shut. Your laptop's console cable is 1.8 m: take your laptop down to the hall.",
+      "The fabric: every leaf joined to both spines, nothing joined across a tier. Each leaf's port " + P.up[0] + " to spine switch 1 and port " + P.up[1] + " to spine switch 2; on each spine, port 1 to leaf switch 1, port 2 to leaf switch 2, port 3 to leaf switch 3. Every fabric link is routed, a /30 of its own from " + P.fabric.block + "/24, in order: spine 1 to leaves 1, 2 and 3, then spine 2 to leaves 1, 2 and 3. The spine takes the first usable address, the leaf the second. Each port described with the far switch's name (SPINE1, SPINE2, LEAF1 and so on).",
+      "The border: leaf switch 1's port " + B.bp + " to core switch 1's port " + B.ap + " (a spare, shut since the installer's night), up the riser. A routed link on " + B.net + "/30, the next of the core's block: core switch 1 on the first usable address, described " + B.da + "; leaf switch 1 on the second, described " + B.db + ".",
+      "The VM hosts, racked and set up by the installer at the foot of each rack: VM host N (" + P.srv.map(function (x) { return x.name; }).join(", ") + ") on its leaf's server network, " + P.srv.map(function (x) { return x.net + "/24"; }).join(", ") + ", at .10; its gateway .1, the leaf's port 1, routed and described HV1, HV2 or HV3. Each host's port 1 (eno1) to its leaf's port 1. Log in on a host's console or over SSH as " + S.user + ", password " + S.pw + ".",
+      "OSPF, process 1, area 0, as everywhere here: every fabric link and the border at both ends; each leaf's server network advertised, with no hellos to its host. Core switch 1 already has the core's block in OSPF.",
+      "Saved: all five switches, and core switch 1."];
+  },
+  reqs: [
+    { id: "rack", text: "The five switches are racked in the data hall", causes: rack10Causes,
+      ok: function () { return "Both spines and the three leaves are racked."; }, rung1: function () { return "The van list."; }, rung2: function () { return "Unpacking comes before cabling: a switch in its box has no ports to plug into."; } },
+    { id: "setup", text: "Each switch is set up as every switch here: named, locked, SSH only, routing on, its spare ports shut", causes: setup10Causes,
+      ok: function () { return "All five are named, locked, SSH only, routing, their spares shut."; }, rung1: function () { return "show running-config and show interfaces status on each switch, against the records."; }, rung2: function () { return "A switch fresh from the factory has none of this; a layer 3 switch routes only once it's told to."; } },
+    { id: "cabled", text: "The fabric is cabled: every leaf to both spines on the records' ports, nothing across a tier; the border leaf to core switch 1; each host to its leaf", causes: cable10Causes,
+      ok: function () { return "Every leaf is joined to both spines, the border leaf to core switch 1, each host to its leaf; every run has a link."; }, rung1: function () { return "The Cable runs table."; }, rung2: function () { return "In a spine and leaf every leaf joins every spine and nothing joins its own tier: any leaf reaches any other in two hops, whichever spine it goes through."; } },
+    { id: "routed", text: "Every fabric link, the border link and each server port is routed, on the records' addresses, described", causes: routed10Causes,
+      ok: function () { return "Every end is a routed port on the records' address, open, described."; }, rung1: function () { return "show ip interface brief and show interfaces description on each switch."; }, rung2: function () { return "A /30 has four addresses: the network, two usable, the broadcast. Work out the six fabric blocks on paper first, in the records' order."; } },
+    { id: "ospf", text: "Every leaf is an OSPF neighbour of both spines, and the border leaf of core switch 1", causes: ospf10Causes,
+      ok: function () { return "Every fabric link and the border are FULL."; }, rung1: function () { return "show ip ospf neighbor and show ip ospf interface brief on each switch."; }, rung2: function () { return "Two routers become neighbours only on a link both have in OSPF, in the same area, neither passive there."; } },
+    { id: "srvnet", text: "Each leaf advertises its server network, with no hellos to its host, and the campus learns all three", causes: srvnet10Causes,
+      ok: function () { return "Each server network is in OSPF, passive; core switch 1 has all three."; }, rung1: function () { return "show ip protocols on each leaf; show ip route ospf on core switch 1."; }, rung2: function () { return "A router advertises only the networks its network statements cover; a passive interface is advertised but says no hello."; } },
+    { id: "ecmp", text: "Each leaf reaches every other leaf's servers by two equal-cost paths, one through each spine", causes: ecmp10Causes,
+      ok: function () { return "Every leaf has two equal-cost paths to every other leaf's servers."; }, rung1: function () { return "show ip route on each leaf: the lines under each server network."; }, rung2: function () { return "OSPF keeps every path of the lowest cost, and shares the traffic across them: equal links, equal costs, both in OSPF."; } },
+    { id: "reach", text: "Every host reaches its gateway, the other hosts and the file server; the service desk reaches every host", causes: reach10Causes,
+      ok: function () { return "Every host reaches its gateway, the others and the file server; the service desk reaches them all."; }, rung1: function () { return "ping on each host's console; ping and tracert from the service desk PC."; }, rung2: function () { return "A reply has to find its way back too: the hall learns the campus, and the campus learns the hall, only through the border."; } },
+    { id: "spine", text: "With either spine switch off, every host still reaches every other (tried on a copy of the network)", causes: spine10Causes,
+      ok: function () { return "Either spine can fail: every host still reaches every other."; }, rung1: function () { return "Take one spine out as a maintenance window does, from its console: shut its fabric ports, ping between the hosts, read each leaf's routes, then open them again."; }, rung2: function () { return "Nothing in the middle of a spine and leaf may be the only way: each leaf needs a working, routed link to every spine."; } },
+    { id: "works", text: "Everyone at HQ, the branch and the shop still works, pings answered; the branch's backup tunnel still up", causes: works9Causes,
+      ok: function () { return "Every PC is online; the branch's tunnel is still up."; }, rung1: function () { return "ping 8.8.8.8 from each PC; show crypto isakmp sa on the edge router."; }, rung2: function () { return "A new link on a core switch is a change for every router that learns it."; } },
+    { id: "saved", text: "All five switches and core switch 1 are saved", causes: saved10Causes,
+      ok: function () { return "All six are saved."; }, rung1: function () { return "show startup-config against show running-config on each."; }, rung2: function () { return "Only what's saved survives a power cut."; } }
+  ],
+  solve(v, sim) {
+    const p = v.plan, P = DCP(v), out = [], n = sim ? sim.net.extra.runs || 0 : v.runs || 0;
+    let k = 0; const lay = function (a, b) { k++; out.push({ t: "lay", a: a, b: b }); return n + k; };
+    const c = function (l) { out.push({ t: "cmd", dev: "tech", line: l, cli: true }); };
+    let con = 0; const consoleTo = function (dev) { if (con) out.push({ t: "pull", cable: "c-console-" + con }); con = lay({ dev: "tech", port: "USB-C" }, { dev: dev, port: "CONSOLE" }); };
+    /* unpack and cable: the five switches, the fabric, the border, the hosts */
+    DCSW.forEach(function (id) { out.push({ t: "place", dev: id, room: "hall" }); });
+    P.links.forEach(function (l) { lay({ dev: l.a, port: l.ap }, { dev: l.b, port: l.bp }); });
+    lay({ dev: P.border.a, port: P.border.ap }, { dev: P.border.b, port: P.border.bp });
+    P.srv.forEach(function (S) { lay({ dev: S.leaf, port: S.port }, { dev: S.host, port: "eno1" }); });
+    /* each switch from the factory, on its console in the hall */
+    out.push({ t: "place", dev: "tech", room: "hall" });
+    DCSW.forEach(function (id) { consoleTo(id); ["", "enable", "configure terminal"].concat(swLines10(v, id), ["end", "copy running-config startup-config", ""]).forEach(c); });
+    /* back up to the data room: core switch 1's end of the border */
+    out.push({ t: "pull", cable: "c-console-" + con }); con = 0; out.push({ t: "place", dev: "tech", room: "data" });
+    consoleTo("core1");
+    const B = P.border;
+    ["", p.console, "enable", p.secret, "configure terminal", "interface gi0/" + B.ap, "description " + B.da, "no switchport", "ip address " + B.ia + " " + B.mask, "no shutdown", "exit", "end", "copy running-config startup-config", ""].forEach(c);
+    out.push({ t: "pull", cable: "c-console-" + con });
+    return out;
+  },
+  answer(v) {
+    const p = v.plan, P = DCP(v), B = P.border;
+    return ["Place both spines and the three leaves in the data hall. Lay each leaf's port " + P.up[0] + " to spine switch 1 and port " + P.up[1] + " to spine switch 2 (spine port N to leaf N); leaf switch 1's port " + B.bp + " to core switch 1's port " + B.ap + "; each VM host's eno1 to its leaf's port 1.",
+      "Take your laptop to the hall and console into each switch: the name and the campus's locks, ip routing; each fabric port no switchport with its /30 address (" + P.links.map(function (l) { return l.a.replace(/(\d)$/, " $1") + " to " + l.b.replace(/(\d)$/, " $1") + " " + l.net + "/30"; }).join(", ") + ": the spine the first usable, the leaf the second), described; each leaf's port 1 no switchport with its server network's .1; router ospf 1 with network " + P.fabric.block + " 0.0.0.255 area 0, each leaf's server network with passive-interface gi0/1, leaf 1 also network " + B.net + " 0.0.0.3 area 0; every other port shut; save.",
+      "Back in the data room, core switch 1: interface gi0/" + B.ap + ", description " + B.da + ", no switchport, ip address " + B.ia + " " + B.mask + ", no shutdown; save.",
+      "Prove it: show ip route on a leaf shows two paths to each other leaf's network; ping between the hosts; shut one spine's fabric ports, ping again, then no shutdown."];
+  },
+  summary() { return ["The data hall is a spine and leaf: every leaf joined to both spines, nothing across a tier, so any server reaches any other in the same two hops.", "Every link is routed and in OSPF: there's no spanning tree to block a path, and each leaf shares its traffic over both spines on equal-cost paths.", "Lose a spine and OSPF moves everything onto the other one; leaf switch 1, the border leaf, joins the hall to the campus over a routed link to core switch 1."]; }
+};
+export const ENTERPRISE_JOBS = [EJ1, EJ2, EJ3, EJ4, EJ5, EJ6, EJ7, EJ8, EJ9, EJ10];

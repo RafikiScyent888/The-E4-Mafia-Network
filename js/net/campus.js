@@ -40,11 +40,13 @@ const BACKUP_V = [80, 180, 238];
 const SRV_USERS = ["sysadmin", "srvadmin", "opsadmin"], SRV_PW = ["Rack!Files26", "Backup#Night9", "Tape*Vault31"];
 const NAMES = { svc: "SERVICE-DESK", bench: "BENCH", office: "OFFICE", servers: "SERVERS", printers: "PRINTERS", mgmt: "MGMT", native: "NATIVE-UNUSED", parking: "PARKING" };
 /* the rooms, floor by floor, and the cable runs between them (metres; the riser carries the uplinks up the building) */
-export const CAMPUS_FLOORS = { data: 1, svc: 1, c2: 2, bench: 2, c3: 3, office: 3, c4: 4, train: 4, acomms: "A", class: "A", bcomms: "B", boffice: "B", scomms: "S", sfloor: "S" };   /* the repair shop next door to the branch (Level 5, work order 4) */   /* the branch office across town (Level 5, work order 3) */   /* the fourth floor, the training room (work order 7); the Annex across the car park (work order 8) */
+export const CAMPUS_FLOORS = { data: 1, svc: 1, c2: 2, bench: 2, c3: 3, office: 3, c4: 4, train: 4, acomms: "A", class: "A", bcomms: "B", boffice: "B", scomms: "S", sfloor: "S", hall: "B1" };   /* the data hall in HQ's basement (Level 5, work order 10) */   /* the repair shop next door to the branch (Level 5, work order 4) */   /* the branch office across town (Level 5, work order 3) */   /* the fourth floor, the training room (work order 7); the Annex across the car park (work order 8) */
 export const CAMPUS_RUN = { data: { svc: 22, c2: 38, bench: 52, c3: 54, office: 68, c4: 70, train: 84 }, svc: { c2: 50, bench: 60, c3: 66, office: 76, c4: 82, train: 92 }, c2: { bench: 18, c3: 26, office: 40, c4: 34, train: 48 }, bench: { c3: 40, office: 48, c4: 52, train: 58 }, c3: { office: 16, c4: 18, train: 32 }, office: { c4: 30, train: 40 }, c4: { train: 16 },
   /* the Training Annex, across the car park (work order 8): every run from the main building there goes out through the duct, well past copper's 100 m */
   acomms: { data: 185, svc: 195, c2: 210, bench: 220, c3: 225, office: 235, c4: 240, train: 250, class: 14 },
   /* the branch office across town (Level 5, work order 3): only the provider's leased fibre pair reaches it, 8.4 km from the data room */
+  /* the data hall in HQ's basement (Level 5, work order 10): down the riser from the data room, under it */
+  hall: { data: 30, svc: 40, c2: 48, bench: 60, c3: 62, office: 76, c4: 78, train: 92, acomms: 205, class: 216, bcomms: 8420, boffice: 8432, scomms: 8458, sfloor: 8466 },
   bcomms: { data: 8400, boffice: 12, scomms: 38, sfloor: 46 }, scomms: { data: 8438, boffice: 46, sfloor: 10 }, sfloor: { data: 8446, boffice: 52 }, class: { data: 196, svc: 206, c2: 221, bench: 231, c3: 236, office: 246, c4: 251, train: 261 } };
 /* the fibre a run between two rooms is laid on, where it isn't the office's OM2 multimode: the duct to the Annex carries OS2 single-mode */
 export const CAMPUS_FIBRE = { "acomms|data": { fiber: "SMF", jacket: "OS2 9/125 µm SINGLE-MODE", extra: 0 }, "bcomms|data": { fiber: "SMF", jacket: "OS2 9/125 µm SINGLE-MODE · LEASED PAIR", extra: 0 } };
@@ -79,6 +81,12 @@ export const CAMPUS_LAYOUT = {
      terminal, the firewall left of the edge router and the web server left of it; on the floor plan in the data room's two free places */
   fw: { x: 420, y: -60, lab: "right", px: 700, py: 110, room: "data" }, web: { x: 120, y: -60, lab: "right", px: 700, py: 205, room: "data" },   /* on the floor plan a column of their own: the data room is drawn wider once the firewall is out of its box */   /* provider B's fibre terminal on the data room's wall (Level 5, work order 5): above the edge router on the logical diagram (it grows upward for it), on the data room's top strip on the plan */
   srt: { x: 0, y: 1650, lab: "right", px: 150, py: 1575, room: "scomms" }, ssw: { x: 380, y: 1770, px: 150, py: 1665, room: "scomms" }, spc1: { x: 660, y: 1700, px: 600, py: 1600, room: "sfloor" },   /* the repair shop next door to the branch (Level 5, work order 4) */
+  /* the data hall in HQ's basement (Level 5, work order 10): on the logical diagram a block of its own under the shop's, the spines above,
+     each leaf under them with its host beneath it; on the floor plan a band of its own under the shop's: the spines' rack in the middle, each
+     leaf at the top of its own rack with its host below it */
+  spine1: { x: 300, y: 2020, lab: "left", px: 470, py: 1845, room: "hall" }, spine2: { x: 760, y: 2020, lab: "right", px: 730, py: 1845, room: "hall" },
+  leaf1: { x: 120, y: 2190, lab: "right", px: 340, py: 1950, room: "hall" }, leaf2: { x: 500, y: 2190, lab: "right", px: 600, py: 1950, room: "hall" }, leaf3: { x: 880, y: 2190, lab: "right", px: 860, py: 1950, room: "hall" },
+  hv1: { x: 120, y: 2330, lab: "right", px: 220, py: 2050, room: "hall" }, hv2: { x: 500, y: 2330, lab: "right", px: 480, py: 2050, room: "hall" }, hv3: { x: 880, y: 2330, lab: "right", px: 740, py: 2050, room: "hall" },
   /* CP-15's switch on the bench, nobody's records: on the floor plan only, at the bench's far end */
   dsw: { px: 900, py: 420, room: "bench" }
 };
@@ -102,7 +110,7 @@ export function addDeskSwitch(sim, kind) {
   L.dsw = "bench"; sim.arp.dsw = {};
   net.extra.stray = { dev: "dsw", moves: moves, leads: leads, take: kind === "customer" ? "Take the customer's switch off the network: bench PC 1's cable back in" : "Take the desk switch away: each bench PC's cable back in" };
 }
-export const CAMPUS_ROOM_BOX = { data: [30, 30, 560, 345], svc: [560, 30, 980, 345], c2: [30, 365, 260, 545], bench: [260, 365, 980, 545], c3: [30, 565, 260, 745], office: [260, 565, 980, 745], c4: [30, 765, 330, 945], train: [330, 765, 980, 945], acomms: [30, 985, 400, 1205], class: [400, 985, 980, 1205], bcomms: [30, 1245, 400, 1465], boffice: [400, 1245, 980, 1465], scomms: [30, 1505, 400, 1725], sfloor: [400, 1505, 980, 1725] };   /* the shop next door, below the branch (Level 5, work order 4) */   /* the branch's band, below the Annex (Level 5) */   /* the Annex's band, below the main building (work order 8) */
+export const CAMPUS_ROOM_BOX = { data: [30, 30, 560, 345], svc: [560, 30, 980, 345], c2: [30, 365, 260, 545], bench: [260, 365, 980, 545], c3: [30, 565, 260, 745], office: [260, 565, 980, 745], c4: [30, 765, 330, 945], train: [330, 765, 980, 945], acomms: [30, 985, 400, 1205], class: [400, 985, 980, 1205], bcomms: [30, 1245, 400, 1465], boffice: [400, 1245, 980, 1465], scomms: [30, 1505, 400, 1725], sfloor: [400, 1505, 980, 1725], hall: [30, 1765, 980, 2115] };   /* the data hall, in HQ's basement (Level 5, work order 10) */   /* the shop next door, below the branch (Level 5, work order 4) */   /* the branch's band, below the Annex (Level 5) */   /* the Annex's band, below the main building (work order 8) */
 const swMac = function (hi, lo) { return "00e0.4c" + hi.toString(16).padStart(2, "0") + "." + lo.toString(16).padStart(4, "0"); };
 const run = function (sw, lines) { const S = session(sw); ["", "enable", "configure terminal"].concat(lines, ["end", "copy running-config startup-config", ""]).forEach(function (l) { exec(S, l); }); return sw; };
 
@@ -459,3 +467,34 @@ export function cloudKit(net) {
   net.devices.fsrv.lx.cloud = true;   /* the provider's command-line tool, signed in for the network team */
 }
 
+/* the data hall (Level 5, work order 10): Rafiki's starts hosting customers' servers. The basement under HQ is fitted out as a small data hall;
+   most of its traffic will run server to server (east-west), so it's built as a spine and leaf: two spine switches, three leaf (top-of-rack)
+   switches, every leaf joined to both spines and nothing across a tier, every link routed (no spanning tree to block a path, every path in use,
+   OSPF sharing the load over equal-cost paths). Leaf 1 is the border leaf: a routed link of its own up the riser to core switch 1's spare port
+   22, the next /30 of the core's block (after the branch's tunnel). The five switches are in their boxes (MSW-3900X, the campus's layer 3
+   model); the three VM hosts (Ubuntu rack servers) were racked by the installer, one at the foot of each leaf's rack, set up from the records:
+   each on its leaf's server network, its leaf the gateway. The records: each fabric link's /30 from 10.b.253.0/24 (the spine the first usable
+   address, the leaf the second), each leaf's server network (10.b.201 to 203, a /24 each, its leaf on the first address), the names, the
+   ports. Their own random stream, so every other part of the campus is drawn as before */
+export const DC_SPINES = ["spine1", "spine2"], DC_LEAVES = ["leaf1", "leaf2", "leaf3"], DC_HOSTS = ["hv1", "hv2", "hv3"];
+export function dcKit(net) {
+  const p = net.plan, D = net.devices, r = rng(net.seed ^ 0xdc10), b = p.vlans.svc.net.split(".")[1], f = "10." + b + ".253.", lk = "10." + b + ".255.", M30 = "255.255.255.252";
+  const links = [];
+  DC_SPINES.forEach(function (s, i) { DC_LEAVES.forEach(function (l, j) { const n = 4 * (3 * i + j);
+    links.push({ id: "c-dc-s" + (i + 1) + "l" + (j + 1), a: s, ap: String(j + 1), b: l, bp: String(23 + i), net: f + n, ia: f + (n + 1), ib: f + (n + 2), mask: M30, da: "LEAF" + (j + 1), db: "SPINE" + (i + 1) }); }); });
+  const border = { id: "c-dc-border", a: "core1", ap: "22", b: "leaf1", bp: "22", net: lk + "52", ia: lk + "53", ib: lk + "54", mask: M30, da: "DC-LEAF1", db: "CORE1" };
+  const srv = DC_LEAVES.map(function (l, j) { const pre = "10." + b + "." + (201 + j) + "."; return { leaf: l, port: "1", host: DC_HOSTS[j], name: "rit-hv" + (j + 1), net: pre + "0", mask: "255.255.255.0", gw: pre + "1", ip: pre + "10", desc: "HV" + (j + 1) }; });
+  p.dc = { sw: { spine1: { host: "RIT-SPINE1" }, spine2: { host: "RIT-SPINE2" }, leaf1: { host: "RIT-LEAF1" }, leaf2: { host: "RIT-LEAF2" }, leaf3: { host: "RIT-LEAF3" } },
+    fabric: { block: f + "0", mask: "255.255.255.0" }, links: links, border: border, srv: srv, up: ["23", "24"], area: 0 };
+  const sw = function (id, label, lo, where) { D[id] = { id: id, kind: "mswitch", label: label, sub: "MSW-3900X", on: true, boxed: true, fixed: ["hall", where], mac: swMac(0x70, lo), sw: newSwitch({ l3: true, mac: swMac(0x70, lo) }) }; };
+  sw("spine1", "Spine switch 1", 0x0001, "in the data hall's middle rack"); sw("spine2", "Spine switch 2", 0x0002, "in the data hall's middle rack");
+  DC_LEAVES.forEach(function (l, j) { sw(l, "Leaf switch " + (j + 1), 0x0011 + j, "at the top of rack " + (j + 1) + " in the data hall"); });
+  srv.forEach(function (S, j) {
+    const nic = function (n, cfg) { return { name: n, type: "eth", port: n, mac: mac(r), desc: "Gigabit Ethernet port " + n.slice(-1), cfg: cfg, lease: null, apipa: null, mtu: 1500 }; };
+    D[S.host] = { id: S.host, kind: "server", label: "VM host " + (j + 1), sub: S.ip, on: true, os: "linux", host: S.name, fixed: ["hall", "at the foot of rack " + (j + 1) + " in the data hall"],
+      ifaces: [nic("eno1", { mode: "static", ip: S.ip, mask: S.mask, gw: S.gw, dns: p.dns.slice() }), nic("eno2", { mode: "none" })],
+      lx: { users: { [p.srv.user]: p.srv.pw }, netplan: { eno1: { addr: S.ip + "/24", gw: S.gw, dns: p.dns.slice() } } } };
+  });
+  DC_SPINES.concat(DC_LEAVES, DC_HOSTS).forEach(function (id) { net.rooms[id] = "hall"; });
+  net.roomNames.hall = "Data hall (basement)";
+}

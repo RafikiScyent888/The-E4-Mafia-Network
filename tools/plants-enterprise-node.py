@@ -13,6 +13,7 @@ OS = "js/net/ospf.js"
 FWC, WEB = "js/net/fwcli.js", "js/net/web.js"
 VPN = "js/net/vpn.js"
 CLOUD = "js/net/cloud.js"
+CB, L3, CAMPUS = "js/build/campus.js", "js/net/l3.js", "js/net/campus.js"
 PLANTS = [
  # EN-J1's lines: every cause, each must be the one a wrong way stops at
  ("EN-J1: serve: chrony stopped passes", E, 'C("stopped", !up, "chrony isn', 'C("stopped", false, "chrony isn'),
@@ -408,6 +409,45 @@ PLANTS = [
  ('EN-J9: curl answered by the cloud as a whole', WEB, 'd = rt.cloudDev || sim.d[who];', 'd = sim.d[who];'),
  ('EN-J9: cloudctl working with no way out', LX, 'api: !rt || (!rt.fail && !!rt.internet)', 'api: true'),
  ("EN-J9: a static route can't leave by a tunnel", RT, 'const f = rtName(a, 2) || tunName(a, 2);', 'const f = rtName(a, 2);'),
+ # EN-J10's lines: every cause the tests reach, each must be the one a wrong way stops at
+ ('EN-J10: rack: spine passes', E, 'C("spine", !!s, (s ? Cap(dcSay(sim, s)) : "A spine switch") + " is still in its box"', 'C("spine", false, (s ? Cap(dcSay(sim, s)) : "A spine switch") + " is still in its box"'),
+ ('EN-J10: setup: boxed passes', E, 'C("boxed", !!box, (box ? Cap(dcSay(sim, box)) : "A switch") + " is still in its box: t', 'C("boxed", false, (box ? Cap(dcSay(sim, box)) : "A switch") + " is still in its box: t'),
+ ('EN-J10: setup: name passes', E, 'C("name", !!n, W(n, "A switch") + " isn\'t named as the records say", "Each is named', 'C("name", false, W(n, "A switch") + " isn\'t named as the records say", "Each is named'),
+ ('EN-J10: setup: routing passes', E, 'C("routing", !!r, W(r, "A switch") + " doesn\'t route: a layer 3 switch routes only onc', 'C("routing", false, W(r, "A switch") + " doesn\'t route: a layer 3 switch routes only onc'),
+ ('EN-J10: setup: spare passes', E, 'C("spare", !!sp, W(sp, "A switch") + " has a port with nothing on it left open (port ', 'C("spare", false, W(sp, "A switch") + " has a port with nothing on it left open (port '),
+ ('EN-J10: cabled: boxed passes', E, 'C("boxed", !!box, (box ? Cap(dcSay(sim, box)) : "A switch") + " is still in its box: n', 'C("boxed", false, (box ? Cap(dcSay(sim, box)) : "A switch") + " is still in its box: n'),
+ ('EN-J10: cabled: across passes', E, 'C("across", !!across, across ? "A cable joins " + dcSay(sim, across.a.dev) + " to " + dcSa', 'C("across", false, across ? "A cable joins " + dcSay(sim, across.a.dev) + " to " + dcSa'),
+ ('EN-J10: cabled: miss passes', E, 'C("miss", !!miss, miss ? Cap(dcSay(sim, miss.b)) + " isn\'t joined to " + dcSay(sim, mi', 'C("miss", false, miss ? Cap(dcSay(sim, miss.b)) + " isn\'t joined to " + dcSay(sim, mi'),
+ ('EN-J10: cabled: ports passes', E, 'C("ports", !!wrong, wrong ? "The run between " + dcSay(sim, wrong.a) + " and " + dcSay(s', 'C("ports", false, wrong ? "The run between " + dcSay(sim, wrong.a) + " and " + dcSay(s'),
+ ('EN-J10: cabled: border passes', E, 'C("border", !bc, "The border leaf isn\'t joined to core switch 1: the hall is cut off ', 'C("border", false, "The border leaf isn\'t joined to core switch 1: the hall is cut off '),
+ ('EN-J10: cabled: hports passes', E, 'C("hports", !!hw, (hw ? Cap(dcSay(sim, hw.host)) : "A VM host") + "\'s cable isn\'t on t', 'C("hports", false, (hw ? Cap(dcSay(sim, hw.host)) : "A VM host") + "\'s cable isn\'t on t'),
+ ('EN-J10: cabled: down passes', E, 'C("down", !!down, down ? "The run between " + dn + " has no link: a port at one end is', 'C("down", false, down ? "The run between " + dn + " has no link: a port at one end is'),
+ ('EN-J10: routed: boxed passes', E, 'C("boxed", !!box, (box ? Cap(dcSay(sim, box)) : "A switch") + " is still in its box", ', 'C("boxed", false, (box ? Cap(dcSay(sim, box)) : "A switch") + " is still in its box", '),
+ ('EN-J10: routed: sw passes', E, 'C("sw", !!sw, at(sw, "A port the records route") + " is still a switch port: every', 'C("sw", false, at(sw, "A port the records route") + " is still a switch port: every'),
+ ('EN-J10: routed: ip passes', E, 'C("ip", !!ip, at(ip, "A routed port") + " isn\'t on the records\' address and mask" ', 'C("ip", false, at(ip, "A routed port") + " isn\'t on the records\' address and mask" '),
+ ('EN-J10: routed: desc passes', E, 'C("desc", !!de, at(de, "A routed port") + " isn\'t described as the records say", "Ev', 'C("desc", false, at(de, "A routed port") + " isn\'t described as the records say", "Ev'),
+ ('EN-J10: srvnet: noadv passes', E, 'C("noadv", !!noadv, (noadv ? Cap(dcSay(sim, noadv.leaf)) + "\'s server network (" + noadv', 'C("noadv", false, (noadv ? Cap(dcSay(sim, noadv.leaf)) + "\'s server network (" + noadv'),
+ ('EN-J10: srvnet: hello passes', E, 'C("hello", !!hello, (hello ? Cap(dcSay(sim, hello.leaf)) + "\'s port " + hello.port : "A ', 'C("hello", false, (hello ? Cap(dcSay(sim, hello.leaf)) + "\'s port " + hello.port : "A '),
+ ('EN-J10: srvnet: learn passes', E, 'C("learn", !noadv && !!learn, "Core switch 1 hasn\'t learned " + (learn ? learn.net : "a server net', 'C("learn", false, "Core switch 1 hasn\'t learned " + (learn ? learn.net : "a server net'),
+ ('EN-J10: ecmp: none passes', E, 'C("none", !!none, Cap(say(none)) + ": no route at all", "Every leaf has a route to eve', 'C("none", false, Cap(say(none)) + ": no route at all", "Every leaf has a route to eve'),
+ ('EN-J10: ecmp: static passes', E, 'C("static", !!st, Cap(say(st)) + " goes by a static route: it beats OSPF (distance 1 a', 'C("static", false, Cap(say(st)) + " goes by a static route: it beats OSPF (distance 1 a'),
+ ('EN-J10: ecmp: one passes', E, 'C("one", !!one, Cap(say(one)) + " goes one way only: the two uplinks don\'t both reac', 'C("one", false, Cap(say(one)) + " goes one way only: the two uplinks don\'t both reac'),
+ ('EN-J10: reach: gw passes', E, 'C("gw", !!gw, Cap(h(gw, "a VM host")) + " gets no answer from its gateway (" + (gw', 'C("gw", false, Cap(h(gw, "a VM host")) + " gets no answer from its gateway (" + (gw'),
+ ('EN-J10: reach: pair passes', E, 'C("pair", !!pr, pr ? Cap(dcSay(sim, pr[0].host)) + " gets no answer from " + dcSay(s', 'C("pair", false, pr ? Cap(dcSay(sim, pr[0].host)) + " gets no answer from " + dcSay(s'),
+ ('EN-J10: reach: fsrv passes', E, 'C("fsrv", !!fs, Cap(h(fs, "a VM host")) + " gets no answer from the file server (" +', 'C("fsrv", false, Cap(h(fs, "a VM host")) + " gets no answer from the file server (" +'),
+ ('EN-J10: spine: now passes', E, 'C("now", !!now, "The hosts don\'t all reach each other yet, with both spines on: a sp', 'C("now", false, "The hosts don\'t all reach each other yet, with both spines on: a sp'),
+ ('EN-J10: spine: s1 passes', E, 'C("s1", !!r[0], say(r[0], "spine switch 1"), "With spine switch 1 off, every host st', 'C("s1", false, say(r[0], "spine switch 1"), "With spine switch 1 off, every host st'),
+ # EN-J10's engine and the campus's neighbour causes it shares: equal-cost paths kept and shown, a cost honoured, a spine's failure tried, the hall's records
+ ("EN-J10: the fabric's OSPF neighbours: proc passes", CB, 'C("proc", !!noProc, (noProc ? Cap(sayOf(sim, noProc.id)) : "A router") + " doesn\'t run OSPF"', 'C("proc", false, (noProc ? Cap(sayOf(sim, noProc.id)) : "A router") + " doesn\'t run OSPF"'),
+ ("EN-J10: the fabric's OSPF neighbours: net passes", CB, 'C("net", !noProc && !down && !!noNet, ', 'C("net", false, '),
+ ("EN-J10: the fabric's OSPF neighbours: passive passes", CB, 'C("passive", !noProc && !noNet && !!pas, ', 'C("passive", false, '),
+ ('EN-J10: saved: an unsaved switch passes', E, 'return C("unsaved-" + id, unsaved(sim.d[id].sw), Cap(dcSay(sim, id))', 'return C("unsaved-" + id, false, Cap(dcSay(sim, id))'),
+ ("EN-J10: a spine's failure never tried", E, 'const s2 = copy5(sim), b4 = s2.links(); s2.net.devices[id].on = false; s2.relink(b4); return s2;', 'return copy5(sim);'),
+ ('EN-J10: only one of the equal-cost paths kept', OS, 'r.paths = r.paths.sort(byNh).slice(0, MAXPATHS);', 'r.paths = r.paths.sort(byNh).slice(0, 1);'),
+ ('EN-J10: show ip route on a switch without its equal-cost paths', L3, '    (t.paths || []).slice(1).forEach(function (h) { L.push(" ".repeat(9 + (t.net + len).length + 1) + "[" + t.ad + "/" + (t.metric || 0) + "] via " + h.nh + ", " + h.iface); });', ''),
+ ('EN-J10: ip ospf cost ignored on a routed port', SW, 'return ifSet(S, function (r) { r.ospfCost = +a[0]; }); }],', 'return ifSet(S, function (r) { }); }],'),
+ ("EN-J10: the fabric's two spines on the same /30s", CAMPUS, 'const n = 4 * (3 * i + j);', 'const n = 4 * j;'),
+ ("EN-J10: the hall's hosts set up with a gateway nothing answers at", CAMPUS, 'nic("eno1", { mode: "static", ip: S.ip, mask: S.mask, gw: S.gw, dns: p.dns.slice() })', 'nic("eno1", { mode: "static", ip: S.ip, mask: S.mask, gw: S.net.replace(/\\.0$/, ".254"), dns: p.dns.slice() })'),
 ]
 only = sys.argv[1:]
 bad = 0

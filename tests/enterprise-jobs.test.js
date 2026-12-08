@@ -1143,3 +1143,118 @@ test("the campus's records: no two of its networks overlap, on any of the three 
   }
   assert.equal(sets.size, 3, "the three campuses cover the three VLAN sets");
 });
+
+/* ---------------------------------------------------------------- EN-J10, the data hall's spine and leaf */
+const EJ10 = ENTERPRISE_JOBS.find((d) => d.id === "EN-J10");
+const solve10 = (J, swap) => { const acts = EJ10.solve(J.v); return swap ? swap(acts) : acts; };
+/* a switch's console session in the walk-through: from its console cable going in to the next cable taken out or laid */
+const conAt10 = (acts, id) => { const st = acts.findIndex((x) => x.t === "lay" && x.b && x.b.dev === id && x.b.port === "CONSOLE"); let en = st + 1; while (en < acts.length && acts[en].t === "cmd") en++; return [st + 1, en]; };
+/* one line of that session swapped (null: left out), the first after `after` if given */
+const conSwap10 = (id, from, to, after) => (acts) => { const [a, e] = conAt10(acts, id), out = acts.slice(); let from0 = a; if (after) { from0 = out.findIndex((x, k) => k >= a && k < e && x.line === after); assert.ok(from0 >= 0, id + " has no line " + after); }
+  const i = out.findIndex((x, k) => k >= from0 && k < e && x.line === from); assert.ok(i >= 0, id + " has no line " + from); if (to == null) out.splice(i, 1); else out.splice(i, 1, ...[].concat(to).map((l) => Object.assign({}, out[i], { line: l }))); return out; };
+const conAdd10 = (id, after, lines) => (acts) => { const [a, e] = conAt10(acts, id), i = acts.findIndex((x, k) => k >= a && k < e && x.line === after); assert.ok(i >= 0, id + " has no line " + after); return acts.slice(0, i + 1).concat(lines.map((l) => Object.assign({}, acts[i], { line: l })), acts.slice(i + 1)); };
+const conDrop10 = (id, re, n) => (acts) => { const [a, e] = conAt10(acts, id), i = acts.findIndex((x, k) => k >= a && k < e && re.test(x.line)); assert.ok(i >= 0, id + " has no line like " + re); const out = acts.slice(); out.splice(i, n); return out; };
+/* a cable laid elsewhere (same number of cables laid, so the console cable keeps its number) */
+const laySwap10 = (A, B0, A2, B2) => (acts) => acts.map((x) => (x.t === "lay" && x.a.dev === A.dev && x.a.port === A.port && x.b.dev === B0.dev && x.b.port === B0.port ? Object.assign({}, x, { a: A2, b: B2 }) : x));
+const pull10 = (a, b) => (J) => { const c = J.sim.net.cables.find((k) => k.kind === "cat6" && [k.a.dev, k.b.dev].sort().join() === [a, b].sort().join()); B.act(J, { t: "pull", cable: c.id }); };
+
+test("EN-J10 starts with its work still to do, for the real reason; the walk-through passes every line", () => {
+  for (const s of seeds.slice(0, Math.max(1, N - 1))) {
+    let J = B.open(EJ10, s), c = B.check(J);
+    for (const r of c.res) { if (EJ10.already.indexOf(r.id) >= 0) assert.ok(r.ok, s + " " + r.id + " met before any work: " + r.ev); else { assert.equal(r.ok, false, s + " " + r.id); assert.ok(r.ev && r.ev.length > 10); } }
+    for (const [id, cause] of [["rack", "spine"], ["setup", "boxed"], ["cabled", "boxed"], ["routed", "boxed"], ["ospf", "proc"], ["srvnet", "noadv"], ["ecmp", "none"], ["reach", "gw"], ["spine", "now"]]) assert.equal(line(J, id).cause, cause, s + " " + id);
+    J = B.open(EJ10, s); run(J, EJ10.solve(J.v)); c = B.check(J);
+    for (const r of c.res) assert.ok(r.ok, s + " " + r.id + " not met after the walk-through: " + r.ev);
+    assert.equal(J.done, true);
+  }
+});
+
+test("EN-J10: the gear's own view: two equal paths on every leaf, three neighbours on each spine, the hosts' pings, the campus's route to the hall", () => {
+  const s = seeds[0], J = B.open(EJ10, s); run(J, EJ10.solve(J.v)); const p = J.v.plan, P = p.dc, esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), D = (d, l) => (B.act(J, { t: "cmd", dev: d, line: l }) || {}).out || "";
+  /* leaf switch 2, by SSH at its end of its link to spine switch 1: leaf 1's and leaf 3's networks each by both spines, at the same cost */
+  const l2 = P.links.find((l) => l.a === "spine1" && l.b === "leaf2"), s1l2 = l2.ia, s2l2 = P.links.find((l) => l.a === "spine2" && l.b === "leaf2").ia;
+  const [rt, nb, ib] = sshOn(J, l2.ib, ["show ip route", "show ip ospf neighbor", "show ip interface brief"]);
+  for (const S of [P.srv[0], P.srv[2]]) assert.match(rt, new RegExp("^O\\s+" + esc(S.net) + "/24 \\[110/(\\d+)\\] via " + esc(s1l2) + ", GigabitEthernet0/23\\n\\s+\\[110/\\1\\] via " + esc(s2l2) + ", GigabitEthernet0/24$", "m"), "leaf 2 to " + S.net + ": two equal paths");
+  assert.match(rt, new RegExp("^C\\s+" + esc(P.srv[1].net) + "/24 is directly connected, GigabitEthernet0/1$", "m"));
+  assert.equal((nb.match(/FULL/g) || []).length, 2, "leaf 2: both spines FULL"); assert.match(ib, /GigabitEthernet0\/1\s+\S+\s+YES\s+\S+\s+up\s+up/);
+  /* spine switch 1: its three leaves; the border leaf's neighbour on core switch 1 */
+  const [sn] = sshOn(J, l2.ia, ["show ip ospf neighbor"]); assert.equal((sn.match(/FULL/g) || []).length, 3, "spine 1: three leaves FULL");
+  const [cr] = sshOn(J, gearAddr(p, "core1"), ["show ip route ospf"]);
+  for (const S of P.srv) assert.match(cr, new RegExp("^O\\s+" + esc(S.net) + "/24 .* via " + esc(P.border.ib) + ", GigabitEthernet0/22$", "m"), "core switch 1 learns " + S.net + " through the border");
+  /* on VM host 3's console: its gateway, VM host 1, the file server */
+  ["", p.srv.user, p.srv.pw].forEach((l) => D("hv3", l));
+  assert.match(D("hv3", "ping -c 2 " + P.srv[2].gw), /2 received/); assert.match(D("hv3", "ping -c 2 " + P.srv[0].ip), /2 received/); assert.match(D("hv3", "ping -c 2 " + p.srv.fsrv.ip), /2 received/);
+  assert.match(D("hv3", "ip route"), new RegExp("^default via " + esc(P.srv[2].gw) + " dev eno1", "m"));
+  /* from the service desk: tracert to VM host 2 goes core switch 1, the border leaf, a spine, leaf 2 */
+  const tr = D("sd1", "tracert -d " + P.srv[1].ip); assert.match(tr, new RegExp(esc(P.border.ib))); assert.match(tr, new RegExp(esc(P.srv[1].ip) + "\\s*$", "m"));
+  /* a spine's fabric ports shut, as a maintenance window takes it out: leaf 2 down to one path, the hosts still reach each other; opened again, two */
+  sshOn(J, l2.ia, ["configure terminal", "interface range gi0/1 - 3", "shutdown", "end"]);
+  /* the whole table (the switch has no show ip route <network>: typed, it says "% Invalid input", which a doesNotMatch alone would pass) */
+  const [rt1] = sshOn(J, s2l2.replace(/\d+$/, (x) => String(+x + 1)), ["show ip route"]);
+  assert.match(rt1, new RegExp("^O\\s+" + esc(P.srv[0].net) + "/24 \\[110/\\d+\\] via " + esc(s2l2) + ", GigabitEthernet0/24$", "m"), "spine 1 out: leaf 2's one path left to " + P.srv[0].net + ", through spine 2");
+  assert.doesNotMatch(rt1, new RegExp("via " + esc(s1l2) + ",")); assert.match(D("hv3", "ping -c 2 " + P.srv[0].ip), /2 received/, "spine 1 out: still through spine 2");
+  assert.equal(line(J, "ecmp").cause, "one"); assert.equal(line(J, "spine").cause, "s2", "spine 1 still shut: the check's own try of spine 2 off leaves nothing between the leaves");
+  /* opened again from spine 1's console (over SSH the shut ports were the way in): both paths back, the spine line met again */
+  const C1 = (l) => B.act(J, { t: "cmd", dev: "tech", line: l, cli: true });
+  B.act(J, { t: "place", dev: "tech", room: "hall" }); B.act(J, { t: "lay", a: { dev: "tech", port: "USB-C" }, b: { dev: "spine1", port: "CONSOLE" } });
+  ["", p.console, "enable", p.secret, "configure terminal", "interface range gi0/1 - 3", "no shutdown", "end"].forEach(C1);
+  assert.equal(line(J, "ecmp").cause, null); assert.equal(line(J, "spine").cause, null);
+});
+
+test("EN-J10: the tempting wrong ways each fail their own line for their own cause", () => {
+  const s = seeds[0], o = () => B.open(EJ10, s), p = o().v.plan, P = p.dc, S = P.srv, Bd = P.border, w = (f, after) => { const J = o(); run(J, solve10(J, f)); if (after) after(J); return J; };
+  const L = (a, b) => P.links.find((l) => l.a === a && l.b === b), ipl = (l, end) => "ip address " + (end === "a" ? l.ia : l.ib) + " " + l.mask;
+  const cases = [
+    ["a cable between two leaves as well", null, (J) => B.act(J, { t: "lay", a: { dev: "leaf1", port: "20" }, b: { dev: "leaf2", port: "20" } }), "cabled", "across"],
+    ["leaf 3 never joined to spine 2", null, pull10("spine2", "leaf3"), "cabled", "miss"],
+    ["leaf 1's two uplinks swapped at the spines", (a) => laySwap10({ dev: "spine2", port: "1" }, { dev: "leaf1", port: "24" }, { dev: "spine2", port: "1" }, { dev: "leaf1", port: "23" })(laySwap10({ dev: "spine1", port: "1" }, { dev: "leaf1", port: "23" }, { dev: "spine1", port: "1" }, { dev: "leaf1", port: "24" })(a)), null, "cabled", "ports"],
+    ["the border never cabled", null, pull10("core1", "leaf1"), "cabled", "border"],
+    ["core switch 1's port 22 left shut", conSwap10("core1", "no shutdown", null), null, "cabled", "down"],
+    ["VM host 2 on its leaf's port 2", laySwap10({ dev: "leaf2", port: "1" }, { dev: "hv2", port: "eno1" }, { dev: "leaf2", port: "2" }, { dev: "hv2", port: "eno1" }), null, "cabled", "hports"],
+    ["spine 1 named differently", conSwap10("spine1", "hostname " + P.sw.spine1.host, "hostname RIT-SPINE-01"), null, "setup", "name"],
+    ["leaf 3 never routing", conSwap10("leaf3", "ip routing", null), null, "setup", "routing"],
+    ["spine 2's spare ports left open", conDrop10("spine2", /^interface range /, 3), null, "setup", "spare"],
+    ["leaf 3's uplink to spine 2 left a switch port", conSwap10("leaf3", "no switchport", null, "interface gi0/24"), null, "routed", "sw"],
+    ["spine 1 and leaf 2 on each other's addresses", (a) => conSwap10("leaf2", ipl(L("spine1", "leaf2"), "b"), ipl(L("spine1", "leaf2"), "a"))(conSwap10("spine1", ipl(L("spine1", "leaf2"), "a"), ipl(L("spine1", "leaf2"), "b"))(a)), null, "routed", "ip"],
+    ["leaf 2's uplink to spine 1 not described", conSwap10("leaf2", "description SPINE1", null, "interface gi0/23"), null, "routed", "desc"],
+    ["leaf 1's border link left out of OSPF", conSwap10("leaf1", "network " + Bd.net + " 0.0.0.3 area 0", null), null, "ospf", "net"],
+    ["leaf 2 passive everywhere", conAdd10("leaf2", "router ospf 1", ["passive-interface default"]), null, "ospf", "passive"],
+    ["leaf 2's server network never in OSPF", conSwap10("leaf2", "network " + S[1].net + " 0.0.0.255 area 0", null), null, "srvnet", "noadv"],
+    ["leaf 1 says hello to its host", conSwap10("leaf1", "passive-interface gi0/1", null), null, "srvnet", "hello"],
+    ["a cost on one of leaf 2's uplinks", conAdd10("leaf2", ipl(L("spine2", "leaf2"), "b"), ["ip ospf cost 10"]), null, "ecmp", "one"],
+    ["a static route on leaf 3 for leaf 1's servers", conAdd10("leaf3", "ip routing", ["ip route " + S[0].net + " " + S[0].mask + " " + L("spine1", "leaf3").ia]), null, "ecmp", "static"],
+    ["spine 2 never saved", conSwap10("spine2", "copy running-config startup-config", null), null, "saved", "unsaved-spine2"],
+    ["core switch 1 never saved", conSwap10("core1", "copy running-config startup-config", null), null, "saved", "unsaved-core1"]
+  ];
+  for (const [name, f, after, id, cause] of cases) { const J = w(f, after); assert.equal(line(J, id).cause, cause, name + ": " + line(J, id).ev); }
+  /* what each of those does to the traffic and the paths: the student's own tests show it */
+  { const J = w(null, pull10("spine2", "leaf3")); assert.equal(line(J, "ecmp").cause, "one"); assert.equal(line(J, "spine").cause, "s1", "leaf 3 on spine 1 alone: spine 1 off cuts it off"); assert.equal(line(J, "reach").cause, null); }
+  { const J = w(null, pull10("core1", "leaf1")); assert.equal(line(J, "reach").cause, "fsrv"); assert.equal(line(J, "srvnet").cause, "learn"); }
+  { const J = w(conSwap10("leaf2", "network " + S[1].net + " 0.0.0.255 area 0", null)); assert.equal(line(J, "reach").cause, "pair"); }
+  { const J = w(conAdd10("leaf2", ipl(L("spine2", "leaf2"), "b"), ["ip ospf cost 10"])); for (const id of ["reach", "spine", "ospf"]) assert.equal(line(J, id).cause, null, "a cost on one uplink: only the shared paths are lost (" + id + ")"); }
+  { const J = w(conSwap10("leaf1", "network " + Bd.net + " 0.0.0.3 area 0", null)); assert.equal(line(J, "reach").cause, "fsrv"); }
+});
+
+test("EN-J10: other right ways pass: a network statement per link, passive by default with the uplinks opened, core switch 1 done first", () => {
+  const s = seeds[0], o = () => B.open(EJ10, s), P = o().v.plan.dc;
+  const perLink = (a) => { let out = a; for (const id of ["spine1", "spine2", "leaf1", "leaf2", "leaf3"]) { const mine = P.links.filter((l) => l.a === id || l.b === id); out = conSwap10(id, "network " + P.fabric.block + " 0.0.0.255 area 0", mine.map((l) => "network " + l.net + " 0.0.0.3 area 0"))(out); } return out; };
+  const pasDef = (a) => { let out = a; for (const id of ["leaf1", "leaf2", "leaf3"]) out = conSwap10(id, "passive-interface gi0/1", ["passive-interface default", "no passive-interface gi0/23", "no passive-interface gi0/24"].concat(id === "leaf1" ? ["no passive-interface gi0/22"] : []))(out); return out; };
+  for (const f of [perLink, pasDef]) { const J = o(); run(J, solve10(J, f)); for (const r of B.check(J).res) assert.ok(r.ok, r.id + ": " + r.ev); }
+  /* core switch 1's end of the border first, over SSH from the service desk, before anything in the hall is unpacked; then the hall, with no
+     trip back up to the data room */
+  const J = o(), a = solve10(J), p = J.v.plan, Bd = P.border, ci = a.findIndex((x) => x.t === "lay" && x.b && x.b.dev === "core1" && x.b.port === "CONSOLE");
+  const ssh = ["ssh " + p.user + "@" + gearAddr(p, "core1"), p.userPw, "enable", p.secret, "configure terminal", "interface gi0/" + Bd.ap, "description " + Bd.da, "no switchport", "ip address " + Bd.ia + " " + Bd.mask, "no shutdown", "end", "copy running-config startup-config", "", "exit"].map((l) => ({ t: "cmd", dev: "sd1", line: l }));
+  run(J, ssh.concat(a.slice(0, ci - 1))); for (const r of B.check(J).res) assert.ok(r.ok, "core first: " + r.id + ": " + r.ev);
+});
+
+test("EN-J10: rungs and the ladder; a saved job replays exactly; the help never names a password, an address or the fix", () => {
+  const J = B.open(EJ10, seeds[0]), p = J.v.plan, P = p.dc;
+  const texts = [].concat(...EJ10.reqs.map((q) => [q.text, q.rung1(J.v, J.sim), q.rung2(J.v, J.sim), q.ok(J.v, J.sim)]), [EJ10.mason]).map((x) => String(x).toLowerCase());
+  for (const t of texts) for (const bad of [p.secret, p.userPw, p.srv.pw, P.fabric.block, P.border.net, P.border.ia, P.border.ib].concat(P.srv.map((x) => x.net), P.links.map((l) => l.net), ["0.0.0.3", "0.0.0.255", "passive-interface", "ip routing", "no switchport", "ip ospf cost"]).map((x) => String(x).toLowerCase())) assert.ok(t.indexOf(bad) < 0, "names " + bad + ": " + t);
+  for (const q of EJ10.reqs) assert.ok(q.causes(J.sim, J.v).length >= 2, q.id + " has two causes or more, so the third rung can narrow");
+  for (const q of EJ10.reqs) for (const c of q.causes(J.sim, J.v)) assert.ok(c.text && c.text.length > 10 && c.not && c.not.length > 3, q.id + "/" + c.id + " has words of its own for the narrowed field");
+  const U = B.open(EJ10, seeds[0]); run(U, EJ10.solve(U.v));
+  for (const q of EJ10.reqs) for (const c of q.causes(U.sim, U.v)) assert.ok(c.text && c.text.length > 10 && c.not && c.not.length > 3, "done: " + q.id + "/" + c.id + " still has words of its own");
+  const R2 = B.restore(EJ10, JSON.parse(JSON.stringify(B.save(U))));
+  assert.equal(JSON.stringify(R2.sim.net), JSON.stringify(U.sim.net));
+});

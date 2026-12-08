@@ -121,12 +121,16 @@ const planRunsClear = (p) => p.evaluate(() => {
   /* and since 9 November 2026: no run along a wall for more than 80 units away from its ends (it reads as the wall: a crossing at
      a shallow angle is some way beside one, about 47 units at 10 degrees), and none behind a room's name (its plate hides the run) */
   const rooms = [...svg.querySelectorAll("text.rl")].map((t) => { const pl = t.previousElementSibling && t.previousElementSibling.classList.contains("lpbg") ? t.previousElementSibling : t; return { t, b: box(pl) }; });
+  /* (8 December 2026) and none under the data hall's riser tags (text.rtag): they belong to no device, so the name check above skipped them;
+     a run routed without them as obstacles could cross one (EN-J10's page plant). The branch's tags are drawn before the runs and aren't held. */
+  const tagsB = [...svg.querySelectorAll("text.rtag")].map((t) => ({ t, b: box(t) }));
   svg.querySelectorAll("path[data-ends]").forEach((pa) => {
     runs++; const ends = pa.dataset.ends.split(" "), L = pa.getTotalLength(), M = pa.getScreenCTM(), k = Math.hypot(M.a, M.b), hit = new Set();
     for (let s = 0; s <= 80; s++) { const d = L * s / 80, q = pa.getPointAtLength(d), pt = new DOMPoint(q.x, q.y).matrixTransform(M);
       TB.forEach((o) => { if (ends.indexOf(o.d) < 0 && inside(pt, o.b)) hit.add(o.d + "'s tile"); });
       NB.forEach((o) => { if (o.d && ends.indexOf(o.d) < 0 && inside(pt, o.b)) hit.add('"' + o.t.textContent + '"'); });
-      rooms.forEach((o) => { if (inside(pt, o.b)) hit.add("the room name \"" + o.t.textContent + '"'); }); }
+      rooms.forEach((o) => { if (inside(pt, o.b)) hit.add("the room name \"" + o.t.textContent + '"'); });
+      tagsB.forEach((o) => { if (inside(pt, o.b)) hit.add("the tag \"" + o.t.textContent + '"'); }); }
     /* the longest stretch beside a wall, sampled every 4 units (18 November 2026): it was every sample near any wall added up, 80 samples
        whatever the run's length, so the Annex's 1,600-unit duct counted every floor it crossed as 20 units along a wall (108 in all) */
     let along = 0, cur = 0; const N = Math.max(80, Math.ceil(L / 4));
@@ -3064,10 +3068,11 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
       const plan = await BJ(p, () => window.__e4b.T.sim.net.plan), S = plan.srv, fs = S.fsrv.ip, b16 = fs.split(".").slice(0, 2).join(".") + ".0.0/16";
       check((await BJ(p, () => window.__e4b.T.def.id)) === job && (await BJ(p, () => window.__e4b.T.seed)) === seed && /Level 5 · Enterprise/.test(await p.$eval("#labtitle", (n) => n.textContent)), tag + "opens the job on the campus asked for, under Level 5 · Enterprise");
       const lim = await p.$eval(".limits", (n) => n.textContent);
-      const MN = plan.mon || {}, BRn = plan.branch || {}, SHp = plan.shop || {}, BGn = plan.bgp || {}, FW = plan.fw || {}, VPn = plan.vpn || { C: {}, tun: {}, desc: {} }, RAn = plan.ra || { techs: [{}, {}] }, CLp = plan.cloud || { pub: {}, priv: {}, inside: {}, keys: [] };
+      const DCp = plan.dc || { sw: { spine1: {}, spine2: {}, leaf1: {}, leaf3: {} }, fabric: {}, border: {}, srv: [], links: [], up: [] }, MN = plan.mon || {}, BRn = plan.branch || {}, SHp = plan.shop || {}, BGn = plan.bgp || {}, FW = plan.fw || {}, VPn = plan.vpn || { C: {}, tun: {}, desc: {} }, RAn = plan.ra || { techs: [{}, {}] }, CLp = plan.cloud || { pub: {}, priv: {}, inside: {}, keys: [] };
       const need = job === "EN-J1" ? [plan.secret, plan.user, plan.userPw, S.user, S.pw, S.fsrv.host, fs, SV.CHRONY_CONF, SV.RSYSLOG_CONF, "/var/log/syslog", b16].concat(GEAR.map((id) => gearAddr(plan, id)))
         : job === "EN-J2" ? [plan.secret, plan.user, plan.userPw, S.user, S.pw, fs, MN.user, MN.group, MN.authPw, MN.privPw, MN.file, "port " + MN.src, "port " + MN.dst, "eno3", "/etc/snmp/snmptrapd.conf"].concat(GEAR.map((id) => gearAddr(plan, id)))
         : job === "EN-J3" ? [plan.secret, plan.console, plan.user, plan.userPw, plan.domain, S.user, S.pw, BRn.host, BRn.link.net + "/30", BRn.lan.gw, BRn.lan.net + "/24", BRn.hqDesc, BRn.brDesc, BRn.lanDesc, BRn.hqPort, BRn.lanPort, "port " + BRn.swPort, BRn.km + " km", DHm.CONF, "1000BASE-LX"]
+        : job === "EN-J10" ? [plan.secret, plan.console, plan.user, plan.userPw, plan.domain, S.user, S.pw, DCp.sw.spine1.host, DCp.sw.spine2.host, DCp.sw.leaf1.host, DCp.sw.leaf3.host, DCp.fabric.block + "/24", DCp.border.net + "/30", DCp.border.da, DCp.border.db, "port " + DCp.border.ap, "port " + DCp.up[0], "port " + DCp.up[1], "HV1"].concat(DCp.srv.map((x) => x.net + "/24"), DCp.srv.map((x) => x.name))
         : job === "EN-J9" ? [plan.secret, plan.user, plan.userPw, S.user, S.pw, fs, CLp.provider, "region " + CLp.region, CLp.vpc, CLp.cidr, CLp.pub.name, CLp.pub.cidr, CLp.priv.name, CLp.priv.cidr, CLp.igw, CLp.rtPub, CLp.rtPriv, CLp.sgWeb, CLp.sgDb, CLp.campus, String(CLp.dbPort), CLp.web, CLp.imgWeb, CLp.db, CLp.imgDb, CLp.vgw, CLp.cgw, CLp.vpn, "policy " + CLp.policy, CLp.ts, CLp.prof, CLp.desc, FW.out && FW.out.edgeIp, "cloudctl vpn config"]
         : job === "EN-J8" ? [plan.secret, plan.user, plan.userPw, RAn.pub, RAn.poolEnd, RAn.pool, RAn.start, RAn.end, RAn.split, RAn.gp, RAn.tg, "as " + RAn.alias, RAn.techs[0].user, RAn.techs[0].pw, RAn.techs[1].user, RAn.techs[1].pw, RAn.customer, FW.ins && FW.ins.ip, FW.out && FW.out.edgeIp, FW.out && FW.out.ip]
         : job === "EN-J7" ? [plan.secret, plan.user, plan.userPw, VPn.C.name, VPn.C.ours, VPn.C.mask, VPn.C.peer, VPn.C.port, VPn.desc.wan, VPn.tun.net, VPn.tun.mask, VPn.tun.hq, VPn.tun.br, VPn.hqSrc, VPn.hqPub, "policy " + VPn.policy, "group " + VPn.group, VPn.key, VPn.ts, VPn.prof, "(1000)", BRn.link.br, FW.out && FW.out.edgeIp]
@@ -3079,6 +3084,7 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
       check((await p.$$("#check .rq.bad")).length === (await BJ(p, () => window.__e4b.T.def.reqs.filter((q) => (window.__e4b.T.def.already || []).indexOf(q.id) < 0).length)), tag + "the first check finds the work to do");
       if (job === "EN-J1") check(/chrony\.conf on the file server: no allow line/.test(first) && /show running-config \| include ntp on the edge router: nothing/.test(first) && /rsyslog\.conf: the imudp lines start with #/.test(first) && /show logging on the edge router: no Logging to line/.test(first), tag + "the first check says what it saw, line by line: chrony's file with no allow line, the edge router with no NTP server, rsyslog's UDP lines commented out, the edge router with no log host");
       if (job === "EN-J3") check(/The work order's van list: the branch router, in its box/.test(first) && /show ip interface brief on the edge router: GigabitEthernet0\/9 unassigned/.test(first) && /show ip protocols on the branch router: nothing/.test(first) && /ping \S+ from the branch PC 1; tracert/.test(first), tag + "the first check says what it saw, line by line: the branch router in its box, the edge router's Gi0/9 unassigned, no OSPF at the branch, branch PC 1 getting no answer from the file server");
+      if (job === "EN-J10") check(/The work order's van list: spine switch 1, in its box/.test(first) && /show ip protocols on spine switch 1: nothing/.test(first) && /show ip ospf interface brief on leaf switch 1: Gi0\/1 missing/.test(first) && new RegExp("ping -c 4 " + esc((DCp.srv[0] || {}).gw) + " on VM host 1").test(first), tag + "the first check says what it saw: spine switch 1 in its box, no OSPF, leaf 1's server network not advertised, VM host 1's gateway silent");
       if (job === "EN-J9") check(new RegExp("cloudctl vpc list on the file server: no " + esc(CLp.vpc)).test(first) && /cloudctl igw list on the file server/.test(first) && /show ip interface brief on the edge router\./.test(first) && /cloudctl instance list on the file server/.test(first), tag + "the first check says what it saw: no VPC, no internet gateway, no tunnel on the edge router, no servers");
       if (job === "EN-J8") check(new RegExp("show ip nat translations on the edge router: no static entry for " + esc(RAn.pub)).test(first) && /show running-config ip local pool on the firewall: nothing/.test(first) && /The field laptop's secure client, with the records' gateway, group and login: "The secure gateway didn't answer/.test(first) && /The field laptop's Secure client tab: Disconnected/.test(first), tag + "the first check says what it saw: the VPN's address not published, no pool, the secure client unanswered, the laptop disconnected");
       if (job === "EN-J7") check(/The Cable runs table: nothing from the branch's fibre ONT/.test(first) && new RegExp("show ip interface brief on the branch router: GigabitEthernet0/2 unassigned").test(first) && /show ip interface brief on the edge router: no Tunnel0/.test(first) && /show interfaces tunnel 0 on the branch router, with the leased line pulled/.test(first), tag + "the first check says what it saw: the fibre ONT not cabled, the branch router's Gi0/2 unassigned, no tunnel yet, nothing to fall back on with the line pulled");
@@ -3180,6 +3186,33 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         await p.click("#vLog"); await p.waitForTimeout(60); const ln = await p.$$eval("#net [data-d]", (ns) => ns.map((n) => n.dataset.d));
         await p.click("#vPhy"); await p.waitForTimeout(40); const pn = await p.$$eval("#plan [data-d]", (ns) => ns.map((n) => n.dataset.d));
         check(ln.indexOf("rlap") >= 0 && pn.indexOf("rlap") < 0, tag + "the field laptop on the logical diagram, not on the floor plan (it's off-site)");
+      }
+      if (job === "EN-J10") {   /* leaf switch 2 over SSH from the service desk: both spines FULL, two equal paths to each other leaf's servers; spine switch 1: its three
+         leaves; tracert from the service desk in through the border leaf; VM host 3's console: VM host 1 and the file server; the hall on both drawings,
+         the riser's run a labelled stub at each end; the switches' and the hosts' Physical tabs */
+        const L = (d, l) => step(p, { t: "cmd", dev: d, line: l });
+        const l2 = DCp.links.find((l) => l.a === "spine1" && l.b === "leaf2"), s2l2 = DCp.links.find((l) => l.a === "spine2" && l.b === "leaf2");
+        for (const l of ["ssh " + plan.user + "@" + l2.ib, plan.userPw, "enable", plan.secret, "show ip ospf neighbor", "show ip route", "exit"]) await L("sd1", l);
+        const e = await term(p), nb = e.slice(e.lastIndexOf("show ip ospf neighbor"), e.lastIndexOf("show ip route")), rt = e.slice(e.lastIndexOf("show ip route"));
+        check((nb.match(/FULL/g) || []).length === 2, tag + "show ip ospf neighbor on leaf switch 2, over SSH from the service desk: both spines FULL");
+        check([DCp.srv[0], DCp.srv[2]].every((S0) => new RegExp("^O\\s+" + esc(S0.net) + "/24 \\[110/(\\d+)\\] via " + esc(l2.ia) + ", GigabitEthernet0/23\\n\\s+\\[110/\\1\\] via " + esc(s2l2.ia) + ", GigabitEthernet0/24$", "m").test(rt)), tag + "show ip route on leaf switch 2: leaf 1's and leaf 3's networks each by both spines, at the same cost");
+        for (const l of ["ssh " + plan.user + "@" + l2.ia, plan.userPw, "enable", plan.secret, "show ip ospf neighbor", "exit"]) await L("sd1", l);
+        check(((await term(p)).split("show ip ospf neighbor").pop().match(/FULL/g) || []).length === 3, tag + "show ip ospf neighbor on spine switch 1: its three leaves FULL");
+        await L("sd1", "tracert -d " + DCp.srv[1].ip); const tr = (await term(p)).split("tracert -d " + DCp.srv[1].ip).pop();
+        check(new RegExp("\\s" + esc(DCp.border.ib) + "\\s*$", "m").test(tr) && new RegExp("\\s" + esc(DCp.srv[1].ip) + "\\s*$", "m").test(tr), tag + "tracert from the service desk to VM host 2: in through the border leaf (" + DCp.border.ib + "), out at the host");
+        await dev(p, "hv3"); await tab(p, "Console");
+        for (const l of ["", S.user, S.pw, "ping -c 2 " + DCp.srv[0].ip, "ping -c 2 " + fs]) await type(p, l);
+        const hc = await term(p), h1 = hc.slice(hc.lastIndexOf("ping -c 2 " + DCp.srv[0].ip), hc.lastIndexOf("ping -c 2 " + fs)), h2 = hc.slice(hc.lastIndexOf("ping -c 2 " + fs));
+        check(/2 received/.test(h1) && /2 received/.test(h2), tag + "ping from VM host 3's console: VM host 1 and the file server answer");
+        const HALL = ["spine1", "spine2", "leaf1", "leaf2", "leaf3", "hv1", "hv2", "hv3"];
+        await p.click("#vLog"); await p.waitForTimeout(60); const ln = await p.$$eval("#net [data-d]", (ns) => ns.map((n) => n.dataset.d)), nt = await p.$eval("#net", (n) => n.textContent);
+        check(HALL.every((id) => ln.indexOf(id) >= 0) && /THE DATA HALL, IN HQ'S BASEMENT/.test(nt) && /To core switch 1/.test(nt) && /To leaf switch 1/.test(nt), tag + "the logical diagram: the hall's block, its eight devices, the border link a labelled stub at each end");
+        await p.click("#vPhy"); await p.waitForTimeout(40); const pn = await p.$$eval("#plan [data-d]", (ns) => ns.map((n) => n.dataset.d)), pt = await p.$eval("#plan", (n) => n.textContent);
+        check(HALL.every((id) => pn.indexOf(id) >= 0) && /DATA HALL \(BASEMENT\)/.test(pt) && /UP THE RISER TO CORE SWITCH 1/.test(pt) && /TO THE DATA HALL/.test(pt), tag + "the floor plan: the hall's band, its eight devices, the riser's run labelled at each end");
+        await dev(p, "spine1"); await tab(p, "Physical"); await p.waitForTimeout(150);
+        check(/Drawn with the MSW-2800G's model until photographs of the MSW-3900X come/.test(await p.$eval("#win", (n) => n.textContent)), tag + "spine switch 1's Physical tab: drawn with the managed switch's model, and says so");
+        await dev(p, "hv1"); await tab(p, "Physical"); await p.waitForTimeout(80);
+        check(/This rack server's 3D model is still to be built: it waits for photographs of a real one/.test(await p.$eval("#win", (n) => n.textContent)), tag + "VM host 1's Physical tab: its 3D model waits for photographs, and says so");
       }
       if (job === "EN-J9") {   /* the service desk's sessions refused nothing; the provider's own settings on the page; the site and both servers from the service desk;
          the edge router's two tunnels; the field laptop shut out of SSH; the cloud's Account tab; the cloud on the logical diagram, not the floor plan */

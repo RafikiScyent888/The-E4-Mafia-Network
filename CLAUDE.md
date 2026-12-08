@@ -164,8 +164,8 @@ The owner, 10 November 2026: "create a save point here." Where everything stands
   relay. See the CP-J10 notes in "Level 4, the campus" below.
 - **Level 4's tickets went live one at a time, smallest first (the owner's order):** CP-01, CP-02, CP-03, CP-04, CP-05, CP-06, CP-07, CP-08, CP-09, CP-10, CP-11, CP-12, CP-13, CP-14, CP-15 live (23 November to 6 December 2026), each after its own checks on a tree staged from its own commit (unit tests, its drive, its contrast states and plants). **Level 4 is complete: all 10 work orders and 15 tickets, live 6 December 2026, so it no longer carries `planned`.** See "Level 4, the campus" below for each ticket.
 - **The campus ticket cards' backup VLAN row** said "gateway undefined" (the backup VLAN isn't routed, so it has no gateway): it now gives a gateway only where there is one (`js/tickets/campus.js`), and the drive checks that nothing on any ticket card or its records reads undefined, shown to fail on the code before the fix. Live 6 December 2026, on its own. Checks: the campus tickets' unit tests (the new one shown to fail first); the CP-01 drive 132 checks on three campuses; contrast 7 states, 30136 text runs.
-- **Level 5 (Enterprise) goes live a work order at a time, smallest first:** EN-J1 live 6 December 2026 (unit tests 718 of 718, the full drive 9415 checks, the models 223); EN-J2 live 7 December 2026 (unit tests 723 of 723, the full drive 9487 checks, the models 223); EN-J3 live 7 December 2026 (unit tests 729 of 729, the full drive 9571 checks, the models 223); EN-J4 live 7 December 2026 (unit tests 734 of 734, the full drive 9652 checks, the models 223); EN-J5 live 8 December 2026 (its own checks and unit tests 739 of 739; the full drive and the models run on the live tree after EN-J10); EN-J6 live 8 December 2026 (its own checks and unit tests 748 of 748; the full drive and the models run on the live tree after EN-J10); EN-J7 live 8 December 2026 (its own checks and unit tests 753 of 753; the full drive and the models run on the live tree after EN-J10); EN-J8 live 8 December 2026 (its own checks and unit tests 763 of 763; the full drive and the models run on the live tree after EN-J10); EN-J9 live 8 December 2026 (its own checks and unit tests 768 of 768; the full drive and the models run on the live tree after EN-J10).
-- **Next, in the owner's order:** EN-J10, then the rest of Level 5's work orders, then its 15 tickets. The owner, 17 November 2026: "Please keep building it all out.
+- **Level 5 (Enterprise) goes live a work order at a time, smallest first:** EN-J1 live 6 December 2026 (unit tests 718 of 718, the full drive 9415 checks, the models 223); EN-J2 live 7 December 2026 (unit tests 723 of 723, the full drive 9487 checks, the models 223); EN-J3 live 7 December 2026 (unit tests 729 of 729, the full drive 9571 checks, the models 223); EN-J4 live 7 December 2026 (unit tests 734 of 734, the full drive 9652 checks, the models 223); EN-J5 live 8 December 2026 (its own checks and unit tests 739 of 739; the full drive and the models run on the live tree after EN-J10); EN-J6 live 8 December 2026 (its own checks and unit tests 748 of 748; the full drive and the models run on the live tree after EN-J10); EN-J7 live 8 December 2026 (its own checks and unit tests 753 of 753; the full drive and the models run on the live tree after EN-J10); EN-J8 live 8 December 2026 (its own checks and unit tests 763 of 763; the full drive and the models run on the live tree after EN-J10); EN-J9 live 8 December 2026 (its own checks and unit tests 768 of 768; the full drive and the models run on the live tree after EN-J10); EN-J10 live 8 December 2026 (its own checks and unit tests 773 of 773; the full drive and the models run on the live tree after EN-J10).
+- **Next, in the owner's order:** Level 5's 15 tickets, one at a time. The owner, 17 November 2026: "Please keep building it all out.
   We will come back and make changes once I go through it." 
 - **The container was rebuilt on 15 November 2026:** the worktrees were made again from the pushed branches, and the browser
   is now Chromium 1243 (`/opt/pw-browsers/chromium`): run the drive, AAA and models tools with `CHROME=/opt/pw-browsers/chromium`.
@@ -4590,6 +4590,72 @@ models (public, private, hybrid), service models (SaaS, IaaS, PaaS)"; "Access an
   Results go here as they come in.
   - The page plants re-aimed for the cloud: every "left off the enterprise's work orders" plant (EJ9 in the list), the drawing plants of
     EN-J4 to EN-J8 (the cloud after the field laptop in the diagram's list, in the build page's order and in the floor plan's filter).
+
+### EN-J10, the data centre's spine and leaf: the design (2 December 2026, on `save/level5-en10`)
+
+Objectives read 1 December 2026 (Network+ V9 unchanged): "Network topologies: mesh, hybrid, star/hub and spoke, spine and leaf,
+point-to-point, three-tier, and collapsed core"; "Routing technologies: static and dynamic routing (BGP, EIGRP, OSPF), route selection";
+"Switching technologies: VLANs, interface configuration, spanning tree, MTU, and jumbo frames".
+- **The story:** Rafiki's starts hosting customers' servers. The owner has fitted out the basement under HQ as a small data hall; the
+  installer racked nothing. The traffic there runs server to server more than in and out (east-west), so it's built as a spine and leaf, not
+  as another three-tier block: two spine switches, three leaf (top-of-rack) switches, every leaf joined to every spine, no leaf to leaf or
+  spine to spine; every link routed, so there's no spanning tree to block anything and every path is in use.
+- **Devices (in their boxes, MSW-3900X, the campus's layer 3 model):** spine 1 and 2, leaf 1 to 3; leaf 1 is the border leaf, joined to
+  core switch 1 by a routed link. Three hypervisor hosts (Linux rack servers, already set up by the records: one per leaf, each on its
+  leaf's server network).
+- **The records:** each fabric link's /30 from 10.b.254.0/24 (spine 1 to leaf n, spine 2 to leaf n, the border link), each leaf's server
+  network (10.b.201-203.0/24, the leaf its gateway as .1), the switches' names and management addresses, OSPF area 0.
+- **The work:** rack and cable (each leaf's two uplinks to the two spines, the border link, each host to its leaf); `ip routing` on each;
+  the fabric ports routed (`no switchport`, the records' /30s), each leaf's server port as its gateway (a routed port with .1, or an SVI);
+  OSPF area 0 on every link and server network (server-facing interfaces passive); the border leaf's link to core switch 1 in OSPF, so the
+  campus and the hall know each other; saved.
+- **Lines (planned):** racked; cabled (the full mesh between tiers, nothing across a tier, the border link, the hosts); routed (ip routing,
+  the fabric ports addressed); ospf (each leaf FULL with both spines, the border leaf with core switch 1); ecmp (each leaf has two equal
+  paths to every other leaf's server network, one through each spine); hosts (each host's gateway answers); reach (host to host across
+  leaves, and each host to the file server); spine (with either spine off, tried on a copy, every host still reaches the others); saved.
+- **Engine to build (most of it is there):** layer 3 switches, routed ports, OSPF with equal-cost paths (`ospf.js` keeps up to four) are the
+  campus's; new: the hall (a basement floor in `campus.js`: `dcKit`, the devices and records, positions on both drawings), `tracert` showing
+  which spine a path takes, `show ip route` with both next hops (check the switch's output), the hosts' Linux (the campus's servers).
+- **Changed from the design while building:** the fabric's /30s come from 10.b.253.0/24, not 10.b.254.0/24 (254 is the third VLAN set's
+  management VLAN); the border link is the next /30 of the core's block, 10.b.255.52 (core switch 1 .53, leaf switch 1 .54), so core switch 1's
+  existing network statement already covers it; the hosts are racked and set up by the installer (only the switches are in their boxes).
+- **Built (2 December 2026):**
+  - `dcKit` in `js/net/campus.js` (exported with `DC_SPINES`, `DC_LEAVES`, `DC_HOSTS`): the records (`plan.dc`: the switches' names, the six
+    fabric links in order, spine 1 to leaves 1 to 3 then spine 2, each a /30 with the spine on the first usable address; the border; each leaf's
+    server network 10.b.201-203.0/24 with the leaf .1 and its host .10; the uplinks' ports 23 and 24), five MSW-3900X switches in their boxes
+    (`fixed` to the hall), three VM hosts (Ubuntu rack servers, `rit-hv1` to 3, their netplan set). The fabric's /24 is in the records as
+    `fabric.block`, not `net`, so the overlap test (no two of the records' networks overlap) doesn't read the block as overlapping its own /30s.
+    The hall is a room of its own (`hall`, floor B1) with run lengths to every other room (30 m up the riser to the data room).
+  - Nothing new in the engine: layer 3 switches, routed ports, OSPF with up to four equal-cost paths, `show ip route` listing each path,
+    `ip ospf cost` were all there from the campus. The walk-through brought every leaf FULL with both spines and two equal paths on the first try.
+  - EJ10 in `js/build/enterprise.js`, 11 lines, every cause worded for Mason's narrowed field: rack, setup (name, locks, routing, spares shut),
+    cabled (nothing across a tier, every leaf to both spines on the records' ports, the border, the hosts, a link on every run), routed (each end
+    routed, on its address, open, described), ospf (the campus's own neighbour causes, `nbrCausesFor` now exported from `js/build/campus.js`,
+    in the fabric's words), srvnet (advertised, passive, learned by core switch 1), ecmp (no route, a static route winning, one path only), reach
+    (each host's gateway, host to host, the file server, from the service desk), spine (either spine off on a copy of the network: every host still
+    reaches every other), works (EN-J9's, the branch's tunnel too), saved (the five and core switch 1). Solved from your laptop's console in the hall,
+    then core switch 1's end from its console in the data room.
+  - The help gives the real way to try a spine's failure: from its console, shut its three fabric ports, test, then open them again (the page has
+    no power-off button, only Restart; over SSH the shut ports would cut off the session). Found by the gear's-view test: with spine 1's ports
+    left shut, the check's own try of spine 2 off rightly reports the hall cut off.
+  - The drawings: the logical diagram's hall block under the shop's (spines above, each leaf under them with its host beneath), the border link a
+    labelled stub at each end ("To core switch 1", "To leaf switch 1"); the floor plan's band under the shop's (350 units: the labels are 17 units,
+    more with easier reading on), the border's run up the riser a labelled stub at each end ("UP THE RISER TO CORE SWITCH 1" at the hall's top wall,
+    "TO THE DATA HALL" just under the data room's top wall, a steep stub from core switch 1 so it crosses provider B's arc to its fibre ONT rather
+    than seeming to join it). Both tags carry `rtag`, so the runs routed after them keep off them (the branch's tags, drawn without it, are left
+    as they were: earlier work orders' plans unchanged). Seen in both fonts on campus 11.
+  - Level 5 says only its tickets are still coming (`js/desk/levels.js`), as the campus did after its tenth work order.
+  - The spine and leaf switches use the managed switch's 3D model, as the campus's MSW-3900X switches do (their Physical tab says so); the VM hosts
+    are rack servers, whose model waits for photographs.
+- **Checks:** 5 unit tests (start and walk-through on two campuses, the gear's own view, 20 tempting wrong ways plus their effect on the traffic,
+  other right ways, rungs and replay), all passing, with the records' overlap test; the drive section (`DCp`: the limits, the first check's words,
+  leaf 2's neighbours and two equal paths, spine 1's three neighbours, tracert in through the border leaf, VM host 3's pings, both drawings, the
+  Physical tabs); 6 contrast states ("enterprise: EN-J10"); 37 Node plants (27 causes, 10 engine and shared) and 12 page plants. The nine page
+  plants anchored on the work orders' list re-aimed (EN-J8's and EN-J9's drop the later work orders with them). The scratchpad's `enN4.sh` runs
+  the drive first, then the Node plants, then the contrast states and page plants after EN-J9's. Results go here as they come in.
+- **Seen, not fixed (earlier work orders, not yet live):** on the floor plan from EN-J5 on, provider B's run to its fibre ONT is routed as an arc
+  that passes behind the branch's "TO THE ... BRANCH" tag (the branch's tags aren't in the routed runs' keep-off list); the tag's plate hides that
+  stretch of the run.
 
 ## Objectives
 

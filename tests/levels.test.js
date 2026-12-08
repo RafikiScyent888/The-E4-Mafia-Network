@@ -57,8 +57,15 @@ test("the campus is complete: 10 work orders and 15 tickets, all built (CP-15 th
   assert.equal(isOpen(5, all(4)), true, "and opens once it is");
 });
 
-test("the enterprise level is being built: work orders going live stage by stage, planned at 25; it can't count as finished yet", function () {
+test("the enterprise level is complete: 10 work orders and 15 tickets, all built (EN-15 the last); doing them all finishes it, and it's the last level", function () {
   const L = LEVELS[4];
-  assert.equal(L.planned, 25); assert.ok(L.coming); assert.deepEqual(L.jobs.slice(0, 1), ["EN-J1"]);
-  assert.equal(built(L), false); assert.equal(finished(L, all(5)), false, "doing everything built so far doesn't finish it");
+  assert.equal(L.later, undefined); assert.equal(L.planned, undefined, "a complete level carries no planned"); assert.equal(L.coming, undefined, "and says nothing more is coming");
+  assert.equal(L.jobs.length, 10); assert.equal(L.tickets.length, 15);
+  assert.equal(L.jobs[0], "EN-J1"); assert.equal(L.jobs[9], "EN-J10"); assert.equal(L.tickets[14], "EN-15");
+  assert.equal(built(L), true);
+  assert.equal(finished(L, all(4)), false, "nothing of it done yet");
+  const P = all(5); delete P.t[L.tickets[L.tickets.length - 1]];
+  assert.equal(finished(L, P), false, "every work order and all but one ticket: not finished");
+  assert.equal(finished(L, all(5)), true, "everything done: finished");
+  assert.equal(LEVELS.length, 5, "the enterprise is the last level");
 });

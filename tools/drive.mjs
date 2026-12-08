@@ -1576,6 +1576,26 @@ Object.assign(PLAN, {
       proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, "sd1"); await tab(p, "Command Prompt"); await type(p, "ssh ubuntu@" + v.dbIp); }
     };
   })(),
+  /* EN-15: the data hall; each switch by SSH at the address the records give, ports from the records' layout */
+  "EN-15": (function () {
+    const hall = async (p) => { const r = await rec(p, "The data hall (spine and leaf)"), at = {}; for (const m of r.matchAll(/RIT-(SPINE\d|LEAF\d) (\d+\.\d+\.\d+\.\d+)/g)) at[m[1].toLowerCase()] = m[2];
+      const up = r.match(/each leaf's port (\d+) to spine switch 1 and port (\d+) to spine switch 2/); check(Object.keys(at).length === 5 && !!up, "EN-15: Rafiki's records give each fabric switch's address and the uplinks' ports"); return { at: at, up: up ? [up[1], up[2]] : [] }; };
+    const onSw = async (p, addr, lines) => { const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + addr, m[2], "enable", (sec.match(/^(\S+)/) || [])[1]].concat(lines, ["exit"])) await type(p, l); };
+    const ports = (H, v) => ({ leaf: "gi0/" + H.up[v.spine === "spine1" ? 0 : 1], spine: "gi0/" + v.leaf.slice(4) });
+    return {
+      look: async (p, v) => {
+        const H = await hall(p), P = ports(H, v); check(H.at[v.leaf] === v.leafAddr && H.at[v.spine] === v.spineAddr, "EN-15: the card's addresses for the leaf and the spine");
+        await onSw(p, H.at[v.leaf], ["show ip route", "show ip ospf neighbor", "show ip interface " + P.leaf]);
+        const o = (await term(p)).split("show ip route").pop(); check(new RegExp(v.farNet.replace(/\./g, "\\.") + "/24 \\[110/\\d+\\] via [\\d.]+, \\S+\\n(?!\\s+\\[110)").test(o) && (v.kind === "cost" ? (o.match(/FULL\//g) || []).length === 2 : /EXSTART/.test(o)), "EN-15 " + v.kind + ": over SSH, the leaf's one path and its neighbours");
+        await onSw(p, H.at[v.spine], ["show ip interface " + P.spine]); check(new RegExp("MTU is " + (v.kind === "spine" ? 9000 : 1500) + " bytes").test((await term(p)).split("show ip interface " + P.spine).pop()), "EN-15 " + v.kind + ": the spine's end of the link");
+      },
+      wrong: async (p, v) => { const H = await hall(p); await onSw(p, H.at[v.leaf], ["reload", ""]); },
+      fix: async (p, v) => { const H = await hall(p), P = ports(H, v), on = v.kind === "spine" ? "spine" : "leaf";
+        await onSw(p, H.at[v[on]], ["configure terminal", "interface " + P[on], v.kind === "cost" ? "no ip ospf cost" : "no ip mtu", "end", "copy running-config startup-config", ""]); },
+      proof: async (p) => { const v = await T(p, () => window.__e4.T.v), ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.leafAddr, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show ip route", "exit"]) await type(p, l); }
+    };
+  })()
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {
   if (!HOME_TICKETS.concat(OFFICE_TICKETS, BUSINESS_TICKETS, CAMPUS_TICKETS, ENTERPRISE_TICKETS).some((d) => d.id === id)) { check(false, id + ": isn't among the built tickets"); continue; }
@@ -1770,8 +1790,14 @@ if (!process.env.ONLY || process.env.ONLY === "tickets-enterprise" || process.en
       await p.click('[data-site="hq"]'); await p.waitForTimeout(60);
       const card = await p.$eval("#card", (n) => n.textContent);
       check(/Tickets at Rafiki HQ and the Training Annex/.test(card) && /Enterprise tickets here/.test(card) && !!(await p.$('#card [data-t="EN-01"]')) && !!(await p.$('#card [data-t="CP-01"]')), "enterprise tickets: the map's Rafiki HQ site lists the campus's tickets and the enterprise's there");
-      await p.click('[data-site="dc"]'); await p.waitForTimeout(60);
-      check(/No enterprise tickets here yet/.test(await p.$eval("#card", (n) => n.textContent)) && !(await p.$('#card [data-t="EN-01"]')), "enterprise tickets: a Level 5 site with none of its tickets built yet says so, and doesn't list HQ's");
+      /* (8 December 2026) every Level 5 site lists the enterprise tickets built there and never HQ's; a site with none says so. At EN-01 the
+         data centre had none; from EN-10 it has its own, and with Level 5 complete every site has (the check that said "none yet" for the
+         data centre was true only while it was being built) */
+      for (const site of ["ispA", "ispB", "branch", "dc", "cloud"]) {
+        await p.click('[data-site="' + site + '"]'); await p.waitForTimeout(60);
+        const want = ENTERPRISE_TICKETS.filter((d) => (d.site === "shop" ? "branch" : d.site) === site).map((d) => d.id).sort(), card = await p.$eval("#card", (n) => n.textContent), got = (await p.$$eval('#card [data-t^="EN-"]', (l) => l.map((b) => b.dataset.t))).sort();
+        check(got.join(",") === want.join(",") && (want.length ? /Enterprise tickets here/.test(card) && !/No enterprise tickets here yet/.test(card) : /No enterprise tickets here yet/.test(card)), "enterprise tickets: the map's " + site + " site lists its own enterprise tickets (" + (want.join(" ") || "none built yet, and says so") + "), never HQ's (it lists: " + (got.join(" ") || "none") + ")");
+      }
     } catch (e) { check(false, "enterprise tickets: stopped: " + String(e.message).split("\n")[0]); }
     await ctx.close();
   }
@@ -2473,6 +2499,38 @@ if (!process.env.ONLY || process.env.ONLY === "campus" || process.env.ONLY === "
     check(/Finished: 15 of 15 tickets, 10 of 10 work orders/.test(L4), tag + "Level 4 says finished, 15 of 15 tickets and 10 of 10 work orders (" + L4 + ")");
     const nT5 = LEVELS[4].tickets.length, nJ5 = LEVELS[4].jobs.length, parts5 = [nT5 ? "0 of " + nT5 + " ticket" + (nT5 === 1 ? "" : "s") : "", "0 of " + nJ5 + " work order" + (nJ5 === 1 ? "" : "s")].filter(Boolean).join(", ");
     check(L5 === "Level 5 · Enterprise" + parts5 + " done" + (LEVELS[4].coming ? " · " + LEVELS[4].coming : "") && !/built later/.test(L5) && !(await p.$eval('#left [data-level="5"]', (n) => n.parentNode.classList.contains("locked"))), tag + "Level 5 is open, counts its tickets and work orders, and says more are on the way (" + L5 + ")");
+  } catch (e) { check(false, tag + "stopped: " + String(e.message).split("\n")[0]); }
+  await ctx.close();
+}
+
+/* the enterprise complete (5 December 2026: its 10 work orders and 15 tickets all built, EN-15 the last): with every ticket solved and every
+   work order but the last done, finishing the last one finishes Level 5, the last level: its done box says every level is finished, nothing
+   more is coming anywhere (enterprise-desk too: the desk's plants on the levels need it) */
+if (!process.env.ONLY || process.env.ONLY === "enterprise" || process.env.ONLY === "tickets-enterprise" || process.env.ONLY === "enterprise-desk") {
+  const { LEVELS } = await import("../js/desk/levels.js");
+  const net = { t: {}, solved: Object.fromEntries(LEVELS.flatMap((L) => L.tickets).map((id) => [id, 1])) };
+  const lastJob = LEVELS[4].jobs[LEVELS[4].jobs.length - 1];
+  const built = { j: {}, done: Object.fromEntries(LEVELS.slice(0, 4).flatMap((L) => L.jobs).concat(LEVELS[4].jobs.slice(0, -1)).map((id) => [id, 1])) };
+  const ctx = await B.newContext({ viewport: { width: 1400, height: 900 } });
+  await ctx.addInitScript(([n, b]) => { if (!sessionStorage.getItem("seeded")) { localStorage.setItem("e4-network-v1", JSON.stringify(n)); localStorage.setItem("e4-build-v1", JSON.stringify(b)); sessionStorage.setItem("seeded", "1"); } }, [net, built]);
+  const p = await ctx.newPage(); p.setDefaultTimeout(120000); p.on("pageerror", (e) => errs.push("enterprise finished: " + e.message));
+  const tag = "levels, the enterprise finished: ";
+  try {
+    await p.goto(base + "index.html", { timeout: 60000 }); await p.waitForTimeout(350);
+    const before = await p.$eval('#left [data-level="5"]', (n) => n.textContent);
+    check(before === "Level 5 · Enterprise15 of 15 tickets, 9 of 10 work orders done", tag + "before the last work order, Level 5 counts 15 of 15 tickets and 9 of 10 work orders, and says nothing more is coming (" + before + ")");
+    await p.click('#left [data-level="5"]'); await p.waitForTimeout(60);
+    check(!/on the way|built later/i.test(await p.$eval("#queue", (n) => n.textContent)), tag + "the desk's queue for the enterprise says nothing more is coming");
+    await p.goto(base + "build.html", { timeout: 60000 }); await p.waitForTimeout(350);
+    await p.evaluate((id) => { const c = window.__e4b; c.openJob(id, true, 2026); const J = c.T; J.def.solve(J.v, J.sim).forEach((a) => c.act(a)); }, lastJob);
+    await p.click("#doCheck"); await p.waitForTimeout(400);   /* the real button: it's what counts a job done */
+    const box = await p.$eval("#check", (n) => n.textContent);
+    check(/Level 5 finished/.test(box) && /every level finished: the home level, the small office, the small business, the campus and the enterprise level\./.test(box) && !/on the way|so far|still being built|level 6/.test(box), tag + lastJob + "'s done box says Level 5 is finished, and every level (" + box.slice(box.indexOf("Level 5"), box.indexOf("Level 5") + 120) + ")");
+    await p.goto(base + "index.html", { timeout: 60000 }); await p.waitForTimeout(350);
+    const L5 = await p.$eval('#left [data-level="5"]', (n) => n.textContent);
+    check(/Finished: 15 of 15 tickets, 10 of 10 work orders/.test(L5) && !/on the way/.test(L5), tag + "Level 5 says finished, 15 of 15 tickets and 10 of 10 work orders (" + L5 + ")");
+    const all = await p.$$eval('#left [data-level]', (l) => l.map((n) => n.textContent));
+    check(all.length === 5 && all.every((t) => /Finished: /.test(t)), tag + "every level says finished (" + all.map((t) => t.slice(0, 40)).join(" | ") + ")");
   } catch (e) { check(false, tag + "stopped: " + String(e.message).split("\n")[0]); }
   await ctx.close();
 }

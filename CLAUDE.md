@@ -165,8 +165,9 @@ The owner, 10 November 2026: "create a save point here." Where everything stands
 - **Level 4's tickets went live one at a time, smallest first (the owner's order):** CP-01, CP-02, CP-03, CP-04, CP-05, CP-06, CP-07, CP-08, CP-09, CP-10, CP-11, CP-12, CP-13, CP-14, CP-15 live (23 November to 6 December 2026), each after its own checks on a tree staged from its own commit (unit tests, its drive, its contrast states and plants). **Level 4 is complete: all 10 work orders and 15 tickets, live 6 December 2026, so it no longer carries `planned`.** See "Level 4, the campus" below for each ticket.
 - **The campus ticket cards' backup VLAN row** said "gateway undefined" (the backup VLAN isn't routed, so it has no gateway): it now gives a gateway only where there is one (`js/tickets/campus.js`), and the drive checks that nothing on any ticket card or its records reads undefined, shown to fail on the code before the fix. Live 6 December 2026, on its own. Checks: the campus tickets' unit tests (the new one shown to fail first); the CP-01 drive 132 checks on three campuses; contrast 7 states, 30136 text runs.
 - **Level 5 (Enterprise) goes live a work order at a time, smallest first:** EN-J1 live 6 December 2026 (unit tests 718 of 718, the full drive 9415 checks, the models 223); EN-J2 live 7 December 2026 (unit tests 723 of 723, the full drive 9487 checks, the models 223); EN-J3 live 7 December 2026 (unit tests 729 of 729, the full drive 9571 checks, the models 223); EN-J4 live 7 December 2026 (unit tests 734 of 734, the full drive 9652 checks, the models 223); EN-J5 live 8 December 2026 (its own checks and unit tests 739 of 739; the full drive and the models run on the live tree after EN-J10); EN-J6 live 8 December 2026 (its own checks and unit tests 748 of 748; the full drive and the models run on the live tree after EN-J10); EN-J7 live 8 December 2026 (its own checks and unit tests 753 of 753; the full drive and the models run on the live tree after EN-J10); EN-J8 live 8 December 2026 (its own checks and unit tests 763 of 763; the full drive and the models run on the live tree after EN-J10); EN-J9 live 8 December 2026 (its own checks and unit tests 768 of 768; the full drive and the models run on the live tree after EN-J10); EN-J10 live 8 December 2026 (its own checks and unit tests 773 of 773; the full drive and the models run on the live tree after EN-J10).
-- **Level 5's tickets go live one at a time, smallest first (the owner's order):** EN-01 live 8 December 2026 (unit tests 784 of 784, its drive 120 checks, contrast 18 states); EN-02 live 8 December 2026 (unit tests 25 of 25 (the tickets' and levels'; nothing else changed since EN-01), its drive 130 checks, contrast 16 states); EN-03 live 8 December 2026 (unit tests 34 of 34 (the tickets' and levels'; nothing else changed since EN-02), its drive 124 checks, contrast 15 states); EN-04 live 8 December 2026 (unit tests 42 of 42 (the tickets' and levels'; nothing else changed since EN-03), its drive 124 checks, contrast 15 states); EN-05 live 8 December 2026 (unit tests 50 of 50 (the tickets' and levels'; nothing else changed since EN-04), its drive 100 checks, contrast 15 states); EN-06 live 8 December 2026 (unit tests 59 of 59 (the tickets' and levels'; nothing else changed since EN-05), its drive 78 checks, contrast 15 states); EN-07 live 8 December 2026 (unit tests 67 of 67 (the tickets' and levels'; nothing else changed since EN-06), its drive 120 checks, contrast 15 states); EN-08 live 8 December 2026 (unit tests 75 of 75 (the tickets' and levels'; nothing else changed since EN-07), its drive 72 checks, contrast 15 states); EN-09 live 8 December 2026 (unit tests 83 of 83 (the tickets' and levels'; nothing else changed since EN-08), its drive 96 checks, contrast 15 states); EN-10 live 8 December 2026 (unit tests 91 of 91 (the tickets' and levels'; nothing else changed since EN-09), its drive 104 checks, contrast 15 states); EN-11 live 8 December 2026 (unit tests 99 of 99 (the tickets' and levels'; nothing else changed since EN-10), its drive 78 checks, contrast 15 states); EN-12 live 8 December 2026 (unit tests 107 of 107 (the tickets' and levels'; nothing else changed since EN-11), its drive 72 checks, contrast 15 states); EN-13 live 8 December 2026 (unit tests 882 of 882, its drive 90 checks, contrast 15 states); EN-14 live 8 December 2026 (unit tests 123 of 123 (the tickets' and levels'; nothing else under test changed since EN-13), its drive 97 checks, contrast 15 states).
-- **Next, in the owner's order:** EN-15, then the rest of Level 5's tickets. The owner, 17 November 2026: "Please keep building it all out.
+- **Level 5 is complete: all 10 work orders and 15 tickets, so it no longer carries `planned`; E4's five levels are all live.**
+- **Level 5's tickets go live one at a time, smallest first (the owner's order):** EN-01 live 8 December 2026 (unit tests 784 of 784, its drive 120 checks, contrast 18 states); EN-02 live 8 December 2026 (unit tests 25 of 25 (the tickets' and levels'; nothing else changed since EN-01), its drive 130 checks, contrast 16 states); EN-03 live 8 December 2026 (unit tests 34 of 34 (the tickets' and levels'; nothing else changed since EN-02), its drive 124 checks, contrast 15 states); EN-04 live 8 December 2026 (unit tests 42 of 42 (the tickets' and levels'; nothing else changed since EN-03), its drive 124 checks, contrast 15 states); EN-05 live 8 December 2026 (unit tests 50 of 50 (the tickets' and levels'; nothing else changed since EN-04), its drive 100 checks, contrast 15 states); EN-06 live 8 December 2026 (unit tests 59 of 59 (the tickets' and levels'; nothing else changed since EN-05), its drive 78 checks, contrast 15 states); EN-07 live 8 December 2026 (unit tests 67 of 67 (the tickets' and levels'; nothing else changed since EN-06), its drive 120 checks, contrast 15 states); EN-08 live 8 December 2026 (unit tests 75 of 75 (the tickets' and levels'; nothing else changed since EN-07), its drive 72 checks, contrast 15 states); EN-09 live 8 December 2026 (unit tests 83 of 83 (the tickets' and levels'; nothing else changed since EN-08), its drive 96 checks, contrast 15 states); EN-10 live 8 December 2026 (unit tests 91 of 91 (the tickets' and levels'; nothing else changed since EN-09), its drive 104 checks, contrast 15 states); EN-11 live 8 December 2026 (unit tests 99 of 99 (the tickets' and levels'; nothing else changed since EN-10), its drive 78 checks, contrast 15 states); EN-12 live 8 December 2026 (unit tests 107 of 107 (the tickets' and levels'; nothing else changed since EN-11), its drive 72 checks, contrast 15 states); EN-13 live 8 December 2026 (unit tests 882 of 882, its drive 90 checks, contrast 15 states); EN-14 live 8 December 2026 (unit tests 123 of 123 (the tickets' and levels'; nothing else under test changed since EN-13), its drive 97 checks, contrast 15 states); EN-15 live 8 December 2026 (unit tests 899 of 899, its drive 112 checks, contrast 15 states).
+- **Next, in the owner's order:** proof of hands-on skill in the labs (the owner's doc "Hands-on proof from the labs: plan"): E4 is complete. The owner, 17 November 2026: "Please keep building it all out.
   We will come back and make changes once I go through it." 
 - **The container was rebuilt on 15 November 2026:** the worktrees were made again from the pushed branches, and the browser
   is now Chromium 1243 (`/opt/pw-browsers/chromium`): run the drive, AAA and models tools with `CHROME=/opt/pw-browsers/chromium`.
@@ -4657,6 +4658,76 @@ point-to-point, three-tier, and collapsed core"; "Routing technologies: static a
 - **Seen, not fixed (earlier work orders, not yet live):** on the floor plan from EN-J5 on, provider B's run to its fibre ONT is routed as an arc
   that passes behind the branch's "TO THE ... BRANCH" tag (the branch's tags aren't in the routed runs' keep-off list); the tag's plate hides that
   stretch of the run.
+
+## Level 5, the enterprise's tickets (built 2 December 2026, on `save/level5-tickets`, not live)
+
+The owner, 2 December 2026: "Keep building, start Level 5's tickets." Network+ V9 objectives read that day, unchanged. The plan approved on
+24 November 2026: fifteen tickets, faults in each work order's area, smallest first. Worktree `/home/user/e4-ent`, branched from EN-J10
+(`save/level5-en10`). They go live after EN-J1 to EN-J10, one at a time, each after its own checks on a tree merged with `main`.
+
+- **`js/tickets/enterprise.js`.** Each ticket starts from the enterprise as EN-J10 left it (`settled(seed)`: EN-J10's start and solve,
+  about ten seconds in Node). It depends only on the campus number, so it's kept per seed for the page or the test run (`KEPT`, the network
+  and the simulation's own counts: `n`, `ver`, `turns`, `arp`), and each ticket gets a fresh copy. A test holds a copy identical to a fresh
+  build, and two tickets' copies apart. The fault is typed at the gear over SSH, as the person who made it did (`onGear` from the service
+  desk PC; the branch's from a branch desk), or written into a server's file and the service restarted (`lxExec`), then saved.
+- **`entAddr(p, id)`:** where the enterprise's gear is reached by SSH. Found building EN-02: core switch 2's link to the edge router was
+  retired with the firewall (EN-J6), so the campus records' address for it (`gearAddr`) times out; it's reached at its end of its link to
+  core switch 1. The records test SSHes to all ten switches at the records' addresses.
+- **`enterpriseRecords`:** the campus's records with the gear as the enterprise reaches it (the edge router at its end of the firewall's
+  link), and rows for the firewall, time and logs, the branch, the repair shop (its own logins from its old contractor's sheet), the
+  internet edge (BGP) and monitoring (SNMPv3, with both passphrases).
+- **The desk:** the queue (Tier 5 · Enterprise, "More tickets on the way" while fewer than 15 are built), the shelf, the map (each ticket
+  carries `site`: hq, branch, shop (shown under the branches), ispA, ispB; a Level 5 site with none says so), the title ("Site: ... ·
+  Level 5: Enterprise"), the card ("enterprise network"), the devices (`ENTERPRISE_DEVICES`, 48). `levels.js` counts the tickets.
+- **The tickets so far** (each with `kinds`, three variants; the right option carries the board's id, "right"):
+  - **EN-01** one switch silent in the network's log since Friday: its log host the retired server's address, or its trap level at
+    warnings (a configuration change is a notification). Only access switches and the Annex access switch: a distribution or core switch
+    logs from whichever of its addresses faces the server, so grepping for its records address would mislead even on a healthy network.
+    The SNMP informs from it still arrive (snmptrapd writes them into the same log): a near miss's reason.
+  - **EN-02** a switch's log lines dated 1 March 1993: its time server mistyped (.100), or chrony's tidied allow lines leaving out the
+    Annex's management network (the Annex access switch refused). chrony running on a file that says otherwise is its own partial.
+  - **EN-03** the monitoring server can't read one switch: its SNMPv3 user made again with a passphrase's case slipped, without privacy,
+    or in a group the switch doesn't have ("MONITOR"). Each gives its own snmpget error.
+  - **EN-04** the security team's capture of the service desk PC holds the wrong thing: the mirror's source the help desk's port, one
+    direction only, or its copy sent to a spare port. Fixed only once the capture is taken again.
+  - **EN-05** the branch's calls break up and the leased line carries nothing: found while building, the branch has two OSPF paths (the
+    line, and EN-J7's VPN at cost 1000), so breaking the line's adjacency moves its traffic onto the VPN over its internet fibre. The line
+    passive, in area 1, or at cost 2000. OSPF settings compared regardless of the order typed (`ospfKey`).
+  - **EN-06** both branch desks without a network on Monday: the relay to the backup server's address, the branch's subnet gone from
+    the DHCP server's file, or its gateway option .254. Both desks must ask again.
+  - **EN-07** the repair shop's counter can't open the job sheets: the old VPN box's static route back at distance 1 or 120, or the
+    branch router's redistribution into EIGRP without its seed metric. A floating route above 170 also counts as fixed.
+  - **EN-08** Provider A's maintenance tonight: Provider B's BGP session left shut, its AS mistyped (Idle), or its address mistyped
+    (Active). Proof: show ip bgp summary with B established.
+  - **EN-09** Provider B's bill tripled: A's weight taken off (the tie goes to B's lower router ID), moved to B, or B given 300.
+- **Fixed with it, for every level:** the campus records' backup VLAN row read "gateway undefined" on every live campus ticket card (the
+  VLAN isn't routed); the drive now fails any ticket card that reads undefined, and a campus test holds the row (goes live after CP-15).
+- **Checks:** `tests/enterprise-tickets.test.js` (per ticket: the fault in real output on every variant, the board, the fix at its source
+  and the student's own proof, the tempting wrong fixes and Mason's word, the ladder, replay, hints naming nothing); the drive's
+  `ONLY=tickets-enterprise` (each ticket through the page on every variant, every login and address read off the card) and
+  `ONLY=enterprise-desk` (the lock, the queue, card, records, devices, shelf, map); the contrast states named "enterprise tickets:" and the
+  Level 5 queue's "levels:" state; `tools/plants-enterprise-tickets.py` (page, Node and contrast plants; every anchor checked to match its
+  file once). Unit tests: EN-01 to EN-06 pass in full on their trees (EN-07 to EN-09's runs in progress at this note); the drive, the
+  contrast states and the plants are written, not yet run (they wait for CP-15's checks to finish: no browser check beside them).
+- **EN-10 to EN-15, built 2 December 2026:**
+  - **EN-10** the website unreachable from outside: the firewall's outside list, its binding, or the edge router's static mapping.
+  - **EN-11** pings out of HQ fail (traffic still works): ICMP inspection taken out, or a list on the inside interface. Its proof now needs the
+    ping to work from the desk that sent it (`pingOk`), so Mason's "not saved" shows.
+  - **EN-12** the branch's VPN down: its key typed reversed, its transform set AES 128, or its host route gone. Proof: OSPF FULL on Tunnel0.
+  - **EN-13** the field technicians' VPN connects but the file server doesn't open: the split list narrowed to the desks' networks, its mask
+    /24, or the pool made on the service desk's network. The laptop has to connect again to take the fix. The ticket engine now takes the
+    secure client's connect and disconnect (`engine.js`); tunnelling everything works and is Mason's "isn't as the records have it".
+  - **EN-14** (site "cloud") the network team can't SSH to the cloud database (timeout) while the web front and the site work: the private
+    subnet's table lost its campus route, sent it to the internet gateway, or the database's group lets SSH in only from the web front's
+    group. cloudctl's changes take effect at once: no "unsaved" state. The records gained "The cloud (the ticket system)".
+  - **EN-15** (site "dc") a spine's update cut a VM host off: on leaf 2 or 3, an IP MTU of 9000 on its port to one spine, or on that spine's
+    port to it (EXSTART), or an OSPF cost on the leaf's port (both FULL, one dearer: the contrast). Proof: `show ip route` on the leaf with two
+    equal paths. The records gained "The data hall (spine and leaf)". The layer 3 switch gained `show ip interface <name>` (address, MTU;
+    "Internet protocol processing disabled" on a layer 2 port), with a test.
+  - With them, found and fixed on EN-J8's branch (merged forward): `no access-list NAME standard permit ...` refused; `show access-list`
+    calling a standard line extended; a ping over the field laptop's tunnel with no reply crashing the page (an ARP write on a laptop that
+    keeps none); EN-J8's drive filling the secure client's form in `.win` (the window is `#win`). And EN-J7's 43 Node plants are all caught
+    after its wrong-ways test was strengthened.
 
 ## Objectives
 

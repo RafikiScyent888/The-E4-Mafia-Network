@@ -239,7 +239,13 @@ const SHOW = [
   ["running-config", "Current operating configuration", function (S) { return osOf(S.sw).config(S.sw); }],
   ["startup-config", "Contents of startup-config", function (S) { return S.sw.startup ? osOf(S.sw).config(Object.assign({}, S.sw, S.sw.startup), true) : ["startup-config is not present"]; }],
   ["version", "System hardware and software status", function (S) { const sw = S.sw; return [osOf(sw).image, "", sw.hostname + " uptime is " + sw.uptime, "", "Model number: " + (sw.model === "MSW-3900X" ? "MSW-3900X (24 x 10/100/1000, 4 x SFP, layer 3)" : "MSW-2800G (24 x 10/100/1000, 4 x SFP)"), "Base MAC address: " + sw.mac, "System serial number: " + sw.serial, "", "System returned to ROM by " + (sw.restart || "power-on"), "", "Configuration register: 0x2102"]; }],
-  ["ip", "IP information", [["interface", "IP interface status and configuration", [["brief", "Brief summary of IP status and configuration", function (S) { return ipBrief(S.sw); }]]],
+  ["ip", "IP information", [["interface", "IP interface status and configuration", function (S, args) {   /* show ip interface brief, or one interface's IP settings (its MTU among them: Level 5's tickets) */
+    if (!args.length) return PORT_NAMES.filter(function (n) { return S.sw.ports[n].routed; }).reduce(function (a, n) { return a.concat(ipIfDetail(S.sw, n)); }, ipIfDetail(S.sw, "Vlan1"));
+    if (/^b/i.test(args[0])) return args[1] ? ["% Invalid input detected at '^' marker."] : ipBrief(S.sw);
+    const f = ifName(args, 0); if (!f || f.err || f.po || args[f.used]) return ["% Invalid input detected at '^' marker."];
+    if (isSvi(f.name) && !sviOf(S.sw, f.name)) return ["% Invalid input detected at '^' marker."];
+    return ipIfDetail(S.sw, f.name);
+  }, { sub: [["brief", "Brief summary of IP status and configuration"], ["GigabitEthernet", "GigabitEthernet IEEE 802.3z"], ["Vlan", "The switch's own interface on a VLAN"]] }],
     ["dhcp", "Show items in the DHCP database", [["snooping", "DHCP snooping", function (S, a) { if (a[0] && /^b/i.test(a[0])) return snoopBindings(S.sw); if (a[0]) return ["% Invalid input detected at '^' marker."]; return snoopSummary(S.sw); }, { sub: [["binding", "DHCP snooping binding table"]] }]]],
     ["arp", "IP ARP table", [["inspection", "Show ARP Inspection", function (S, a) { if (a[0] && /^i/i.test(a[0])) return daiInterfaces(S.sw); if (a[0] && !/^v/i.test(a[0])) return ["% Invalid input detected at '^' marker."]; return daiSummary(S.sw); }, { sub: [["interfaces", "Arp Inspection Interface Status"], ["vlan", "Arp Inspection VLAN"]] }]]]]],
   ["interfaces", "Interface status and configuration", function (S, args) {
@@ -955,6 +961,16 @@ function runningConfig(sw, startup) {
 }
 function standbyLines(r, L) { Object.keys(r.standby || {}).map(Number).sort(function (a, b) { return a - b; }).forEach(function (g) { const G = r.standby[g]; if (G.ip) L.push(" standby " + g + " ip " + G.ip); if (G.pri != null) L.push(" standby " + g + " priority " + G.pri); if (G.preempt) L.push(" standby " + g + " preempt"); }); }
 function hashish(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return (h.toString(36) + "Q8zW2kP0").slice(0, 22).replace(/^./, "a"); }
+/* show ip interface <name>: a routed port's or a VLAN interface's IP settings; a layer 2 port does no IP of its own */
+function ipIfDetail(sw, n) {
+  const st = status(sw, n), L = [n + " is " + st[0] + ", line protocol is " + st[1]];
+  const r = isSvi(n) ? sviOf(sw, n) : sw.ports[n];
+  if (!isSvi(n) && !r.routed) { L.push("  Internet protocol processing disabled"); return L; }
+  const mb = function (m) { return String(m).split(".").reduce(function (a, o) { return a + (+o).toString(2).replace(/0/g, "").length; }, 0); };
+  L.push(r.ip ? "  Internet address is " + r.ip + "/" + mb(r.mask) : "  Internet address is not set", "  Broadcast address is 255.255.255.255", "  MTU is " + (r.mtu || 1500) + " bytes",
+    "  Helper address is " + (r.helpers && r.helpers.length ? r.helpers.join(", ") : "not set"), "  Outgoing access list is not set", "  Inbound  access list is not set", "  Proxy ARP is enabled");
+  return L;
+}
 function ipBrief(sw) {
   const pad = function (s, n) { return (s + " ".repeat(n)).slice(0, n); };
   const L = [pad("Interface", 23) + pad("IP-Address", 16) + "OK? " + pad("Method", 7) + pad("Status", 22) + "Protocol"];

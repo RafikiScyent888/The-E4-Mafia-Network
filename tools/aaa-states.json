@@ -2925,5 +2925,26 @@
   "ticket": "EN-14",
   "seed": 14019,
   "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-14'); const v=c.T.v, P=v.plan; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const dv=d=>document.querySelector('#devtabs [data-d='+d+']').click(); const Q=v.P, G=c.T.sim.net.cloud.sgs[Q.sgDb], n=G.rules.findIndex(r=>r.sg===Q.sgWeb)+1, L=v.kind==='sg'?['cloudctl sg rule del '+Q.sgDb+' '+n,'cloudctl sg rule add '+Q.sgDb+' --proto tcp --port 22 --source '+Q.campus]:(v.kind==='target'?['cloudctl rtb route del '+Q.rtPriv+' --dest '+Q.campus]:[]).concat(['cloudctl rtb route add '+Q.rtPriv+' --dest '+Q.campus+' --target '+Q.vgw]); c.guess('right'); dv('sd1'); tab('Command Prompt'); ['ssh '+P.srv.user+'@'+P.srv.fsrv.ip,P.srv.pw].concat(L,['exit','ssh ubuntu@'+v.dbIp]).forEach(k); document.querySelector('[data-site=cloud]').dispatchEvent(new MouseEvent('click',{bubbles:true})); document.getElementById('card').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-15 the leaf's routes and neighbours over SSH, the data hall's records",
+  "page": "index.html",
+  "ticket": "EN-15",
+  "seed": 6100,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-15'); const v=c.T.v, P=v.plan; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const dv=d=>document.querySelector('#devtabs [data-d='+d+']').click(); dv('sd1'); tab('Command Prompt'); ['ssh '+P.user+'@'+v.leafAddr,P.userPw,'enable',P.secret,'show ip route','show ip ospf neighbor'].forEach(k); document.getElementById('tk').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-15 the spine's end of the link over SSH, Mason's third rung",
+  "page": "index.html",
+  "ticket": "EN-15",
+  "seed": 6101,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-15'); const v=c.T.v, P=v.plan; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const dv=d=>document.querySelector('#devtabs [data-d='+d+']').click(); dv('sd1'); tab('Command Prompt'); ['ssh '+P.user+'@'+v.spineAddr,P.userPw,'enable',P.secret,'show ip interface '+v.spinePort].forEach(k); const w=c.T.opts.filter(o=>!o.right).map(o=>o.id); w.slice(0,4).forEach(x=>c.guess(x)); c.resetBoard(); c.guess(w[4]); document.getElementById('board').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-15 solved, the summary",
+  "page": "index.html",
+  "ticket": "EN-15",
+  "seed": 14019,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-15'); const v=c.T.v, P=v.plan; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const dv=d=>document.querySelector('#devtabs [data-d='+d+']').click(); c.guess('right'); dv('sd1'); tab('Command Prompt'); ['ssh '+P.user+'@'+(v.kind==='spine'?v.spineAddr:v.leafAddr),P.userPw,'enable',P.secret,'configure terminal','interface '+v.port,v.kind==='cost'?'no ip ospf cost':'no ip mtu','end','copy running-config startup-config','','exit','ssh '+P.user+'@'+v.leafAddr,P.userPw,'enable',P.secret,'show ip route','exit'].forEach(k); document.getElementById('board').scrollIntoView();"
  }
 ]

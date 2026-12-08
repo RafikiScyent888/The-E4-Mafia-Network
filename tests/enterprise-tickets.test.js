@@ -989,3 +989,77 @@ test("EN-10: the brief and every hint never name the right answer, a password or
     }
   }
 });
+
+const EN11 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-11");
+const fix11b = (T, save) => onFw(T, ["configure terminal"].concat(T.v.kind === "inspect" ? ["policy-map global_policy", "class inspection_default", "inspect icmp", "exit", "exit"] : ["no access-group INSIDE-IN in interface inside", "no access-list INSIDE-IN"], ["end"]), save !== false);
+const ping11 = (dev) => [on(dev || "sd1")("ping -n 2 8.8.8.8")];
+
+test("EN-11: the fault shows: HQ's pings to the internet time out, a branch desk's get replies, web pages work; the firewall says why", () => {
+  for (const s of seedsOf(EN11)) {
+    const T = E.open(EN11, s), v = T.v;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN11.exhibits(T.sim, v));
+    assert.doesNotMatch(out(T, ping11()), /Reply from \S+: bytes=/, s + " HQ: no replies"); assert.match(out(T, ping11("bpc1")), /Reply from 8\.8\.8\.8: bytes=/, s + " the branch: replies");
+    const f = out(T, onFw(T, ["show running-config policy-map", "show running-config access-group", "show access-list", "packet-tracer input inside icmp " + T.sim.addr("sd1").ip + " 8 0 8.8.8.8"]));
+    if (v.kind === "inspect") assert.ok(!/inspect icmp/.test(f), s + " no inspect icmp"); else assert.match(f, /access-group INSIDE-IN in interface inside/, s + " the inside list bound");
+    const ev = T.evidence.map((e) => e.id); for (const id of ["hq", "branch", "fw"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-11: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN11)) {
+    const T = E.open(EN11, s), o = EN11.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-11: the firewall as the records have it, saved, fixes it; a ping from a desk at HQ to the internet proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN11)) {
+    const T = E.open(EN11, s), v = T.v;
+    out(T, ping11()); assert.equal(T.proven, false, s + " a failed ping proves nothing");
+    out(T, fix11b(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false);
+    out(T, ping11("bpc1")); assert.equal(T.proven, false, s + " a branch desk's ping proves nothing");
+    out(T, ping11("fin")); assert.equal(T.proven, true, s + " an HQ desk's ping proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN11.summary(v).cause.length > 60 && EN11.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-11: the tempting wrong fixes don't: the firewall reloaded; ICMP let in from anywhere on the outside list, or the fix unsaved, works today and isn't the fix", () => {
+  for (const s of seedsOf(EN11)) {
+    const T = E.open(EN11, s), v = T.v, W = v.W;
+    out(T, onFw(T, ["reload", ""])); assert.equal(T.fixed, false, s + " reloaded"); assert.ok(EN11.exhibits(T.sim, v));
+    const U = E.open(EN11, s); out(U, fix11b(U, false)); assert.equal(U.fixed, false, s + " not saved"); out(U, ping11()); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    if (v.kind === "inspect") { const X = E.open(EN11, s); out(X, onFw(X, ["configure terminal", "access-list " + W.acl + " extended permit icmp any any", "end"], true)); assert.equal(X.fixed, false, s + " ICMP let in from anywhere"); out(X, ping11()); assert.equal(X.proven, false); assert.match(X.partial || "", /nothing opened from outside/, s + " Mason: as the records have it"); }
+  }
+});
+
+test("EN-11: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN11, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-11: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN11, 1)) {
+    const T = E.open(EN11, s);
+    for (const a of ping11().concat(fix11b(T), ping11())) E.act(T, a);
+    const R = E.restore(EN11, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-11: the brief and every hint never name the right answer, a password or the fix's command", () => {
+  for (const s of seedsOf(EN11)) {
+    const T = E.open(EN11, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN11.rung1(T.v, T.sim), EN11.rung2(T.v, T.sim), ...EN11.fixHints(T.v, T.sim), EN11.brief(T.v, T.sim).quote, EN11.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password: " + x);
+      for (const cmd of ["inspect icmp", "inside-in", "no access-group", "deny icmp"]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});

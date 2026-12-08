@@ -1488,6 +1488,24 @@ Object.assign(PLAN, {
       for (const l of ["ssh " + m[1] + "@" + W.ins.ip, m[2], "enable", s2, "configure terminal"].concat(lines, ["end", "write memory", "exit"])) await type(p, l);
     },
     proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, "rlap"); await tab(p, "Command Prompt"); await type(p, "curl -k -I https://" + v.W.web.pub); }
+  },
+  "EN-11": {
+    look: async (p, v) => {
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); await type(p, "ping 8.8.8.8"); check(!/Reply from \S+: bytes=/.test((await term(p)).split("ping 8.8.8.8").pop()), "EN-11: the service desk PC's ping to the internet gets no replies");
+      await dev(p, "bpc1"); await tab(p, "Command Prompt"); await type(p, "ping 8.8.8.8"); check(/Reply from 8\.8\.8\.8: bytes=/.test((await term(p)).split("ping 8.8.8.8").pop()), "EN-11: a branch desk's ping gets replies");
+      const fw = await rec(p, "The firewall"), fip = (fw.match(/inside address (\d+\.\d+\.\d+\.\d+)/) || [])[1], ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      check(/inspects ICMP/.test(fw), "EN-11: Rafiki's records say the firewall inspects ICMP");
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + fip, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show running-config policy-map", "show running-config access-group"]) await type(p, l);
+      const o = (await term(p)).split("show running-config policy-map").pop(); await type(p, "exit");
+      check(v.kind === "inspect" ? !/inspect icmp/.test(o) : /access-group INSIDE-IN in interface inside/.test(o), "EN-11 " + v.kind + ": the firewall's policy and bindings, read over SSH");
+    },
+    wrong: async (p, v) => { const fw = await rec(p, "The firewall"), fip = (fw.match(/inside address (\d+\.\d+\.\d+\.\d+)/) || [])[1], ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + fip, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "reload", ""]) await type(p, l); },
+    fix: async (p, v) => {
+      const fw = await rec(p, "The firewall"), fip = (fw.match(/inside address (\d+\.\d+\.\d+\.\d+)/) || [])[1], ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      const lines = v.kind === "inspect" ? ["policy-map global_policy", "class inspection_default", "inspect icmp", "exit", "exit"] : ["no access-group INSIDE-IN in interface inside", "no access-list INSIDE-IN"];
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + fip, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal"].concat(lines, ["end", "write memory", "exit"])) await type(p, l);
+    },
+    proof: async (p) => { await dev(p, "fin"); await tab(p, "Command Prompt"); await type(p, "ping 8.8.8.8"); }
   }
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {

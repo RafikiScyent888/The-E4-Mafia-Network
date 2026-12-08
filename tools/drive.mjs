@@ -1409,6 +1409,28 @@ Object.assign(PLAN, {
       for (const d of ["bpc1", "bpc2"]) { await dev(p, d); await tab(p, "Command Prompt"); await type(p, "ipconfig /renew"); }
     },
     proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, "bpc2"); await tab(p, "Command Prompt"); await type(p, "ping " + v.fs); }
+  },
+  "EN-07": {
+    look: async (p, v) => {
+      const sh = await rec(p, "The repair shop (" + v.shop + ")"), m = sh.match(/user (\S+), password (\S+), enable secret (\S+),/) || [], gw = (sh.match(/by SSH at (\d+\.\d+\.\d+\.\d+) from the shop's counter PC/) || [])[1];
+      check(!!m[1] && gw === v.gw, "EN-07: Rafiki's records give the shop router's address and its own logins (" + sh.slice(0, 80) + ")");
+      await dev(p, "spc1"); await tab(p, "Command Prompt"); await type(p, "tracert -d " + v.fs);
+      for (const l of ["ssh " + m[1] + "@" + gw, m[2], "enable", m[3], "show ip route", "show running-config | include ip route"]) await type(p, l);
+      const o = (await term(p)).split("show ip route").pop(); await type(p, "exit");
+      check(v.kind === "metric" ? !new RegExp("D EX\\s+" + v.sn.net.replace(/\./g, "\\.")).test(o) : new RegExp("S\\s+" + v.sn.net.replace(/\./g, "\\.") + "/24 \\[" + (v.kind === "floating" ? 120 : 1) + "/0\\]").test(o), "EN-07 " + v.kind + ": the shop router's table, read over SSH from the counter PC");
+    },
+    wrong: async (p) => { await dev(p, "spc1"); await tab(p, "Command Prompt"); await type(p, "ipconfig /renew"); },   /* the counter asking again: nothing changes */
+    fix: async (p, v) => {
+      if (v.kind === "metric") {
+        const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+        const met = await T(p, () => { const x = JSON.parse(window.__e4.T.v.eig0).redist.ospf.metric; return [x.bw, x.delay, x.rel, x.load, x.mtu].join(" "); });
+        await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.brGw, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal", "router eigrp " + v.as, "redistribute ospf 1 metric " + met, "end", "copy running-config startup-config", "", "exit"]) await type(p, l);
+      } else {
+        const sh = await rec(p, "The repair shop (" + v.shop + ")"), m = sh.match(/user (\S+), password (\S+), enable secret (\S+),/) || [];
+        await dev(p, "spc1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.gw, m[2], "enable", m[3], "configure terminal", "no ip route " + v.sn.net + " " + v.sn.mask + " " + v.vpn + (v.kind === "floating" ? " 120" : ""), "end", "copy running-config startup-config", "", "exit"]) await type(p, l);
+      }
+    },
+    proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, "spc1"); await tab(p, "Command Prompt"); await type(p, "ping " + v.fs); }
   }
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {

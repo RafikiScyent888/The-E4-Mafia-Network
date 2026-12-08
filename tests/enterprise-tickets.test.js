@@ -660,3 +660,98 @@ test("EN-06: the brief and every hint never name the right answer, a password, t
     }
   }
 });
+
+const EN07 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-07");
+const onShop = (T, lines, save) => { const P = T.v.plan.shop, f = on("spc1"); return [f("ssh " + P.user + "@" + T.v.gw), f(P.userPw), f("enable"), f(P.secret)].concat(lines.map(f), save ? [f("copy running-config startup-config"), f("")] : [], [f("exit")]); };
+const onBr7 = (T, lines) => { const p = T.v.plan, f = on("sd1"); return [f("ssh " + p.user + "@" + T.v.brGw), f(p.userPw), f("enable"), f(p.secret)].concat(lines.map(f), [f("exit")]); };   /* the branch router, from HQ */
+const seed07 = (T) => { const m = JSON.parse(T.v.eig0).redist.ospf.metric; return [m.bw, m.delay, m.rel, m.load, m.mtu].join(" "); };
+const fix07 = (T, save) => T.v.kind === "metric" ? onBr7(T, ["configure terminal", "router eigrp " + T.v.as, "redistribute ospf 1 metric " + seed07(T), "end"].concat(save === false ? [] : ["copy running-config startup-config", ""]))
+  : onShop(T, ["configure terminal", "no ip route " + T.v.sn.net + " " + T.v.sn.mask + " " + T.v.vpn + (T.v.kind === "floating" ? " 120" : ""), "end"], save !== false);
+const ping07 = (T) => [on("spc1")("ping -n 2 " + T.v.fs)];
+
+test("EN-07: the fault shows: the shop's counter can't reach the file server; the shop router's table and the branch router's EIGRP say why", () => {
+  for (const s of seedsOf(EN07)) {
+    const T = E.open(EN07, s), v = T.v;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN07.exhibits(T.sim, v));
+    assert.doesNotMatch(out(T, ping07(T)), /Reply from \S+: bytes=/, s + " no reply from the file server");
+    out(T, [on("spc1")("tracert -d " + v.fs)]);
+    const o = out(T, onShop(T, ["show ip route", "show running-config | include ip route", "show ip eigrp neighbors"]));
+    if (v.kind === "metric") assert.ok(o.indexOf(v.sn.net) < 0 || !new RegExp("D EX\\s+" + v.sn.net).test(o), s + " no EIGRP route to the file server's network");
+    else assert.match(o, new RegExp("S\\s+" + v.sn.net.replace(/\./g, "\\.") + "/24 \\[" + (v.kind === "floating" ? 120 : 1) + "/0\\] via " + v.vpn.replace(/\./g, "\\.")), s + " the static route to the old VPN box");
+    assert.match(o, new RegExp(v.plan.shop.link.br.replace(/\./g, "\\.")), s + " the branch router an EIGRP neighbour");
+    out(T, onBr7(T, ["show running-config | section router eigrp"]));
+    const ev = T.evidence.map((e) => e.id); for (const id of ["trace", "route", "brcfg"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-07: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN07)) {
+    const T = E.open(EN07, s), o = EN07.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-07: put right at its source, saved, fixes it; the counter's ping to the file server proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN07)) {
+    const T = E.open(EN07, s), v = T.v;
+    out(T, ping07(T)); assert.equal(T.proven, false, s + " a failed ping proves nothing");
+    out(T, fix07(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false);
+    out(T, [on("bpc1")("ping -n 2 " + v.fs)]); assert.equal(T.proven, false, s + " a branch desk's ping proves nothing");
+    out(T, ping07(T)); assert.equal(T.proven, true, s + " the counter's ping to the file server proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN07.summary(v).cause.length > 60 && EN07.summary(v).fix.length > 40);
+  }
+  /* another right way: the old route kept as a floating route above EIGRP's 170 */
+  for (const s of seedsOf(EN07)) {
+    const T = E.open(EN07, s), v = T.v; if (v.kind === "metric") continue;
+    out(T, onShop(T, ["configure terminal", "no ip route " + v.sn.net + " " + v.sn.mask + " " + v.vpn + (v.kind === "floating" ? " 120" : ""), "ip route " + v.sn.net + " " + v.sn.mask + " " + v.vpn + " 250", "end"], true)); assert.equal(T.fixed, true, s + " floating above 170");
+  }
+});
+
+test("EN-07: the tempting wrong fixes don't: the routers reloaded, the counter asking again; a static route of your own to the branch, the fix unsaved, works today and isn't the fix", () => {
+  for (const s of seedsOf(EN07)) {
+    const T = E.open(EN07, s), v = T.v;
+    out(T, [on("spc1")("ipconfig /renew")].concat(onShop(T, ["reload", ""]))); assert.equal(T.fixed, false, s + " the counter renewed, the shop router reloaded"); assert.ok(EN07.exhibits(T.sim, v));
+    const U = E.open(EN07, s); out(U, fix07(U, false)); assert.equal(U.fixed, false, s + " not saved"); out(U, ping07(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    /* a static route of the student's own on the shop router, to the branch router: it works, and won't follow the network */
+    const W = E.open(EN07, s); out(W, onShop(W, ["configure terminal", "no ip route " + v.sn.net + " " + v.sn.mask + " " + v.vpn + (v.kind === "floating" ? " 120" : ""), "ip route " + v.sn.net + " " + v.sn.mask + " " + v.plan.shop.link.br, "end"], true));
+    if (v.kind !== "metric" || EN07.reach(W.sim, W.v)) { assert.equal(W.fixed, false, s + " a static route of your own"); out(W, ping07(W)); assert.equal(W.proven, false); assert.match(W.partial || "", /typed by hand/, s + " Mason: by hand"); }
+    /* the real fix, then a host route of the student's own to the file server: the longest match beats EIGRP's network route */
+    const X = E.open(EN07, s); out(X, fix07(X)); assert.equal(X.fixed, true, s + " fixed first (" + v.kind + ")");
+    const nh = ((out(X, onShop(X, ["show ip route"])).split("\n").find((l) => l.indexOf(v.sn.net) >= 0 && / via /.test(l)) || "").match(/ via (\d+\.\d+\.\d+\.\d+)/) || [])[1];
+    assert.ok(nh, s + " the shop router's route to HQ's servers names its next hop");
+    out(X, onShop(X, ["configure terminal", "ip route " + v.fs + " 255.255.255.255 " + nh, "end"], true));
+    assert.ok(EN07.reach(X.sim, X.v) && !EN07.usesEigrp(X.sim, X.v), s + " the counter still reaches the file server, by the host route"); assert.equal(X.fixed, false, s + " a host route of your own isn't the fix");
+  }
+});
+
+test("EN-07: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN07, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-07: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN07, 1)) {
+    const T = E.open(EN07, s);
+    for (const a of ping07(T).concat(fix07(T), ping07(T))) E.act(T, a);
+    const R = E.restore(EN07, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-07: the brief and every hint never name the right answer, a password or the fix's command", () => {
+  for (const s of seedsOf(EN07)) {
+    const T = E.open(EN07, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN07.rung1(T.v, T.sim), EN07.rung2(T.v, T.sim), ...EN07.fixHints(T.v, T.sim), EN07.brief(T.v, T.sim).quote, EN07.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw, p.shop.secret, p.shop.userPw, T.v.vpn].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password or address: " + x);
+      for (const cmd of ["no ip route", "redistribute ospf 1 metric", "copy running-config", " 120"]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});

@@ -555,5 +555,75 @@ const EN06 = {
   }
 };
 
-export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06];
+/* ---------------------------------------------------------------- EN-07 */
+/* The repair shop's counter can't open the job sheets on the file server. The shop (EN-J4) runs its old contractor's EIGRP, joined to our
+   OSPF at the branch router, which redistributes each into the other; the shop router reaches the file server's network by what EIGRP
+   learned (external, distance 170). On Friday two people worked on it: the shop's old contractor "put back a route from his notes" on the
+   shop router, the static route to the old VPN box (gone with the cancelled line): at distance 1, or at 120 ("a backup route"), either way
+   beating EIGRP's 170; or our contractor tidied the branch router and typed its redistribution into EIGRP without the seed metric, so
+   nothing from OSPF goes into EIGRP at all. The fix: at its source, saved; then the counter reaching the file server. */
+const shopSrv = function (p) { return { net: p.srv.fsrv.ip.replace(/\.\d+$/, ".0"), mask: "255.255.255.0" }; };
+const EN07 = {
+  id: "EN-07", n: "07", level: 5, site: "shop", tier: "common", title: "The repair shop's counter can't open the job sheets", priority: 2, due: "2 h",
+  kinds: ["static", "floating", "metric"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, P = p.shop, r = rng(hash("EN-07:" + seed)), kind = r.pick(EN07.kinds), sn = shopSrv(p), fs = p.srv.fsrv.ip;
+    const eig0 = JSON.stringify(sim.d.brt.sw.eigrp), run = function (from, lines) { lines.forEach(function (l) { exec(sim, from, l); }); };
+    if (kind === "metric") run("bpc1", ["ssh " + p.user + "@" + p.branch.lan.gw, p.userPw, "enable", p.secret, "configure terminal", "router eigrp " + P.as, "no redistribute ospf 1", "redistribute ospf 1", "end", "copy running-config startup-config", "", "exit"]);
+    else run("spc1", ["ssh " + P.user + "@" + P.lan.gw, P.userPw, "enable", P.secret, "configure terminal", "ip route " + sn.net + " " + sn.mask + " " + P.lan.vpn + (kind === "floating" ? " 120" : ""), "end", "copy running-config startup-config", "", "exit"]);
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, shop: P.name, host: P.host, gw: P.lan.gw, vpn: P.lan.vpn, as: P.as, sn: sn, fs: fs, eig0: eig0, brGw: p.branch.lan.gw } };
+  },
+  brief(v) { return { quote: "Since Friday the counter at " + v.shop + " can't open the job sheets on the file server. On Friday afternoon two people worked on the routers: the shop's old contractor did something on the shop router (\"put back a route from my notes\"), and our contractor tidied the branch router next door. Both say what they did can't have done this." }; },
+  mason: "Two routing protocols meet at the branch router, and the shop router picks from what it knows. Read the shop router's table for the file server's address: where it sends it, and how it learned that.",
+  affected: function () { return "spc1"; },
+  options(v) {
+    const all = {
+      static: { id: "static", text: "The shop router has a static route to the file server's network again, to the old VPN box, and it beats what EIGRP learned" },
+      floating: { id: "floating", text: "The shop router's route to the old VPN box came back as a backup route, but at a distance still lower than EIGRP's external 170, so it wins" },
+      metric: { id: "metric", text: "The branch router's redistribution of OSPF into EIGRP has no seed metric, so nothing from HQ goes into EIGRP for the shop to learn" }
+    };
+    const why = {
+      static: v.kind === "metric" ? "show ip route on the shop router has no static route for the file server's network: it has no route to it at all." : "",
+      floating: v.kind === "metric" ? "show running-config | include ip route on the shop router: no route to the file server's network, at any distance." : "show ip route on the shop router: the static route's distance is 1, the default for a static route [1/0].",
+      metric: "show ip eigrp topology on the shop router lists the file server's network, learned from the branch router (D EX): the branch hands it over."
+    };
+    if (v.kind === "floating") why.static = "show ip route " + v.fs + " on the shop router: the static route is at distance 120 [120/0], not a static route's default of 1.";
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN07.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "run", text: "The run through the wall between the shop and the branch is down", why: "show ip eigrp neighbors on the shop router lists the branch router across the run, and the branch router's end answers a ping." },
+      { id: "nat", text: "HQ's edge router doesn't translate the shop's network any more", why: "The file server is inside: nothing between the shop and the file server is translated. Only traffic out to the internet goes through the edge router's translation." },
+      { id: "lease", text: "The counter PC lost its address over the weekend", why: "ipconfig on the counter PC: its lease from the shop router, its gateway the shop router, and it pings the shop router." }
+    ]);
+  },
+  rung1(v) { return "From the counter PC: tracert -d to the file server. Then SSH to the shop router (its own logins, on the card): show ip route " + v.fs + ", show ip route, show running-config | include ip route; and on the branch router, show running-config | section eigrp."; },
+  rung2() { return "Of two routes to the same network, a router keeps the one with the lower administrative distance (connected 0, static 1, EIGRP 90, OSPF 110, EIGRP external 170), whatever its metric; a static route can carry a distance of its own. And EIGRP takes nothing redistributed without a seed metric."; },
+  fixHints(v) { return ["show ip route for the file server's address on the shop router: which route it uses, and its distance in brackets.", "The records: the shop router reaches HQ by what EIGRP learns from the branch router; the old VPN box is gone.", "Put it right on the router where it went wrong, and save."]; },
+  staticOk(c, v) { return !(c.routes || []).some(function (t) { return t.net === v.sn.net && t.mask === v.sn.mask && (t.ad == null ? 1 : t.ad) <= 170; }); },
+  usesEigrp(sim, v) { const R = sim.rtView("srt"), rt = RT.lookup(R, v.fs, sim.rtLive("srt")); return !!rt && /^D/.test(rt.code); },
+  eigRight(c, v) { const a = c && c.eigrp, b = JSON.parse(v.eig0); return !!a && JSON.stringify(a.redist || null) === JSON.stringify(b.redist || null) && a.as === b.as; },
+  reach(sim, v) { const r = sim.route("spc1", v.fs); return !!r && !r.fail && !!(r.local || r.routed); },
+  exhibits(sim, v) { return !EN07.reach(sim, v); },
+  fixed(sim, v) { const s = sim.d.srt.sw, b = sim.d.brt.sw; return EN07.staticOk(s, v) && EN07.staticOk(s.startup, v) && EN07.eigRight(b, v) && EN07.eigRight(b.startup, v) && EN07.usesEigrp(sim, v) && EN07.reach(sim, v); },
+  partial(v, sim) {
+    const s = sim.d.srt.sw, b = sim.d.brt.sw;
+    if (!EN07.usesEigrp(sim, v)) return "The counter reaches the file server, but the shop router doesn't get there by what EIGRP learned: a route typed by hand won't follow the network when it changes.";
+    if (!EN07.eigRight(b, v)) return "The counter reaches the file server, but the branch router's redistribution isn't the records' one (OSPF into EIGRP at the network team's seed metric).";
+    if (!EN07.staticOk(s.startup, v) || !EN07.eigRight(b.startup, v)) return "The counter works again, but a saved configuration still has Friday's change: after a reload the job sheets go again.";
+    return "It works, but not the way the records have it.";
+  },
+  proves(f, sim, v) { return f.cmd === "ping" && f.dev === "spc1" && f.replies > 0 && f.ip === v.fs; },
+  proofText: "a ping from the shop's counter PC to the file server that gets replies",
+  evidence: [
+    { id: "trace", test: function (f, v) { return f.cmd === "tracert" && f.dev === "spc1" && f.ok === false; }, text: function (f, v) { return v.kind === "metric" ? "tracert from the counter PC: the shop router has no way on to the file server" : "tracert from the counter PC: past the shop router, nothing answers"; } },
+    { id: "route", test: function (f, v) { return f.on === "srt" && /Routing entry for|Gateway of last resort|% Network not in table/.test(devOut(f)); }, text: function (f, v) { return { static: "show ip route on the shop router: the file server's network by a static route via " + v.vpn + " [1/0]", floating: "show ip route on the shop router: the file server's network by a static route via " + v.vpn + " [120/0]", metric: "show ip route on the shop router: no route to the file server's network, and no D EX routes at all" }[v.kind]; } },
+    { id: "brcfg", test: function (f, v) { return f.on === "brt" && /router eigrp/.test(devOut(f)); }, text: function (f, v) { return v.kind === "metric" ? "the branch router's EIGRP: redistribute ospf 1, with no metric" : "the branch router's EIGRP: redistribute ospf 1 with the seed metric"; } }
+  ],
+  summary(v) {
+    return v.kind === "metric"
+      ? { cause: "On Friday our contractor retyped the branch router's redistribution as redistribute ospf 1 with no metric, and saved it. EIGRP takes nothing redistributed without a seed metric, so the shop router learned nothing from HQ: no route to the file server's network, and no way out.", fix: "On the branch router: router eigrp " + v.as + ", redistribute ospf 1 metric with the network team's seed (bandwidth, delay, reliability, load, MTU), saved. The shop router learns HQ's networks again (D EX)." }
+      : { cause: "On Friday the shop's old contractor put back ip route " + v.sn.net + " " + v.sn.mask + " " + v.vpn + (v.kind === "floating" ? " 120" : "") + " on the shop router, from his notes, and saved it: a static route at distance " + (v.kind === "floating" ? "120" : "1") + " beats what EIGRP learned from outside (170), and its next hop, the old VPN box, went back with the cancelled line.", fix: "On the shop router (its own logins): no ip route " + v.sn.net + " " + v.sn.mask + " " + v.vpn + (v.kind === "floating" ? " 120" : "") + ", saved. show ip route " + v.fs + ": D EX, from the branch router." };
+  }
+};
+
+export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07];
 export const ENTERPRISE_COMING = [];

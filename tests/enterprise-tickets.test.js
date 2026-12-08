@@ -477,3 +477,88 @@ test("EN-04: the brief and every hint never name the right answer, a password or
     }
   }
 });
+
+const EN05 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-05");
+const onBr = (T, from, lines) => { const p = T.v.plan, f = on(from || T.v.pc); return [f("ssh " + p.user + "@" + T.v.gw), f(p.userPw), f("enable"), f(p.secret)].concat(lines.map(f), [f("exit")]); };
+const confBr = (T, lines, save) => onBr(T, null, ["configure terminal"].concat(lines, ["end"], save === false ? [] : ["copy running-config startup-config", ""]));
+const fix05 = (T, save) => confBr(T, T.v.kind === "passive" ? ["router ospf 1", "no passive-interface " + T.v.portShort] : T.v.kind === "area" ? ["router ospf 1", "no network " + T.v.line.net + " 0.0.0.3 area 1", "network " + T.v.line.net + " 0.0.0.3 area 0"] : ["interface " + T.v.portShort, "no ip ospf cost"], save);
+const trace05 = (T, dev) => [on(dev || T.v.pc)("tracert -d " + T.v.fs)];
+
+test("EN-05: the fault shows: a branch desk's trace goes through the tunnel; the branch router's OSPF says why; the line itself is up", () => {
+  for (const s of seedsOf(EN05)) {
+    const T = E.open(EN05, s), v = T.v;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN05.exhibits(T.sim, v));
+    const t = out(T, trace05(T)); assert.match(t, new RegExp("^\\s+2\\s.*" + v.plan.branch.link.hq.replace(/\.37$/, ".49").replace(/\./g, "\\.") + "$", "m"), s + " the second hop is the tunnel's far end");
+    assert.match(t, /Trace complete\./, s + " the branch still reaches HQ");
+    const o = out(T, onBr(T, null, ["show ip ospf neighbor", "show ip ospf interface brief", "show ip protocols", "show ip route", "show running-config | section router ospf", "ping " + v.line.hq]));
+    assert.match(o, /FULL\/\S+\s+\S+\s+\S+\s+Tunnel0/, s + " a neighbour on the tunnel");
+    if (v.kind === "cost") assert.match(o, new RegExp("FULL/\\S+\\s+\\S+\\s+" + v.line.hq.replace(/\./g, "\\.") + "\\s+" + v.port), s + " and on the line"); else assert.ok(!new RegExp(v.line.hq.replace(/\./g, "\\.") + "\\s+" + v.port).test(o.split("show ip ospf interface brief")[0]), s + " none on the line");
+    assert.match(o, /via \S+, Tunnel0/, s + " HQ's routes over the tunnel"); assert.match(o, /!!!!!|Success rate is [1-9]/, s + " the edge router's end of the line answers a ping");
+    const ev = T.evidence.map((e) => e.id); for (const id of ["trace", "nbr", "route", "cfg"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-05: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN05)) {
+    const T = E.open(EN05, s), o = EN05.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-05: the branch router's OSPF as the records have it, saved, fixes it; a trace from a branch desk over the line proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN05)) {
+    const T = E.open(EN05, s), v = T.v;
+    out(T, trace05(T)); assert.equal(T.proven, false, s + " a trace by the tunnel proves nothing");
+    out(T, fix05(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false, s + " not proven until a trace");
+    out(T, [on("sd1")("tracert -d " + v.gw)]); assert.equal(T.proven, false, s + " a trace from HQ proves nothing");
+    out(T, [on(v.pc)("tracert -d " + v.plan.branch.link.hq.replace(/\.37$/, ".49"))]); assert.equal(T.proven, false, s + " a branch desk's trace to the tunnel's far end (by the tunnel) proves nothing");
+    assert.ok(EN05.viaLine(T.sim, v, "spc1", v.fs), s + " the shop's counter reaches HQ over the line");
+    out(T, [on("spc1")("tracert -d " + v.fs)]); assert.equal(T.proven, false, s + " the shop's trace over the line isn't a branch desk's: it proves nothing");
+    const t = out(T, trace05(T)); assert.match(t, new RegExp("^\\s+2\\s.*" + v.line.hq.replace(/\./g, "\\.") + "$", "m"), s + " over the line"); assert.equal(T.proven, true, s + " a branch desk's trace over the line proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN05.summary(v).cause.length > 60 && EN05.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-05: the tempting wrong fixes don't: the branch router reloaded, the tunnel shut (the branch cut off), the edge router's end changed; the fix unsaved, or the tunnel's cost raised to match, works today and isn't the fix", () => {
+  for (const s of seedsOf(EN05)) {
+    const T = E.open(EN05, s), v = T.v;
+    out(T, onBr(T, null, ["reload", ""])); assert.equal(T.fixed, false, s + " reloaded"); assert.ok(EN05.exhibits(T.sim, v), s + " still on the tunnel");
+    const U = E.open(EN05, s); out(U, fix05(U, false)); assert.equal(U.fixed, false, s + " not saved"); out(U, trace05(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    if (v.kind === "cost") {   /* the tunnel made dearer still: the line wins again, and the records' costs are gone */
+      const W = E.open(EN05, s); out(W, confBr(W, ["interface Tunnel0", "ip ospf cost 5000"])); assert.equal(W.fixed, false, s + " the tunnel's cost raised"); out(W, trace05(W)); assert.equal(W.proven, false); assert.match(W.partial || "", /isn't as the records have it/, s + " Mason: as the records have it");
+    }
+    const X = E.open(EN05, s); out(X, confBr(X, ["interface Tunnel0", "shutdown"])); assert.equal(X.fixed, false, s + " the tunnel shut");
+  }
+});
+
+test("EN-05: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN05, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-05: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN05, 1)) {
+    const T = E.open(EN05, s);
+    for (const a of trace05(T).concat(fix05(T), trace05(T))) E.act(T, a);
+    const R = E.restore(EN05, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-05: the brief and every hint never name the right answer, a password or the fix's command", () => {
+  for (const s of seedsOf(EN05)) {
+    const T = E.open(EN05, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN05.rung1(T.v, T.sim), EN05.rung2(T.v, T.sim), ...EN05.fixHints(T.v, T.sim), EN05.brief(T.v, T.sim).quote, EN05.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password: " + x);
+      for (const cmd of ["no passive-interface", "passive-interface gi", "area 1", "ip ospf cost", "2000", "copy running-config"]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});

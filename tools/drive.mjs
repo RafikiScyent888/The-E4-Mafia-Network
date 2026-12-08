@@ -1369,6 +1369,25 @@ Object.assign(PLAN, {
       const S = await entSrvLogin(p); await type(p, "sudo tcpdump -i " + v.nic + " -n -c 50 -w " + v.file); await type(p, S.pw); await type(p, "exit");
     },
     proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await entSrvLogin(p); await type(p, "tcpdump -n -r " + v.file); await type(p, "exit"); }
+  },
+  "EN-05": {
+    look: async (p, v) => {
+      const br = await rec(p, "The branch (" + v.br + ")"), gw = (br.match(/by SSH at (\d+\.\d+\.\d+\.\d+) from a branch desk/) || [])[1], hq = (br.match(/HQ's edge router \S+ (\d+\.\d+\.\d+\.\d+)/) || [])[1];
+      check(gw === v.gw && hq === v.line.hq, "EN-05: Rafiki's records give the branch router's address and the line's addresses (" + br.slice(0, 90) + ")");
+      await dev(p, v.pc); await tab(p, "Command Prompt"); await type(p, "tracert -d " + v.fs);
+      const t = (await term(p)).split("tracert -d").pop(); check(!new RegExp("^\\s+2\\s.*" + (hq || "?").replace(/\./g, "\\.") + "$", "m").test(t) && /Trace complete/.test(t), "EN-05 " + v.kind + ": the " + v.pcName + "'s trace to HQ doesn't take the line");
+      const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      for (const l of ["ssh " + m[1] + "@" + gw, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show ip ospf neighbor", "show ip ospf interface brief", "show ip protocols"]) await type(p, l);
+      const o = (await term(p)).split("show ip ospf neighbor").pop(); await type(p, "exit");
+      check(/Tunnel0/.test(o) && (v.kind === "cost" ? /\b2000\b/.test(o) : v.kind === "area" ? /area 1\b|Area 1\b|\s1\s+10\.\d+\.255\.38/.test(o) : /Passive Interface/.test(o)), "EN-05 " + v.kind + ": over SSH from the branch desk, the branch router's OSPF says why");
+    },
+    wrong: async (p, v) => { await dev(p, v.pc); await tab(p, "Command Prompt"); const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; for (const l of ["ssh " + m[1] + "@" + v.gw, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "reload", ""]) await type(p, l); },   /* the router restarted from what it saved */
+    fix: async (p, v) => {
+      await dev(p, v.pc); await tab(p, "Command Prompt"); const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      const lines = v.kind === "passive" ? ["router ospf 1", "no passive-interface " + v.portShort] : v.kind === "area" ? ["router ospf 1", "no network " + v.line.net + " 0.0.0.3 area 1", "network " + v.line.net + " 0.0.0.3 area 0"] : ["interface " + v.portShort, "no ip ospf cost"];
+      for (const l of ["ssh " + m[1] + "@" + v.gw, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"])) await type(p, l);
+    },
+    proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, v.pc); await tab(p, "Command Prompt"); await type(p, "tracert -d " + v.fs); }
   }
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {

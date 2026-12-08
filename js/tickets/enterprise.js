@@ -407,5 +407,76 @@ const EN04 = {
   }
 };
 
-export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04];
+/* ---------------------------------------------------------------- EN-05 */
+/* The branch's traffic on the VPN since Friday. The branch has two ways to HQ, both in OSPF: the leased line, and the VPN over its internet
+   fibre as the backup (a tunnel costs 1000; the line, 1). On Friday a contractor tidied the branch router's routing to a template, and
+   saved: the line made passive (no hellos on it), or its network statement put in area 1, or the line's OSPF cost set to 2000 ("a higher
+   number is better"). Either way OSPF sends everything over the tunnel: the branch still works, slowly, over its internet fibre, and the
+   leased line the business pays for carries nothing. The fix: the branch router's OSPF as the records have it, saved; then a trace from a
+   branch desk to HQ over the line. */
+/* a router's OSPF as configured, in an order that doesn't depend on the order the lines were typed */
+const ospfKey = function (O) { if (!O) return "none"; const o = Object.assign({}, O, { nets: (O.nets || []).map(function (x) { return x.net + "/" + x.wild + "/" + x.area; }).sort(), passive: (O.passive || []).slice().sort(), active: (O.active || []).slice().sort() }); return JSON.stringify(Object.keys(o).sort().reduce(function (m, k) { m[k] = o[k]; return m; }, {})); };
+const EN05 = {
+  id: "EN-05", n: "05", level: 5, site: "branch", tier: "common", title: "The branch's calls break up, and the leased line carries nothing", priority: 2, due: "4 h",
+  kinds: ["passive", "area", "cost"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, Br = p.branch, r = rng(hash("EN-05:" + seed)), kind = r.pick(EN05.kinds), pc = r.pick(["bpc1", "bpc2"]);
+    const ospf0 = JSON.stringify(sim.d.brt.sw.ospf), port = "GigabitEthernet0/" + Br.brPort.replace(/^Gi0\//, "");
+    const lines = kind === "passive" ? ["router ospf 1", "passive-interface " + Br.brPort, "exit"] : kind === "area" ? ["router ospf 1", "no network " + Br.link.net + " 0.0.0.3 area 0", "network " + Br.link.net + " 0.0.0.3 area 1", "exit"] : ["interface " + Br.brPort, "ip ospf cost 2000", "exit"];
+    /* typed from a branch desk, as the contractor did it */
+    const run = function (l) { exec(sim, pc, l); };
+    ["ssh " + p.user + "@" + Br.lan.gw, p.userPw, "enable", p.secret, "configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"]).forEach(run);
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, pc: pc, pcName: name(sim, pc), br: Br.name, host: Br.host, gw: Br.lan.gw, line: Br.link, port: port, portShort: Br.brPort, fs: p.srv.fsrv.ip, ospf0: ospf0 } };
+  },
+  brief(v) { return { quote: "Since Friday the " + v.br + " branch's calls to HQ break up and its internet crawls. The provider rang: the leased line has carried nothing since Friday afternoon, and the branch's internet fibre is full. Everything still works, slowly. On Friday a contractor tidied the branch router's routing to match a template, and saved it." }; },
+  mason: "Two ways to the same place: OSPF picks the cheaper one it has a neighbour on. Find out which way the traffic goes now, then why OSPF stopped using the line.",
+  affected: function (v) { return v.pc; },
+  options(v) {
+    const all = {
+      passive: { id: "passive", text: "The branch router's end of the leased line was made passive: it sends no hellos there, so no neighbour forms across the line" },
+      area: { id: "area", text: "The branch router's end of the leased line was put in another OSPF area, so the routers on the line won't become neighbours" },
+      cost: { id: "cost", text: "The leased line's OSPF cost at the branch was set higher than the VPN's, so the routes over the tunnel are cheaper" }
+    };
+    const why = {
+      passive: "show ip protocols on the branch router lists only the branch's LAN as passive, and show ip ospf interface lists the line with hellos every 10 seconds.",
+      area: "show ip protocols on the branch router has the line's network in area 0, the area HQ's edge router has it in.",
+      cost: "show ip ospf interface brief on the branch router has the line at cost 1: cheaper than the tunnel's 1000, if a neighbour forms across it."
+    };
+    const nbr = v.kind === "cost";
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN05.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "down", text: "The leased line itself is down: a fibre or a module failed on Friday", why: "show interfaces " + v.portShort + " on the branch router is up, line protocol up, and the edge router's end of the line answers a ping from it." },
+      { id: "edge", text: "HQ's edge router stopped running OSPF on its end of the line", why: nbr ? "show ip ospf neighbor on the branch router lists the edge router FULL across the line: its end is running OSPF." : "The edge router's configuration wasn't touched on Friday, and it's still the VPN's neighbour, in the same OSPF process: the change is at the branch." },
+      { id: "isp", text: "The branch's internet provider is throttling its fibre", why: "The fibre is full because everything to HQ goes over it inside the VPN: tracert from a branch desk goes through the tunnel, not the line." }
+    ]);
+  },
+  rung1(v) { return "From " + v.pcName + ": tracert -d to the file server, and which way the second hop goes. Then SSH to the branch router: show ip ospf neighbor, show ip ospf interface brief, show ip protocols."; },
+  rung2() { return "OSPF forms a neighbour on a link only where both ends send hellos and agree on the area (and the subnet); of the routes it has, it uses the one with the lowest total cost. A passive interface is advertised and says no hello."; },
+  fixHints(v) { return ["Which way the traffic goes now: the second hop of a trace from a branch desk.", "The records: OSPF, process 1, area 0, across both, the line preferred.", "Put the branch router back as the records have it, and save."]; },
+  viaLine(sim, v, dev, ip) { const r = sim.route(dev || v.pc, ip || v.fs); return !!r && !r.fail && (r.hops || []).indexOf(v.line.hq) >= 0; },
+  ospfRight(c, v) { if (!c) return false; const port = (c.ifs || {})[v.port]; return ospfKey(c.ospf) === ospfKey(JSON.parse(v.ospf0)) && !!port && !port.ospfCost; },
+  exhibits(sim, v) { return !EN05.viaLine(sim, v) && !!sim.route(v.pc, v.fs) && !sim.route(v.pc, v.fs).fail; },
+  fixed(sim, v) { const sw = sim.d.brt.sw; return EN05.ospfRight(sw, v) && EN05.ospfRight(sw.startup, v) && EN05.viaLine(sim, v) && EN05.viaLine(sim, v, v.pc === "bpc1" ? "bpc2" : "bpc1"); },
+  partial(v, sim) {
+    const sw = sim.d.brt.sw;
+    if (!EN05.ospfRight(sw, v)) return "The branch's traffic takes the line again, but the branch router's OSPF isn't as the records have it: process 1, area 0 across both, the line at its own cost.";
+    if (!EN05.ospfRight(sw.startup, v)) return "The traffic takes the line again, but the branch router's saved configuration still has Friday's change: after a reload it's all back on the VPN.";
+    return "It works, but not the way the records have it.";
+  },
+  /* a trace from a branch desk to HQ that goes over the line */
+  proves(f, sim, v) { return f.cmd === "tracert" && (f.dev === "bpc1" || f.dev === "bpc2") && f.ok === true && EN05.viaLine(sim, v, f.dev, f.target); },
+  proofText: "a trace from a branch desk to HQ, over the leased line",
+  evidence: [
+    { id: "trace", test: function (f, v, sim) { return f.cmd === "tracert" && (f.dev === "bpc1" || f.dev === "bpc2") && f.ok === true && !EN05.viaLine(sim, v, f.dev, f.target); }, text: function (f, v) { return "tracert from a branch desk to HQ: the second hop is the tunnel's far end, not the line's"; } },
+    { id: "nbr", test: function (f, v) { return f.on === "brt" && /Neighbor ID\s+Pri\s+State/.test(devOut(f)); }, text: function (f, v) { return v.kind === "cost" ? "show ip ospf neighbor on the branch router: the edge router FULL on the line and on the tunnel" : "show ip ospf neighbor on the branch router: a neighbour on the tunnel only"; } },
+    { id: "route", test: function (f, v) { return f.on === "brt" && /Gateway of last resort/.test(devOut(f)) && /via \S+, Tunnel0/.test(devOut(f)); }, text: function () { return "show ip route on the branch router: HQ's networks over Tunnel0"; } },
+    { id: "cfg", test: function (f, v) { const o = devOut(f); return f.on === "brt" && (v.kind === "passive" ? new RegExp("passive-interface " + v.port).test(o) || /Passive Interface/.test(o) && o.indexOf(v.port) >= 0 : v.kind === "area" ? /area 1\b/.test(o) : /ip ospf cost 2000|\b2000\b/.test(o)); }, text: function (f, v) { return { passive: "the branch router's OSPF: the line passive", area: "the branch router's OSPF: the line's network in area 1", cost: "the branch router's line: OSPF cost 2000" }[v.kind]; } }
+  ],
+  summary(v) {
+    const how = { passive: "made the line passive (passive-interface " + v.portShort + ")", area: "put the line's network statement in area 1", cost: "set the line's OSPF cost to 2000" };
+    return { cause: "On Friday the contractor " + how[v.kind] + " on the branch router, and saved it. " + (v.kind === "cost" ? "The tunnel's routes, at cost 1000, became the cheaper ones" : "No neighbour formed across the line, so the only routes left were the tunnel's") + ": the branch's traffic to HQ went inside the VPN over its internet fibre, and the leased line carried nothing.", fix: "On the branch router: " + { passive: "router ospf 1, no passive-interface " + v.portShort, area: "router ospf 1, no network " + v.line.net + " 0.0.0.3 area 1, network " + v.line.net + " 0.0.0.3 area 0", cost: "interface " + v.portShort + ", no ip ospf cost" }[v.kind] + ", saved. tracert from a branch desk: the second hop is " + v.line.hq + ", the edge router's end of the line." };
+  }
+};
+
+export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05];
 export const ENTERPRISE_COMING = [];

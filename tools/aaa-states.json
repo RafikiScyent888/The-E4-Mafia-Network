@@ -2381,5 +2381,35 @@
   "page": "build.html",
   "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J4',true,4242); const J=c.T, p=J.v.plan, P=p.shop, B=p.branch, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>c.act(a)); c.check(); document.querySelector('#vLog').click(); on('sd1','Command Prompt'); ['ssh '+p.user+'@'+B.lan.gw, p.userPw, 'enable', p.secret, 'show ip eigrp topology', 'show ip protocols'].forEach(l=>k(l));",
   "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
+ },
+ {
+  "name": "enterprise: EN-J5 at the start, the first check, the edge router on your laptop's console: show ip interface brief, show ip route",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J5',true,4242); const J=c.T, p=J.v.plan, G=p.bgp, K=G.block; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); c.check(); A.slice(1,6).forEach(a=>c.act(a)); on('tech','Serial terminal'); ['show ip interface brief','show ip route'].forEach(l=>k(l));",
+  "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
+ },
+ {
+  "name": "enterprise: EN-J5 part way, both sessions up but no weight: show ip bgp with provider B's default the best path, Mason's third rung",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J5',true,4242); const J=c.T, p=J.v.plan, G=p.bgp, K=G.block; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>{ if(a.dev==='tech'&&a.line==='neighbor '+G.A.peer+' weight '+G.weight) return; c.act(a); }); on('tech','Serial terminal'); ['show ip bgp','show ip bgp summary'].forEach(l=>k(l)); for(let n=0;n<5;n++) c.check();",
+  "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
+ },
+ {
+  "name": "enterprise: EN-J5 part way, the block's route to Null0 left out: nothing announced, show ip bgp neighbors advertised-routes",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J5',true,4242); const J=c.T, p=J.v.plan, G=p.bgp, K=G.block; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>{ if(a.dev==='tech'&&a.line==='ip route '+K.net+' '+K.mask+' Null0') return; c.act(a); }); on('tech','Serial terminal'); ['show ip bgp neighbors '+G.B.peer+' advertised-routes','show ip route '+K.net].forEach(l=>k(l)); for(let n=0;n<5;n++) c.check();",
+  "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
+ },
+ {
+  "name": "enterprise: EN-J5 done, every line met, the service desk PC: tracert to the internet by provider A, the floor plan with the fibre ONT",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J5',true,4242); const J=c.T, p=J.v.plan, G=p.bgp, K=G.block; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>c.act(a)); c.check(); document.querySelector('#vPhy').click(); on('sd1','Command Prompt'); ['ping 8.8.8.8','tracert -d 8.8.8.8'].forEach(l=>k(l));",
+  "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
+ },
+ {
+  "name": "enterprise: EN-J5 done, the logical diagram with the fibre ONT above the edge router; the fibre ONT's Lights tab",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J5',true,4242); const J=c.T, p=J.v.plan, G=p.bgp, K=G.block; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>c.act(a)); c.check(); document.querySelector('#vLog').click(); on('ont2','Lights');",
+  "wait": "document.fonts.status === 'loaded'"
  }
 ]

@@ -29,7 +29,7 @@ export function newRouter(o = {}) {
     ifs: ifs, subs: {}, routes: [], excluded: [], pools: {}, acls: {}, nat: [], statics: [], lldp: true,
     links: o.links || {}, mac: o.mac || "00e0.4d██.████", serial: "██████████", startup: null, uptime: o.uptime || "2 minutes" };
 }
-const RT_KEYS = ["hostname", "enableSecret", "enablePassword", "encrypt", "con", "vty", "users", "domain", "rsa", "keyGen", "banner", "ifs", "subs", "routes", "excluded", "pools", "acls", "nat", "statics", "lldp", "ospf", "ntp", "logHosts", "logTrap", "snmp", "snmpUsers", "eigrp"];   /* ospf: made only when used (Level 4), so a router saved before reads as it was */
+const RT_KEYS = ["hostname", "enableSecret", "enablePassword", "encrypt", "con", "vty", "users", "domain", "rsa", "keyGen", "banner", "ifs", "subs", "routes", "excluded", "pools", "acls", "nat", "statics", "lldp", "ospf", "ntp", "logHosts", "logTrap", "snmp", "snmpUsers", "eigrp", "bgp", "natPools"];   /* ospf: made only when used (Level 4), so a router saved before reads as it was */
 /* LLDP on: everywhere unless turned off (no lldp run), and on a port unless it's told not to send or listen there.
    A router saved before LLDP could be turned off has it on (undefined) */
 export function lldpSends(r, n) { const f = r.ifs[n]; return r.lldp !== false && !(f && f.lldpTx === false); }
@@ -87,7 +87,7 @@ export function addrOf(r, n, live) {
    routes whose way out is up (distance 1, or their own), what OSPF learned (110), what EIGRP learned (90 inside its system, 170 for what
    was redistributed into it). One per network: connected can't be replaced; otherwise the lowest distance (Level 5, work order 4: before
    it, a static route always beat OSPF, which is what the lower distance says too) */
-const AD_OF = function (t) { return t.ad != null ? t.ad : t.dhcp ? 254 : /^S/.test(t.code) ? 1 : /^O/.test(t.code) ? 110 : /^D/.test(t.code) ? (t.ext ? 170 : 90) : 0; };
+const AD_OF = function (t) { return t.ad != null ? t.ad : t.dhcp ? 254 : /^S/.test(t.code) ? 1 : /^O/.test(t.code) ? 110 : /^D/.test(t.code) ? (t.ext ? 170 : 90) : /^B/.test(t.code) ? 20 : 0; };
 export function routes(r, live) {
   const T = [];
   allIfs(r).forEach(function (n) {
@@ -98,12 +98,13 @@ export function routes(r, live) {
   });
   const cand = [], dflt = function (o) { return o.net === "0.0.0.0" && o.mask === "0.0.0.0"; };
   r.routes.forEach(function (s) {
-    if (s.iface) { if (rtStatus(r, s.iface)[1] === "up") cand.push({ code: dflt(s) ? "S*" : "S", net: s.net, mask: s.mask, iface: s.iface, ad: s.ad != null ? s.ad : 1 }); return; }
+    if (s.iface) { if (s.iface === "Null0" || rtStatus(r, s.iface)[1] === "up") cand.push({ code: dflt(s) ? "S*" : "S", net: s.net, mask: s.mask, iface: s.iface, ad: s.ad != null ? s.ad : 1 }); return; }
     const via = T.find(function (t) { return t.code === "C" && wildMatch(s.nh, t.net, s4(Math.pow(2, 32) - 1 - n4(t.mask))); });
     if (via) cand.push({ code: dflt(s) ? "S*" : "S", net: s.net, mask: s.mask, nh: s.nh, iface: via.iface, ad: s.ad != null ? s.ad : 1 });
   });
   ((live && live("learned")) || []).forEach(function (o) { cand.push({ code: dflt(o) ? "O*" : "O", ext: o.ext || "", net: o.net, mask: o.mask, nh: o.nh, iface: o.iface, ad: 110, metric: o.metric || 0, paths: o.paths }); });   /* what OSPF learned (Level 4) */
   ((live && live("eigrp")) || []).forEach(function (o) { cand.push({ code: dflt(o) ? "D*" : "D", ext: o.ext || "", net: o.net, mask: o.mask, nh: o.nh, iface: o.iface, ad: o.ext ? 170 : 90, metric: o.metric || 0, paths: o.paths }); });   /* what EIGRP learned (Level 5) */
+  ((live && live("bgp")) || []).forEach(function (o) { cand.push({ code: o.code, net: o.net, mask: o.mask, nh: o.nh, iface: o.iface, ad: 20, metric: 0 }); });   /* what BGP learned from a provider (Level 5, work order 5), external: 20 */
   cand.forEach(function (c) {
     if (T.some(function (t) { return t.code === "C" && t.net === c.net && t.mask === c.mask; })) return;
     const i = T.findIndex(function (t) { return t.code !== "L" && t.code !== "C" && t.net === c.net && t.mask === c.mask; });
@@ -277,13 +278,27 @@ function aclDropText(S, a) {
   const L = S.sw.acls[S.acl], e = parseAce(S.aclType, a); if (!e) return a.length > 1 ? bad : inc;
   const t = aceText(S.aclType, e); return aclDrop(S, L ? L.lines.findIndex(function (x) { return !x.remark && aceText(S.aclType, x) === t; }) : -1);
 }
+/* ip nat pool NAME START END (netmask M | prefix-length N) (Level 5, work order 5) */
+function natPool(S, a, off) {
+  const nm = a[0]; if (!nm) return inc; S.sw.natPools = S.sw.natPools || {};
+  if (off) { if (S.sw.nat.some(function (x) { return x.pool === nm; })) return ["%Pool " + nm + " in use, cannot destroy"]; delete S.sw.natPools[nm]; return []; }
+  if (!ip4(a[1]) || !ip4(a[2])) return a.length < 3 ? inc : bad;
+  let mask = null; if (/^n/i.test(a[3] || "")) { if (!ip4(a[4] || "")) return a[4] ? bad : inc; mask = a[4]; } else if (/^p/i.test(a[3] || "")) { if (!/^\d+$/.test(a[4] || "") || +a[4] > 32) return a[4] ? bad : inc; mask = s4(Math.pow(2, 32) - Math.pow(2, 32 - +a[4])); } else return a[3] ? bad : inc;
+  if (n4(a[1]) > n4(a[2])) return ["%End address less than starting address"];
+  if (netOf(a[1], mask) !== netOf(a[2], mask)) return ["%Start and end addresses on different subnets"];
+  S.sw.natPools[nm] = { start: a[1], end: a[2], mask: mask }; return [];
+}
 function natRule(S, a, off) {
   /* inside source list N interface X overload | inside source static [tcp|udp] LOCAL [LPORT] (interface X | GLOBAL) [GPORT] */
   if (!/^inside$/i.test(a[0] || "") || !/^source$/i.test(a[1] || "")) return a.length ? bad : inc;
   const w = (a[2] || "").toLowerCase();
   if (w === "list") {
     const list = a[3]; if (!list) return inc;
-    if (!/^interface$/i.test(a[4] || "")) return a[4] ? ["% Only PAT onto an interface's address is set up here: ip nat inside source list " + list + " interface <outside interface> overload"] : inc;
+    if (/^pool$/i.test(a[4] || "")) {   /* onto a pool of public addresses (Level 5, work order 5): any outside interface carries it */
+      const nm = a[5]; if (!nm) return inc; if (!off && !(S.sw.natPools || {})[nm]) return ["%Pool " + nm + " not found"];
+      S.sw.nat = S.sw.nat.filter(function (x) { return x.list !== list; }); if (!off) S.sw.nat.push({ list: list, pool: nm, overload: (a[6] || "").toLowerCase() === "overload" }); return [];
+    }
+    if (!/^interface$/i.test(a[4] || "")) return a[4] ? ["% Only PAT onto an interface's address or a pool is set up here: ip nat inside source list " + list + " interface <outside interface> overload, or pool <name> overload"] : inc;
     const f = rtName(a, 5); if (!f || f.err) return f && f.err === "incomplete" ? inc : bad;
     const ov = (a[5 + f.used] || "").toLowerCase() === "overload";
     const rule = { list: list, iface: f.name, overload: ov };
@@ -310,7 +325,7 @@ function natRule(S, a, off) {
 function ipRoute(S, a, off) {
   if (a.length < 3) return inc; if (!ip4(a[0]) || !isMask(a[1])) return bad;
   const net = a[0], mask = a[1]; if (netOf(net, mask) !== net) return ["%Inconsistent address and mask"];
-  let nh = null, iface = null, used = 1; if (ip4(a[2])) nh = a[2]; else { const f = rtName(a, 2); if (!f || f.err) return bad; iface = f.name; used = f.used; }
+  let nh = null, iface = null, used = 1; if (ip4(a[2])) nh = a[2]; else if (/^null0?$/i.test(a[2] || "")) { iface = "Null0"; if (/^null$/i.test(a[2]) && a[3] === "0") used = 2; } else { const f = rtName(a, 2); if (!f || f.err) return bad; iface = f.name; used = f.used; }   /* Null0: the bit bucket (Level 5, work order 5: the route a BGP network statement needs) */
   /* a distance of its own (1 to 255): a floating static route, believed only while nothing better knows the way (Level 5, work order 4) */
   const dv = a[2 + used]; if (dv != null && (!/^\d+$/.test(dv) || +dv < 1 || +dv > 255)) return bad; const ad = dv != null ? +dv : null;
   const same = function (x) { return x.net === net && x.mask === mask && x.nh === nh && x.iface === iface; };
@@ -494,6 +509,38 @@ const RT_EIGRP = [
   ["end", "Exit from configure mode", function (S) { S.mode = "priv"; return []; }],
   ["exit", "Exit from routing protocol configuration mode", function (S) { S.mode = "config"; return []; }]
 ];
+/* BGP to the providers (Level 5, work order 5): one autonomous system per router; neighbours by address */
+const bgpOf = function (r) { return r.bgp; };
+const nbrOf = function (B, ip) { let n = B.nbrs.find(function (x) { return x.ip === ip; }); if (!n) { n = { ip: ip }; B.nbrs.push(n); } return n; };
+const RT_BGP = [
+  ["neighbor", "Specify a neighbor router", function (S, a) {
+    if (!a.length) return inc; if (!ip4(a[0])) return bad; const B = bgpOf(S.sw), w = (a[1] || "").toLowerCase();
+    if (!w) return inc;
+    if (/^remote/.test(w)) { if (!/^\d+$/.test(a[2] || "") || +a[2] < 1 || +a[2] > 4294967295) return a[2] ? bad : inc; nbrOf(B, a[0]).remoteAs = +a[2]; return []; }
+    const n = B.nbrs.find(function (x) { return x.ip === a[0] && x.remoteAs; }); if (!n) return ["% Specify remote-as or peer-group commands first"];
+    if (/^w/.test(w)) { if (!/^\d+$/.test(a[2] || "") || +a[2] > 65535) return a[2] ? bad : inc; n.weight = +a[2]; return []; }
+    if (/^d/.test(w)) { if (!a[2]) return inc; n.desc = a.slice(2).join(" "); return []; }
+    if (/^s/.test(w)) { n.shutdown = true; return []; }
+    return bad;
+  }, { sub: [["A.B.C.D", "Neighbor address, then remote-as <AS>, weight <0-65535>, description <text> or shutdown"]] }],
+  ["network", "Specify a network to announce via BGP", function (S, a) {
+    if (!a.length) return inc; if (!ip4(a[0])) return bad; let mask = null;
+    if (a[1]) { if (!/^m/i.test(a[1]) || !ip4(a[2] || "")) return a[2] ? bad : inc; mask = a[2]; } else { const o = +a[0].split(".")[0]; mask = o < 128 ? "255.0.0.0" : o < 192 ? "255.255.0.0" : "255.255.255.0"; }
+    const B = bgpOf(S.sw); if (!B.nets.some(function (x) { return x.net === a[0] && x.mask === mask; })) B.nets.push({ net: a[0], mask: mask }); return [];
+  }, { sub: [["A.B.C.D", "Network number, then mask <its mask> (without it, the whole classful network)"]] }],
+  ["bgp", "BGP specific commands", [["router-id", "Override configured router identifier (peers will reset)", function (S, a) { if (!a.length) return inc; if (!ip4(a[0])) return bad; bgpOf(S.sw).rid = a[0]; return []; }], ["log-neighbor-changes", "Log neighbor up/down and reset reason", function () { return []; }]]],
+  ["no", "Negate a command or set its defaults", [
+    ["neighbor", "Specify a neighbor router", function (S, a) {
+      const B = bgpOf(S.sw); if (!ip4(a[0] || "")) return a[0] ? bad : inc; const w = (a[1] || "").toLowerCase(), n = B.nbrs.find(function (x) { return x.ip === a[0]; });
+      if (!w || /^remote/.test(w)) { B.nbrs = B.nbrs.filter(function (x) { return x.ip !== a[0]; }); return []; }
+      if (!n) return []; if (/^w/.test(w)) delete n.weight; else if (/^d/.test(w)) delete n.desc; else if (/^s/.test(w)) delete n.shutdown; else return bad; return [];
+    }],
+    ["network", "Specify a network to announce via BGP", function (S, a) { const B = bgpOf(S.sw), m = a[1] && /^m/i.test(a[1]) ? a[2] : null; B.nets = B.nets.filter(function (x) { return !(x.net === a[0] && (!m || x.mask === m)); }); return []; }],
+    ["bgp", "BGP specific commands", [["router-id", "Override configured router identifier", function (S) { delete bgpOf(S.sw).rid; return []; }], ["log-neighbor-changes", "Log neighbor up/down and reset reason", function () { return []; }]]]]],
+  ["do", "To run exec commands in config mode", null],
+  ["end", "Exit from configure mode", function (S) { S.mode = "priv"; return []; }],
+  ["exit", "Exit from routing protocol configuration mode", function (S) { S.mode = "config"; return []; }]
+];
 const RT_CONFIG = pick(CONFIG, ["hostname", "enable", "line", "username", "crypto", "service", "banner", "ntp", "logging", "snmp-server", "do", "end", "exit"]).concat([
   ["router", "Enable a routing process", [["ospf", "Open Shortest Path First (OSPF)", function (S, a) {
     if (!a.length) return inc; if (!/^\d+$/.test(a[0]) || +a[0] < 1 || +a[0] > 65535) return bad;
@@ -503,7 +550,11 @@ const RT_CONFIG = pick(CONFIG, ["hostname", "enable", "line", "username", "crypt
     if (!a.length) return inc; if (!/^\d+$/.test(a[0]) || +a[0] < 1 || +a[0] > 65535) return bad;
     if (S.sw.eigrp && S.sw.eigrp.as !== +a[0]) return ["% EIGRP " + S.sw.eigrp.as + " is already running: this router runs one autonomous system"];
     S.sw.eigrp = S.sw.eigrp || { as: +a[0], nets: [], passive: [], auto: false }; S.mode = "eigrp"; return [];
-  }, { sub: [["<1-65535>", "Autonomous system number"]] }]]],
+  }, { sub: [["<1-65535>", "Autonomous system number"]] }], ["bgp", "Border Gateway Protocol (BGP)", function (S, a) {
+    if (!a.length) return inc; if (!/^\d+$/.test(a[0]) || +a[0] < 1 || +a[0] > 4294967295) return bad;
+    if (S.sw.bgp && S.sw.bgp.as !== +a[0]) return ["% BGP is already running; AS is " + S.sw.bgp.as];
+    S.sw.bgp = S.sw.bgp || { as: +a[0], nbrs: [], nets: [] }; S.mode = "bgp"; return [];
+  }, { sub: [["<1-4294967295>", "Autonomous system number"]] }]]],
   ["lldp", "Global LLDP configuration subcommands", [["run", "Enable LLDP", function (S) { S.sw.lldp = true; return []; }]]],
   ["interface", "Select an interface to configure", function (S, a) {
     if (!a.length) return inc;
@@ -520,7 +571,7 @@ const RT_CONFIG = pick(CONFIG, ["hostname", "enable", "line", "username", "crypt
     ["access-list", "Named access-list", [
       ["standard", "Standard Access List", function (S, a) { if (!a.length) return inc; return namedAcl(S, a[0], "standard"); }],
       ["extended", "Extended Access List", function (S, a) { if (!a.length) return inc; return namedAcl(S, a[0], "extended"); }]]],
-    ["nat", "NAT configuration commands", function (S, a) { return natRule(S, a, false); }, { sub: [["inside", "Inside address translation"]] }]]],
+    ["nat", "NAT configuration commands", function (S, a) { if (/^pool$/i.test(a[0] || "")) return natPool(S, a.slice(1), false); return natRule(S, a, false); }, { sub: [["inside", "Inside address translation"], ["pool", "Define pool of addresses"]] }]]],
   ["access-list", "Add an access list entry", function (S, a) {
     if (!a.length) return inc; if (!/^\d+$/.test(a[0])) return bad;
     const type = aclType(+a[0]); if (!type) return bad;
@@ -528,7 +579,7 @@ const RT_CONFIG = pick(CONFIG, ["hostname", "enable", "line", "username", "crypt
     return aclLine(S, a[0], type, a.slice(1));
   }, { sub: [["<1-99>", "IP standard access list (sources)"], ["<100-199>", "IP extended access list (protocol, source, destination, port)"]] }],
   ["no", "Negate a command or set its defaults", pick(has(CONFIG, "no")[2], ["hostname", "enable", "username", "service", "banner", "ntp", "logging", "snmp-server"]).concat([
-    ["router", "Enable a routing process", [["ospf", "Open Shortest Path First (OSPF)", function (S) { delete S.sw.ospf; return []; }], ["eigrp", "Enhanced Interior Gateway Routing Protocol (EIGRP)", function (S) { delete S.sw.eigrp; return []; }]]],
+    ["router", "Enable a routing process", [["ospf", "Open Shortest Path First (OSPF)", function (S) { delete S.sw.ospf; return []; }], ["eigrp", "Enhanced Interior Gateway Routing Protocol (EIGRP)", function (S) { delete S.sw.eigrp; return []; }], ["bgp", "Border Gateway Protocol (BGP)", function (S) { delete S.sw.bgp; return []; }]]],
     ["lldp", "Global LLDP configuration subcommands", [["run", "Enable LLDP", function (S) { S.sw.lldp = false; return []; }]]],
     ["interface", "Select an interface to configure", function (S, a) { const f = rtName(a, 0); if (!f || f.err || f.sub == null) return ["% Invalid input detected at '^' marker.", "  (only a subinterface can be removed)"]; delete S.sw.subs[f.name]; return []; }],
     ["ip", "Global IP configuration subcommands", [
@@ -540,7 +591,7 @@ const RT_CONFIG = pick(CONFIG, ["hostname", "enable", "line", "username", "crypt
       ["access-list", "Named access-list", [
         ["standard", "Standard Access List", function (S, a) { if (a[0]) delete S.sw.acls[a[0]]; return []; }],
         ["extended", "Extended Access List", function (S, a) { if (a[0]) delete S.sw.acls[a[0]]; return []; }]]],
-      ["nat", "NAT configuration commands", function (S, a) { return natRule(S, a, true); }]]],
+      ["nat", "NAT configuration commands", function (S, a) { if (/^pool$/i.test(a[0] || "")) return natPool(S, a.slice(1), true); return natRule(S, a, true); }]]],
     ["access-list", "Add an access list entry", function (S, a) { if (!a.length) return inc; delete S.sw.acls[a[0]]; return []; }]]),
   ]]);
 function namedAcl(S, name, type) {
@@ -557,6 +608,7 @@ const RT_LINE = LINE.filter(function (c) { return c[0] !== "vlan"; });
 RT_IFACE.splice(0, 0, ["line", "Configure a terminal line", has(CONFIG, "line")[2]]);
 RT_ROUTER[RT_ROUTER.findIndex(function (c) { return c[0] === "do"; })] = has(RT_CONFIG, "do");
 RT_EIGRP[RT_EIGRP.findIndex(function (c) { return c[0] === "do"; })] = has(RT_CONFIG, "do");
+RT_BGP[RT_BGP.findIndex(function (c) { return c[0] === "do"; })] = has(RT_CONFIG, "do");
 RT_POOL.splice(0, 0, ["interface", "Select an interface to configure", has(RT_CONFIG, "interface")[2], has(RT_CONFIG, "interface")[3]]);
 const RT_LINE2 = RT_LINE.map(function (c) { return c[0] === "line" ? ["line", c[1], has(CONFIG, "line")[2]] : c; });
 RT_LINE2.splice(0, 0, ["interface", "Select an interface to configure", has(RT_CONFIG, "interface")[2], has(RT_CONFIG, "interface")[3]]);
@@ -569,12 +621,13 @@ function rtBrief(r, live) {
 }
 function rtRoutes(r, live) {
   const T = routes(r, live), gw = T.find(function (t) { return /\*$/.test(t.code); });
-  const L = ["Codes: L - local, C - connected, S - static, O - OSPF, E2 - OSPF external type 2, D - EIGRP, EX - EIGRP external, * - candidate default", "", gw ? "Gateway of last resort is " + (gw.nh || "0.0.0.0") + " to network 0.0.0.0" : "Gateway of last resort is not set", ""];
+  const L = ["Codes: L - local, C - connected, S - static, O - OSPF, E2 - OSPF external type 2, D - EIGRP, EX - EIGRP external, B - BGP, * - candidate default", "", gw ? "Gateway of last resort is " + (gw.nh || "0.0.0.0") + " to network 0.0.0.0" : "Gateway of last resort is not set", ""];
   T.slice().sort(function (a, b) { return n4(a.net) - n4(b.net) || bits(a.mask) - bits(b.mask); }).forEach(function (t) {
     const len = "/" + bits(t.mask);
     if (t.code === "C") L.push("C        " + t.net + len + " is directly connected, " + t.iface);
     else if (t.code === "L") L.push("L        " + t.net + len + " is directly connected, " + t.iface);
     else {
+      if (/^S/.test(t.code) && !t.nh && t.iface) { L.push(pad(t.code, 9) + t.net + len + " is directly connected, " + t.iface); return; }
       L.push(pad(t.code + (t.ext ? (/\*$/.test(t.code) ? "" : " ") + t.ext : ""), 9) + t.net + len + " [" + AD_OF(t) + "/" + (t.metric || 0) + "] via " + (t.nh || t.iface) + (t.nh && t.iface ? ", " + t.iface : ""));
       (t.paths || []).slice(1).forEach(function (h) { L.push(" ".repeat(9 + (t.net + len).length + 1) + "[" + AD_OF(t) + "/" + (t.metric || 0) + "] via " + h.nh + ", " + h.iface); });   /* equal-cost paths */
     }
@@ -668,7 +721,11 @@ function rtRunning(r, startup) {
     if (E.rid) L.push(" eigrp router-id " + E.rid); if (E.passiveDefault) { L.push(" passive-interface default"); (E.active || []).forEach(function (n) { L.push(" no passive-interface " + n); }); } else E.passive.forEach(function (n) { L.push(" passive-interface " + n); });
     if (E.defMetric) L.push(" default-metric " + M(E.defMetric)); if (E.redist && E.redist.ospf) L.push(" redistribute ospf " + E.redist.ospf.pid + (E.redist.ospf.metric ? " metric " + M(E.redist.ospf.metric) : ""));
     E.nets.forEach(function (x) { L.push(" network " + x.net + " " + x.wild); }); if (E.auto) L.push(" auto-summary"); L.push("!"); }
-  r.nat.forEach(function (x) { L.push("ip nat inside source list " + x.list + " interface " + x.iface + (x.overload ? " overload" : "")); });
+  if (r.bgp) { const G = r.bgp; L.push("router bgp " + G.as); if (G.rid) L.push(" bgp router-id " + G.rid); L.push(" bgp log-neighbor-changes");
+    G.nets.forEach(function (x) { L.push(" network " + x.net + " mask " + x.mask); });
+    G.nbrs.forEach(function (n) { if (n.remoteAs) L.push(" neighbor " + n.ip + " remote-as " + n.remoteAs); if (n.desc) L.push(" neighbor " + n.ip + " description " + n.desc); if (n.shutdown) L.push(" neighbor " + n.ip + " shutdown"); if (n.weight != null) L.push(" neighbor " + n.ip + " weight " + n.weight); }); L.push("!"); }
+  Object.keys(r.natPools || {}).forEach(function (k) { const P = r.natPools[k]; L.push("ip nat pool " + k + " " + P.start + " " + P.end + " netmask " + P.mask); });
+  r.nat.forEach(function (x) { L.push("ip nat inside source list " + x.list + (x.pool ? " pool " + x.pool : " interface " + x.iface) + (x.overload ? " overload" : "")); });
   r.statics.forEach(function (x) { L.push("ip nat inside source static " + (x.proto ? x.proto + " " : "") + x.local + (x.lport != null ? " " + x.lport : "") + (x.iface ? " interface " + x.iface : " " + x.global) + (x.gport != null ? " " + x.gport : "")); });
   r.routes.forEach(function (x) { L.push("ip route " + x.net + " " + x.mask + " " + (x.nh || x.iface) + (x.ad != null ? " " + x.ad : "")); });
   if (r.nat.length || r.statics.length || r.routes.length) L.push("!");
@@ -706,6 +763,27 @@ function eigrpShow(S, what) {
   rows.sort(function (a, b) { return n4(a.net) - n4(b.net) || lenOf(a.mask) - lenOf(b.mask); }).forEach(function (r) { T.push("P " + r.net + "/" + lenOf(r.mask) + ", " + Math.max(1, r.via.length) + " successors, FD is " + r.fd); r.via.forEach(function (v) { T.push(v); }); });
   return T;
 }
+/* BGP's show commands (Level 5, work order 5), from what the network settled (live("bgpshow")) */
+function bgpShow(S, a) {
+  const G = S.sw.bgp; if (!G) return ["% BGP not active"];
+  const L = (S.live && S.live("bgpshow")) || { rid: G.rid || "0.0.0.0", sessions: [], table: [] }, w = (a[0] || "").toLowerCase();
+  const len = function (m) { return bits(m); }, nm = function (e) { return e.net === "0.0.0.0" && e.mask === "0.0.0.0" ? "0.0.0.0" : e.net + "/" + len(e.mask); };
+  if (/^s/.test(w)) {
+    const out = ["BGP router identifier " + L.rid + ", local AS number " + G.as, "BGP table version is " + (L.table.length + 1) + ", main routing table version " + (L.table.length + 1), L.table.length + " network entries using " + (L.table.length * 248) + " bytes of memory", "", "Neighbor        V           AS MsgRcvd MsgSent   TblVer  InQ OutQ Up/Down  State/PfxRcd"];
+    L.sessions.forEach(function (q) { const up = q.state === "Established"; out.push(pad(q.ip, 16) + "4 " + pad(String(q.remoteAs).padStart(12), 12) + pad(String(up ? 9 + q.ip.length : 0).padStart(8), 8) + pad(String(up ? 8 + q.ip.length : 0).padStart(8), 8) + pad(String(up ? L.table.length + 1 : 1).padStart(9), 9) + "    0    0 " + pad(up ? "00:04:1" + (q.ip.length % 10) : "never", 9) + (up ? String(q.rcvd.length) : q.state)); });
+    return out;
+  }
+  if (/^n/.test(w)) {
+    const q = L.sessions.find(function (x) { return x.ip === a[1]; }); if (!a[1]) return inc; if (!q) return ["% No such neighbor or address family"];
+    if (/^adv/i.test(a[2] || "")) return ["BGP table version is " + (L.table.length + 1) + ", local router ID is " + L.rid, "Status codes: * valid, > best", "Origin codes: i - IGP", "", "     Network          Next Hop            Metric LocPrf Weight Path"].concat(q.sent.map(function (e) { return " *>  " + pad(nm(e), 17) + pad("0.0.0.0", 20) + "0".padStart(6) + " " + "".padStart(6) + " " + "32768".padStart(6) + " i"; }), ["", "Total number of prefixes " + q.sent.length]);
+    if (/^rec|^rou/i.test(a[2] || "")) return ["     Network          Next Hop            Metric LocPrf Weight Path"].concat(q.rcvd.map(function (e) { return " *>  " + pad(nm(e), 17) + pad(q.ip, 20) + "0".padStart(6) + " " + "".padStart(6) + " " + String(q.weight || 0).padStart(6) + " " + e.path.join(" ") + " i"; }), ["", "Total number of prefixes " + q.rcvd.length]);
+    return ["BGP neighbor is " + q.ip + ",  remote AS " + q.remoteAs + ", external link"].concat(q.desc ? [" Description: " + q.desc] : [], ["  BGP version 4, remote router ID " + (q.state === "Established" ? q.rid : "0.0.0.0"), "  BGP state = " + q.state + (q.state === "Established" ? ", up for 00:04:1" + (q.ip.length % 10) : ""), "  Prefixes sent: " + q.sent.length + ", received: " + q.rcvd.length]).concat(q.why === "wrong-as" ? ["  Last reset never, due to BGP Notification sent, peer in wrong AS"] : q.why === "their-as" ? ["  Last reset never, due to BGP Notification received, peer in wrong AS"] : []);
+  }
+  const out = ["BGP table version is " + (L.table.length + 1) + ", local router ID is " + L.rid, "Status codes: s suppressed, d damped, h history, * valid, > best, i - internal,", "              r RIB-failure, S Stale, m multipath, b backup-path", "Origin codes: i - IGP, e - EGP, ? - incomplete", "", "     Network          Next Hop            Metric LocPrf Weight Path"];
+  const cols = function (p) { return pad(p.nh, 20) + "0".padStart(6) + " " + "".padStart(6) + " " + String(p.weight).padStart(6) + " " + (p.path.length ? p.path.join(" ") + " " : "") + "i"; };   /* the numbers right-aligned under their headings, as the real table has them */
+  L.table.forEach(function (e) { e.paths.forEach(function (p, i) { const n = i ? "" : nm(e), lead = " *" + (p.best ? ">" : " ") + "  "; if (n.length > 16) { out.push(lead + n); out.push(pad("", 22) + cols(p)); } else out.push(lead + pad(n, 17) + cols(p)); }); });
+  return out;
+}
 /* show ip protocols on the router: OSPF's section (with what it redistributes), then EIGRP's */
 function rtProtocols(S) {
   const out = [], O = S.sw.ospf, E = S.sw.eigrp;
@@ -737,6 +815,7 @@ const RT_SHOW = pick(SHOW, ["startup-config", "history", "clock", "users", "ssh"
     ["dhcp", "Show items in the DHCP database", [["binding", "DHCP address bindings", function (S) { return rtBindings(S.sw, S.live); }], ["pool", "DHCP pools information", function (S) { return rtPools(S.sw, S.live); }]]],
     ["nat", "IP NAT information", [["translations", "Translation entries", function (S) { return rtNat(S.sw, S.live); }]]],
     ["ospf", "OSPF information", [["neighbor", "Neighbor list", function (S) { return ospfShow(S, "neighbor"); }], ["interface", "Interface information", [["brief", "Brief summary of OSPF interfaces", function (S) { return ospfShow(S, "brief"); }]]]]],
+    ["bgp", "BGP information", function (S, a) { return bgpShow(S, a); }, { sub: [["summary", "Summary of BGP neighbor status"], ["neighbors", "Detailed information on TCP and BGP neighbor connections"]] }],
     ["eigrp", "IP-EIGRP show commands", [["neighbors", "IP-EIGRP neighbors", function (S) { return eigrpShow(S, "neighbors"); }], ["topology", "IP-EIGRP topology table", function (S) { return eigrpShow(S, "topology"); }], ["interfaces", "IP-EIGRP interfaces", function (S) { return eigrpShow(S, "interfaces"); }]]],
     ["protocols", "IP routing protocol process parameters and statistics", function (S) { return rtProtocols(S); }],
     ["access-lists", "List IP access lists", function (S, a) { return rtAcls(S.sw, a[0], S.live); }]]],
@@ -754,8 +833,8 @@ const RT_CLEAR_IP = ["ip", "IP", [["nat", "Clear NAT", [["translation", "Clear d
 const RT_PRIV = EXEC_PRIV.map(function (c) { return c[0] === "show" ? ["show", c[1], RT_SHOW] : c[0] === "ping" ? ["ping", c[1], function (S, a) { return rtPing(S, a); }] : c[0] === "clear" ? ["clear", c[1], c[2].concat([RT_CLEAR_IP])] : c; });
 
 registerOS("router", {
-  tree: { user: RT_USER, priv: RT_PRIV, config: RT_CONFIG, if: RT_IFACE, line: RT_LINE2, dhcp: RT_POOL, nacl: RT_NACL, sacl: RT_NACL, router: RT_ROUTER, eigrp: RT_EIGRP },
-  prompts: { if: "(config-if)#", dhcp: "(dhcp-config)#", nacl: "(config-ext-nacl)#", sacl: "(config-std-nacl)#", router: "(config-router)#", eigrp: "(config-router)#" },
+  tree: { user: RT_USER, priv: RT_PRIV, config: RT_CONFIG, if: RT_IFACE, line: RT_LINE2, dhcp: RT_POOL, nacl: RT_NACL, sacl: RT_NACL, router: RT_ROUTER, eigrp: RT_EIGRP, bgp: RT_BGP },
+  prompts: { if: "(config-if)#", dhcp: "(dhcp-config)#", nacl: "(config-ext-nacl)#", sacl: "(config-std-nacl)#", router: "(config-router)#", eigrp: "(config-router)#", bgp: "(config-router)#" },
   keys: RT_KEYS, fresh: function () { return newRouter(); }, config: rtRunning, image: "BR-4200 Network Operating System, Version 4.2.1",
   bootUp: function (r, n) { const f = ifOf(r, n); if (f) f.shutdown = false; }
 });

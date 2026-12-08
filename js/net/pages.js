@@ -8,13 +8,14 @@ import { portName as printedPort, SFP_MODULES } from "./sim.js";
 const STILL = { pc: "pc", laptop: "laptop", intruder: "laptop", router: "router", switch: "switch", modem: "modem", printer: "printer", camera: "camera", tv: "tv", mesh: "mesh", meet: "switch", mpc: "pc", mgr: "pc", hire: "pc", bpc: "pc", sd1: "pc", hd1: "pc", bn1: "pc", bn2: "pc", fin: "pc", pr1: "printer", pr3: "printer" };   /* the business's back PC (the treatment room's, the kitchen's) too; the office's back office (SO-04) and the manager's PC (SO-08): the same housings */
 
 export function tabsFor(sim, id) {
-  const k = sim.d[id].kind, P = STILL[id] || id === "rogue" || id === "dsw" || k === "injector" || k === "mswitch" || k === "brouter" || k === "techlaptop" || k === "patchpanel" || k === "jack" || k === "bap" || k === "dcam" || k === "cabinet" || k === "server" ? [["physical", "Physical"]] : [];   /* a rack server (work order 9): its ports and cables, its 3D model to come */   /* the old router in HOME-10 is in the house; a hotspot outside it isn't */
+  const k = sim.d[id].kind, P = STILL[id] || id === "rogue" || id === "dsw" || k === "injector" || k === "mswitch" || k === "brouter" || k === "techlaptop" || k === "patchpanel" || k === "jack" || k === "bap" || k === "dcam" || k === "cabinet" || k === "server" || k === "ont" ? [["physical", "Physical"]] : [];   /* a rack server (work order 9): its ports and cables, its 3D model to come */   /* the old router in HOME-10 is in the house; a hotspot outside it isn't */
   const T = {
     pc: [["cmd", "Command Prompt"], ["settings", "Network settings"], ["printers", "Printers"], ["browser", "Web browser"]],   /* a business PC's browser: how the ceiling access point's page is reached */
     laptop: [["cmd", "Command Prompt"], ["wifi", "Wi-Fi"]],
     router: [["status", "Status"], ["dhcp", "LAN & DHCP"], ["clients", "DHCP clients"], ["wifi", "Wi-Fi"], ["forward", "Port forwarding"]],
     rogue: [["admin", "Admin page"]],
     modem: [["lights", "Lights"], ["status", "Status page"]],
+    ont: [["lights", "Lights"]],   /* provider B's fibre terminal (Level 5, work order 5) */
     switch: [["lights", "Lights"]],
     mswitch: [["lights", "Lights"]],
     brouter: [["lights", "Lights"]],
@@ -209,6 +210,12 @@ export function page(sim, id, key, opts) {
       const log = syn ? ["Cable Modem Reboot due to power reset", "DHCP renew: WAN address handed to the router"] : sig ? ["No Ranging Response received - T3 time-out"] : ["SYNC Timing Synchronization failure - Failed to acquire QAM/QPSK symbol timing", "No Ranging Response received - T3 time-out"];
       return { kind: "rows", title: "Status page", rows: rows, log: log, facts: { page: "modem-status", synced: syn, signal: sig } };
     }
+  }
+  if (x.kind === "ont" && key === "lights") {   /* provider B's fibre terminal: power, the provider's light on the fibre, the alarm, the Ethernet to the router */
+    const b = sim.net.isp2 || {}, pon = sim.on(id) && b.up && !b.outage, c = sim.net.cables.find(function (k) { return k.a.dev === id || k.b.dev === id; }), eth = !!c && sim.cableUp(c);
+    const L = { POWER: sim.on(id) ? "on" : "off", PON: pon ? "on" : sim.on(id) ? "blinking" : "off", ALARM: sim.on(id) && !pon ? "on" : "off", "LINK/ACT": eth ? "blinking" : "off", ETHERNET: eth ? "on" : "off" };
+    const say = { on: "on (steady)", off: "off", blinking: "blinking" }, mean = { POWER: "power", PON: "the provider's light on the fibre: steady once the terminal is registered", ALARM: "red: no light from the provider", "LINK/ACT": "traffic on the Ethernet port", ETHERNET: "Ethernet to the router: a link" };
+    return { kind: "lights", title: "Lights", lights: Object.keys(L).map(function (k) { return { name: k, state: L[k], text: say[L[k]], mean: mean[k] }; }), facts: { page: id + "-lights", lights: L } };
   }
   if ((x.kind === "switch" || x.kind === "mswitch") && key === "lights") {
     const rows = [], n = x.kind === "mswitch" ? 24 : x.ports || 5;

@@ -164,8 +164,8 @@ The owner, 10 November 2026: "create a save point here." Where everything stands
   relay. See the CP-J10 notes in "Level 4, the campus" below.
 - **Level 4's tickets went live one at a time, smallest first (the owner's order):** CP-01, CP-02, CP-03, CP-04, CP-05, CP-06, CP-07, CP-08, CP-09, CP-10, CP-11, CP-12, CP-13, CP-14, CP-15 live (23 November to 6 December 2026), each after its own checks on a tree staged from its own commit (unit tests, its drive, its contrast states and plants). **Level 4 is complete: all 10 work orders and 15 tickets, live 6 December 2026, so it no longer carries `planned`.** See "Level 4, the campus" below for each ticket.
 - **The campus ticket cards' backup VLAN row** said "gateway undefined" (the backup VLAN isn't routed, so it has no gateway): it now gives a gateway only where there is one (`js/tickets/campus.js`), and the drive checks that nothing on any ticket card or its records reads undefined, shown to fail on the code before the fix. Live 6 December 2026, on its own. Checks: the campus tickets' unit tests (the new one shown to fail first); the CP-01 drive 132 checks on three campuses; contrast 7 states, 30136 text runs.
-- **Level 5 (Enterprise) goes live a work order at a time, smallest first:** EN-J1 live 6 December 2026 (unit tests 718 of 718, the full drive 9415 checks, the models 223); EN-J2 live 7 December 2026 (unit tests 723 of 723, the full drive 9487 checks, the models 223); EN-J3 live 7 December 2026 (unit tests 729 of 729, the full drive 9571 checks, the models 223); EN-J4 live 7 December 2026 (unit tests 734 of 734, the full drive 9652 checks, the models 223).
-- **Next, in the owner's order:** EN-J5, then the rest of Level 5's work orders, then its 15 tickets. The owner, 17 November 2026: "Please keep building it all out.
+- **Level 5 (Enterprise) goes live a work order at a time, smallest first:** EN-J1 live 6 December 2026 (unit tests 718 of 718, the full drive 9415 checks, the models 223); EN-J2 live 7 December 2026 (unit tests 723 of 723, the full drive 9487 checks, the models 223); EN-J3 live 7 December 2026 (unit tests 729 of 729, the full drive 9571 checks, the models 223); EN-J4 live 7 December 2026 (unit tests 734 of 734, the full drive 9652 checks, the models 223); EN-J5 live 8 December 2026 (its own checks and unit tests 739 of 739; the full drive and the models run on the live tree after EN-J10).
+- **Next, in the owner's order:** EN-J6, then the rest of Level 5's work orders, then its 15 tickets. The owner, 17 November 2026: "Please keep building it all out.
   We will come back and make changes once I go through it." 
 - **The container was rebuilt on 15 November 2026:** the worktrees were made again from the pushed branches, and the browser
   is now Chromium 1243 (`/opt/pw-browsers/chromium`): run the drive, AAA and models tools with `CHROME=/opt/pw-browsers/chromium`.
@@ -4319,6 +4319,47 @@ PAT, FHRP, VIP, and subinterfaces".
   was from before that test's last edit.
 - **Checks:** `tests/enterprise-jobs.test.js` EN-J4 (5 tests); the drive (`ONLY=enterprise JOB=EN-J4`); 5 contrast states ("enterprise:
   EN-J4"); 32 Node plants and 6 page plants. Results below as they come.
+
+### EN-J5, a second provider and BGP at the edge: the design (30 November 2026, on `save/level5-en5`)
+
+Objectives read 30 November 2026 (Network+ V9 unchanged): "static and dynamic routing (BGP, EIGRP, OSPF), route selection, NAT, PAT".
+- **The story:** Rafiki's internet has been one cable line with a changing address (DHCP from provider A). The owner wants it never to go
+  down again: provider A upgrades the line to a business service (a fixed /30 handoff and BGP), and provider B brings in fibre (its terminal
+  in the data room, for the edge router's free Gi0/4, a fixed /30 and BGP). Rafiki has its own public /29 from provider A (a letter of
+  authority lets B carry it too) and its own private AS (65010; both providers give theirs from the documentation range: A 64500, B 64510).
+  B is metered, so A carries the traffic while it's up.
+- **The work:** B's terminal racked and cabled to Gi0/4; Gi0/0 moved off DHCP to A's /30 and Gi0/4 on B's, both NAT outside; `router bgp
+  65010` with both neighbours (each `remote-as` the provider's AS, each the provider's end of its /30); the /29 announced to both (`network
+  <block> mask 255.255.255.248` needs that exact route in the table: `ip route <block> 255.255.255.248 Null0`); A preferred for the way out
+  (`neighbor <A> weight 200`: without it, the two defaults tie and the tie-break picks B, which has the lower router ID); NAT moved from the
+  interface's address to a pool of the /29 (`ip nat pool`, `ip nat inside source list 1 pool ... overload`), so either provider carries it
+  back; the old DHCP default gone (BGP's default, distance 20, beats it anyway: the test is that nothing still leans on it); OSPF still hands
+  the way out to the campus (`default-information originate` takes a BGP default); the internet with A's line pulled (through B); saved.
+- **Engine to build:** `js/net/bgp.js` (sessions: Idle when the AS is wrong either way, Active when the neighbour's address is wrong or the
+  link down, Established; what each side sends: each provider its default, Rafiki what its network statements match exactly in its table;
+  best path: weight, local preference 100, AS path length, origin, eBGP, then the lowest router ID); `rtcli.js` (`router bgp`, `neighbor
+  remote-as | weight | description | shutdown`, `network ... mask`, `bgp router-id`, the `no` forms; `ip nat pool`; `ip route ... Null0`;
+  `show ip bgp`, `show ip bgp summary`, `show ip bgp neighbors <ip> advertised-routes`; routes B and B* at distance 20; the log
+  `%BGP-5-ADJCHANGE`); `sim.js` (provider B as `net.isp2` and its terminal `ont2`; every provider-facing interface found by its cable
+  (`rtWans`), the existing single-provider path unchanged for every earlier level; a reply to a pool address comes back only through a
+  provider the block is announced to; OSPF's default from a BGP default).
+- **Built (1 December 2026), all of the above, plus:**
+  - `EJ5` in `js/build/enterprise.js`: 9 lines (`ont5` the terminal racked and cabled, `links5` both /30s and NAT outside, `sess5` both
+    sessions Established, `ann5` the block announced to both, `prim5` provider A preferred, `nat5` the pool, `fail5` the internet with A's
+    line pulled, tried on a copy of the network, `works5` every desk still out, `saved5`), each an ordered list of causes; the walk-through
+    passes every line in Node.
+  - **Provider B's fibre ONT** (`ont2`, kind `ont`, "Fibre ONT" on both drawings): the owner, 1 December 2026, "Reuse the home ONT": the
+    photographed home ONT's housing, printed BUSINESS TERMINAL (`fiberOnt({ sub })`; the print is named `print:sub` on the model). Its
+    Lights page and Physical tab follow the simulation: POWER, PON (blinking with no light), ALARM red while provider B's line is down,
+    LINK/ACT, ETHERNET with the router's cable in. `tools/models.mjs` has an enterprise case (`ONLY=enterprise`): lights, plug, print,
+    ALARM red with provider B down, the plug hanging out once unplugged on the page. Five model plants in
+    `tools/plants-enterprise-models.py`.
+  - **A campus desk's translations, counted at the edge** (found by EN-J5's unit test, for every campus work order too): the desk's
+    traffic reaches the edge router through a layer 3 switch, and `routerCount` (`js/net/cmd.js`) only looked at the first router on the
+    way, so `show ip nat translations` stayed empty for every campus desk. `routeL3` now passes on `edgeVia` and `natVia`; access list hits
+    there count at the edge too. A Node plant for it.
+  - Checks: 5 unit tests (`tests/enterprise-jobs.test.js`), the drive section (`BGn`), 5 contrast states ("enterprise: EN-J5"), 32 Node
+    plants and 6 page plants. Results go here as they come in; every one runs on a copy of the tree.
 
 ## Objectives
 

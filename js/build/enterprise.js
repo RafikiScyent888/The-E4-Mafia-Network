@@ -3,10 +3,10 @@
    to the enterprise, smallest first. Every line is an ordered list of causes, as on the other levels: the first one really there is
    what the check saw, everything before it is ruled out by the network. */
 import { CAMPUS_JOBS, reachCauses, said } from "./campus.js";
-import { coreLinks, svcKit, monKit, branchKit, shopKit } from "../net/campus.js";
+import { coreLinks, svcKit, monKit, branchKit, shopKit, bgpKit } from "../net/campus.js";
 import { exec } from "../net/cmd.js";
 import { unsaved, saveConfig, spanDest, LEVELS3, snmpKey, pwOk } from "../net/swcli.js";
-import { SFP_MODULES } from "../net/sim.js";
+import { SFP_MODULES, Sim } from "../net/sim.js";
 import * as RT from "../net/rtcli.js";
 import * as DH from "../net/dhcpd.js";
 import { ip2n } from "../net/util.js";
@@ -727,4 +727,173 @@ const EJ4 = {
   summary(v) { const P = SH(v); return [P.name + " is on our network without its routing being touched: its router still runs its contractor's EIGRP, and the branch router runs both protocols and hands each what the other knows.", "Into OSPF with subnets, or the shop's /24 would never have left the branch router; into EIGRP with a seed metric, or none of HQ's networks would have reached the shop.", "The shop router had two ways to the file server's network: the old VPN box's static route at distance 1, and EIGRP's at 170. The lower distance wins whatever the path, so the old route had to go (or float above 170).", "The shop's internet comes through the edge router now, which translates the shop's network too."]; }
 };
 
-export const ENTERPRISE_JOBS = [EJ1, EJ2, EJ3, EJ4];
+
+/* ------------------------------------------------------------ EN-J5, a second provider and BGP at the edge */
+/* the plan approved 24 November 2026 ("a second provider and BGP at the edge"): provider A's line upgraded to a fixed /30 and BGP, provider B's
+   fibre on the edge router's Gi0/4, Rafiki's own /29 announced to both from its own private AS, A preferred while it's up (weight: without
+   it the two defaults tie, and the tie goes to B on its lower router ID), the desks translated to the block so either provider carries the
+   replies, the internet through B with A's line down */
+const BG = function (v) { return v.plan.bgp; };
+const gIf = function (sim, port) { return sim.d.edge.sw.ifs[GI(port)]; };
+const sess = function (sim) { const r = sim.bgpOf("edge"); return r ? r.sessions : []; };
+const copy5 = function (sim) { return new Sim(JSON.parse(JSON.stringify(sim.net))); };
+const NET_PCS = ["sd1", "bpc1", "spc1"], pcName = function (sim, id) { return sim.d[id].label.replace(/^[A-Z](?=[a-z])/, function (m) { return m.toLowerCase(); }); };
+/* provider B's fibre ONT cabled to the edge router's Gi0/4, with a link */
+function ont5Causes(sim, v) {
+  const G = BG(v), c = sim.net.cables.find(function (k) { return [k.a.dev, k.b.dev].indexOf("ont2") >= 0; }) || null, at = c ? (c.a.dev === "ont2" ? c.b : c.a) : null;
+  const right = !!at && at.dev === "edge" && at.port === G.B.port, f = gIf(sim, G.B.port);
+  return [C("cable", !c, "Provider B's fibre ONT isn't cabled to anything", "It's cabled to the edge router.", "The Cable runs table: nothing from provider B's fibre ONT."),
+    C("port", !!c && !right, "Provider B's fibre ONT isn't cabled to the edge router's " + G.B.port + ", as the provider's letter has it", "It's on the edge router's " + G.B.port + ".", "The Cable runs table: the terminal's run ends at " + (at ? at.dev + " " + at.port : "") + "."),
+    C("shut", right && !!f.shutdown, "The edge router's " + GI(G.B.port) + " is shut", "It's open.", "show ip interface brief on the edge router: " + GI(G.B.port) + " administratively down."),
+    C("down", right && !f.shutdown && !rUp(sim, "edge", G.B.port), "The edge router's " + GI(G.B.port) + " has no link", "It has a link.", "show ip interface brief on the edge router: " + GI(G.B.port) + " down.")];
+}
+/* both provider links on their fixed /30s as the letters give them, each NAT outside and described */
+function links5Causes(sim, v) {
+  const G = BG(v), a = gIf(sim, G.A.port), b = gIf(sim, G.B.port);
+  return [C("dhcp", !!a.dhcp, "The edge router's " + GI(G.A.port) + " still takes its address from provider A by DHCP: the business line has a fixed address", "It's on provider A's fixed address.", "show ip interface brief on the edge router: " + GI(G.A.port) + ", method DHCP."),
+    C("aaddr", !a.dhcp && (a.ip !== G.A.ours || a.mask !== G.A.mask), "The edge router's " + GI(G.A.port) + " isn't on the address provider A's letter gives it (its end of the /30)", "It's on provider A's address.", "show ip interface brief on the edge router: " + GI(G.A.port) + " " + (a.ip || "unassigned") + "."),
+    C("baddr", b.ip !== G.B.ours || b.mask !== G.B.mask, "The edge router's " + GI(G.B.port) + " isn't on the address provider B's letter gives it (its end of the /30)", "It's on provider B's address.", "show ip interface brief on the edge router: " + GI(G.B.port) + " " + (b.ip || "unassigned") + "."),
+    C("bnat", b.ip === G.B.ours && b.nat !== "outside", "The edge router's " + GI(G.B.port) + " isn't a NAT outside interface: nothing leaving by provider B is translated", "Both provider links are NAT outside.", "show running-config on the edge router: interface " + GI(G.B.port) + " has no ip nat outside."),
+    C("desc", b.ip === G.B.ours && String(b.desc || "").toUpperCase() !== G.bDesc, "The edge router's " + GI(G.B.port) + " isn't described as the records say", "It's described.", "show interfaces description on the edge router: " + GI(G.B.port) + ".")];
+}
+/* both BGP sessions Established */
+function sess5Causes(sim, v) {
+  const G = BG(v), w = sim.d.edge.sw.bgp, S = sess(sim), of = function (P) { return S.find(function (q) { return q.ip === P.peer; }) || null; };
+  const A = of(G.A), B = of(G.B), bad = [A, B].find(function (q) { return q && q.state !== "Established"; }) || null, nm = function (q) { return q ? (q.ip === G.A.peer ? "provider A" : "provider B") : ""; };
+  const missing = !w ? null : !A ? G.A : !B ? G.B : null;
+  return [C("proc", !w, "The edge router doesn't run BGP", "It runs BGP.", "show ip bgp summary on the edge router: % BGP not active."),
+    C("ownas", !!w && w.as !== G.as, "The edge router runs BGP in another autonomous system than Rafiki's: each provider refuses a peer it wasn't set up for", "It runs Rafiki's AS.", "show ip bgp summary on the edge router: local AS number " + (w ? w.as : "") + "."),
+    C("nonbr", !!w && w.as === G.as && !!missing, "The edge router has no neighbour statement for " + (missing === G.A ? "provider A" : "provider B") + "'s end of its link", "Both providers are neighbours.", "show ip bgp summary on the edge router: the neighbours listed."),
+    C("as", !!bad && bad.why === "wrong-as", "The neighbour statement for " + nm(bad) + " gives it the wrong AS: its OPEN carries its real one, and the router refuses it", "Each neighbour has its provider's AS.", bad ? "show ip bgp neighbors " + bad.ip + " on the edge router: peer in wrong AS." : ""),
+    C("shut", !!bad && bad.why === "shut", "The session with " + nm(bad) + " is shut down", "Neither session is shut.", bad ? "show ip bgp summary on the edge router: " + bad.ip + " Idle (Admin)." : ""),
+    C("active", !!bad && ["down", "provider", "their-config", "no-reply"].indexOf(bad.why) >= 0, "Nothing answers the edge router's BGP at " + nm(bad) + "'s end: the link isn't up on the address the provider expects", "Both sessions are up.", bad ? "show ip bgp summary on the edge router: " + bad.ip + " Active." : "")];
+}
+/* Rafiki's block announced to both providers */
+function ann5Causes(sim, v) {
+  const G = BG(v), K = G.block, w = sim.d.edge.sw.bgp, r = sim.bgpOf("edge"), has = function (id) { return !!r && (r.announced[id] || []).some(function (q) { return q.net === K.net && q.mask === K.mask; }); };
+  const st = w && w.nets.find(function (q) { return q.net === K.net; }), exact = st && st.mask === K.mask, rib = (sim.d.edge.sw.routes || []).some(function (s) { return s.net === K.net && s.mask === K.mask; });
+  const up = sess(sim).filter(function (q) { return q.state === "Established"; }).length === 2;
+  return [C("none", !st, "Rafiki's block isn't in a network statement: BGP announces only what it's told to", "It's in a network statement.", "show ip bgp on the edge router: no " + K.net + "."),
+    C("mask", !!st && !exact, "The network statement's mask isn't the block's (without a mask BGP takes the whole classful network)", "The statement has the block's mask.", "show running-config | section bgp on the edge router: network " + K.net + (st ? " mask " + st.mask : "") + "."),
+    C("norib", !!exact && !rib, "The network statement has no exact route in the edge router's table to match: BGP announces a network only when that very route is there", "The block's route is in the table.", "show ip route " + K.net + " on the edge router: no route of exactly that size."),
+    C("one", !!exact && rib && (!has("isp") || !has("isp2")), "The block is announced to " + (has("isp") ? "provider A" : has("isp2") ? "provider B" : "neither provider") + " only: " + (up ? "" : "a session is down"), "It's announced to both.", "show ip bgp neighbors <each provider> advertised-routes on the edge router.")];
+}
+/* the way out by provider A while it's up */
+function prim5Causes(sim, v) {
+  const G = BG(v), r = sim.bgpOf("edge"), d = r && r.table.find(function (e) { return e.net === "0.0.0.0"; }), best = d && d.paths.find(function (q) { return q.best; });
+  const wA = ((sim.d.edge.sw.bgp || {}).nbrs || []).find(function (n) { return n.ip === G.A.peer; }), wB = ((sim.d.edge.sw.bgp || {}).nbrs || []).find(function (n) { return n.ip === G.B.peer; });
+  const two = !!d && d.paths.length === 2;
+  return [C("onedef", !two, "The edge router doesn't have a default route from both providers yet: there's nothing to choose between", "It has both providers' defaults.", "show ip bgp on the edge router: 0.0.0.0."),
+    C("tie", two && best.nh === G.B.peer && !(wB && wB.weight), "Both defaults are equal on everything BGP compares first, so the tie goes to the provider with the lower router ID: provider B", "Provider A's default is the best path.", "show ip bgp on the edge router: *> 0.0.0.0 via " + G.B.peer + "."),
+    C("wrong", two && best.nh === G.B.peer && !!(wB && wB.weight), "Provider B's path is weighted above provider A's", "Provider A's default is the best path.", "show running-config | section bgp on the edge router: the weights.")];
+}
+/* the desks translated to Rafiki's block, so either provider carries the replies */
+function nat5Causes(sim, v) {
+  const G = BG(v), K = G.block, R = sim.d.edge.sw, P = (R.natPools || {}), rule = R.nat.find(function (x) { return x.list === "1"; }) || null, pool = rule && rule.pool ? P[rule.pool] : null;
+  const inB = function (ip) { return ip && ip2n(ip) >= ip2n(K.first) && ip2n(ip) <= ip2n(K.last); };
+  return [C("iface", !!rule && !rule.pool, "The desks are still translated to the edge router's " + (rule && rule.iface ? rule.iface.replace("GigabitEthernet", "Gi") : "") + " address: provider B could never carry a reply to provider A's address", "They're translated to Rafiki's block.", "show running-config | include nat on the edge router: ip nat inside source list 1 interface ..."),
+    C("nopool", !!rule && !!rule.pool && !pool, "The translation names a pool that isn't there", "The pool is there.", "show running-config | include nat pool on the edge router."),
+    C("block", !!pool && (!inB(pool.start) || !inB(pool.end) || pool.mask !== K.mask), "The pool isn't Rafiki's block (its usable addresses, with the block's mask)", "The pool is the block.", "show running-config | include nat pool on the edge router: " + (pool ? pool.start + " " + pool.end + " netmask " + pool.mask : "") + "."),
+    C("over", !!pool && inB(pool.start) && inB(pool.end) && pool.mask === K.mask && !rule.overload, "The pool translation has no overload: six addresses for every desk at once", "It overloads the pool.", "show running-config | include nat inside on the edge router."),
+    C("norule", !rule, "Nothing translates list 1's addresses at all", "List 1 is translated.", "show running-config | include nat on the edge router.")];
+}
+/* everyone through provider B with provider A's line down, tried on a copy of the network */
+function fail5Causes(sim, v) {
+  const s2 = copy5(sim); s2.net.isp.outage = true;
+  const off = NET_PCS.find(function (id) { const r = s2.route(id, "8.8.8.8"); return !r.internet; }) || null, r = off ? s2.route(off, "8.8.8.8") : null;
+  const why = !r ? null : r.fail === "no-nat" ? "nat" : r.why === "not announced" ? "ann" : r.fail === "net-unreachable" && r.why === "no-route" ? "noroute" : "other";
+  return [C("noroute", why === "noroute", "With provider A's line down, the " + (off ? pcName(sim, off) : "") + "'s traffic has no way out: nothing from provider B in the edge router's table", "Everyone gets out through provider B.", "show ip route on the edge router (try it with provider A's line pulled)."),
+    C("nat", why === "nat", "With provider A's line down, the " + (off ? pcName(sim, off) : "") + "'s traffic leaves by provider B untranslated: nothing translates what goes out of " + GI(BG(v).B.port), "Everyone gets out through provider B.", "show ip nat translations on the edge router, with provider A's line pulled."),
+    C("ann", why === "ann", "With provider A's line down, the replies never come back: provider B was never told Rafiki's block is reachable through it", "Everyone gets out through provider B.", "show ip bgp neighbors " + BG(v).B.peer + " advertised-routes on the edge router."),
+    C("other", why === "other", "With provider A's line down, the " + (off ? pcName(sim, off) : "") + " can't reach the internet", "Everyone gets out through provider B.", "tracert 8.8.8.8 from the " + (off ? pcName(sim, off) : "") + ", with provider A's line pulled.")];
+}
+/* everyone at HQ, the branch and the shop still works, and the campus still has its way out from OSPF */
+function works5Causes(sim, v) {
+  const off = NET_PCS.find(function (id) { return !sim.route(id, "8.8.8.8").internet; }) || null;
+  return reachCauses(sim, v).concat([C("site", !!off, "The " + (off ? pcName(sim, off) : "") + " can't reach the internet", "HQ, the branch and the shop all reach the internet.", off ? "ping 8.8.8.8 from the " + pcName(sim, off) + "." : "")]);
+}
+function saved5Causes(sim) { return [C("unsaved", unsaved(sim.d.edge.sw), "The edge router hasn't been saved: a power cut takes the changes away", "It's saved.", "show startup-config on the edge router: it's not what's running.")]; }
+const EJ5 = {
+  id: "EN-J5", level: "enterprise", title: "A second provider: both lines on BGP at the edge, Rafiki's own block announced to both, provider A first",
+  already: ["works", "saved"],
+  start(seed) {
+    const b = EJ4.start(seed), sim = b.sim;
+    for (const a of EJ4.solve(b.v)) { if (a.t === "cmd") exec(sim, a.dev, a.line, a.win, a.text); else sim.apply(a); }
+    bgpKit(sim.net); sim.arp.ont2 = {}; sim.cli = {};
+    return { sim: sim, v: Object.assign({}, b.v, { runs: sim.net.extra.runs || 0 }) };
+  },
+  brief(v) { const G = BG(v); return { quote: "Last month's outage cost us a day. " + G.A.name + " have upgraded our line to their business service, and " + G.B.name + " ran fibre into the data room on Friday. I want both working, so one can go down and nobody notices. " + G.B.name + " charge by the gigabyte, so keep the traffic on " + G.A.name + " while it's up.", from: "Rafiki, owner" }; },
+  mason: "Bring each provider up on its own first: the link, then the session. Then tell them both what's yours, and make sure what's yours is in your own table. Then choose: when two providers offer the same way out, decide which wins before the tie-break decides for you.",
+  limits: function (v) {
+    const p = v.plan, G = BG(v), K = G.block;
+    return [G.A.name + " (provider A), its business line's letter: your end of the link " + G.A.ours + ", ours " + G.A.peer + ", mask " + G.A.mask + ", on the line the modem already brings in (the edge router's " + G.A.port + "); BGP: our AS " + G.A.as + ", yours " + G.as + ". Your block: " + K.net + "/29, ours to give you, announced by you to both providers.",
+      G.B.name + " (provider B), its letter: the fibre ONT (the optical network terminal) is on the data room's wall; cable it to the edge router's " + G.B.port + ". Your end of the link " + G.B.ours + ", ours " + G.B.peer + ", mask " + G.B.mask + "; BGP: our AS " + G.B.as + ", yours " + G.as + ". We'll carry your " + K.net + "/29 once you announce it to us. Described " + G.bDesc + " on your side.",
+      "Rafiki's own AS is " + G.as + " (private: each provider strips it). Each provider sends a default route; Rafiki announces only its block.",
+      "Every desk's traffic translated to the block (its usable addresses, " + K.first + " to " + K.last + ", the pool named " + G.pool + "), so whichever provider it leaves by can carry the replies home. Provider A while it's up: B is metered. The network team's standard for preferring a provider is the weight " + G.weight + " on that neighbour.",
+      "The edge router is locked as every router here (enable secret " + p.secret + ", console password " + p.console + "). Your laptop's console cable is 1.8 m.",
+      "The edge router saved."];
+  },
+  reqs: [
+    { id: "ont", text: "Provider B's fibre ONT is cabled to the edge router's port its letter gives, with a link", causes: ont5Causes,
+      ok: function () { return "Provider B's fibre ONT is on the edge router's port, with a link."; },
+      rung1: function () { return "The Cable runs table; show ip interface brief on the edge router."; },
+      rung2: function () { return "A provider's handoff is just an Ethernet port: cabled, opened, with a link, before anything else."; } },
+    { id: "links", text: "Both provider links are on their fixed addresses as the letters give them, NAT outside, described", causes: links5Causes,
+      ok: function () { return "Both links are on their providers' fixed addresses, NAT outside."; },
+      rung1: function () { return "show ip interface brief and show running-config on the edge router; the providers' letters."; },
+      rung2: function () { return "A business line hands over a fixed link: the provider's end and yours, written down; a changing address is no place to peer from."; } },
+    { id: "sess", text: "Both BGP sessions are up", causes: sess5Causes,
+      ok: function () { return "Both sessions are Established."; },
+      rung1: function () { return "show ip bgp summary and show ip bgp neighbors on the edge router."; },
+      rung2: function () { return "A BGP session comes up only when each side names the other's address and AS exactly as the other is set up: one wrong number and the OPEN is refused."; } },
+    { id: "ann", text: "Rafiki's block is announced to both providers", causes: ann5Causes,
+      ok: function () { return "The block is announced to both providers."; },
+      rung1: function () { return "show ip bgp, and show ip bgp neighbors <each provider> advertised-routes, on the edge router; show ip route for the block."; },
+      rung2: function () { return "A network statement doesn't make a route: BGP announces a network only when a route of exactly that size is already in the table."; } },
+    { id: "prim", text: "Traffic leaves by provider A while it's up", causes: prim5Causes,
+      ok: function () { return "Provider A's default is the best path."; },
+      rung1: function () { return "show ip bgp on the edge router: which 0.0.0.0 has the >."; },
+      rung2: function () { return "BGP compares paths in a fixed order (weight, local preference, AS path, origin, and on to the lowest router ID); the first difference decides."; } },
+    { id: "nat", text: "Every desk's traffic is translated to Rafiki's block", causes: nat5Causes,
+      ok: function () { return "Every desk is translated to the block."; },
+      rung1: function () { return "show running-config | include nat, and show ip nat translations, on the edge router."; },
+      rung2: function () { return "A reply comes back to the address it was sent from: an address belonging to one provider comes back only through that provider."; } },
+    { id: "fail", text: "With provider A's line down, everyone still reaches the internet through provider B", causes: fail5Causes,
+      ok: function () { return "Everyone gets out through provider B with provider A's line down."; },
+      rung1: function () { return "Pull provider A's line and try: tracert 8.8.8.8, show ip bgp, show ip nat translations. Put it back after."; },
+      rung2: function () { return "A backup path works only if everything along it is ready: a route out, a translation onto it, and a way back in."; } },
+    { id: "works", text: "Everyone at HQ, the branch and the shop still works", causes: works5Causes,
+      ok: function () { return "Every PC is online; both printers and every switch answer."; },
+      rung1: function () { return "ping 8.8.8.8 from each PC; show ip route on a core switch."; },
+      rung2: function () { return "The campus learns its way out from the edge router through OSPF."; } },
+    { id: "saved", text: "The edge router is saved", causes: saved5Causes,
+      ok: function () { return "It's saved."; }, rung1: function () { return "show startup-config against show running-config."; }, rung2: function () { return "Only what's saved survives a power cut."; } }
+  ],
+  solve(v) {
+    const p = v.plan, G = BG(v), K = G.block, out = [], n = v.runs || 0;
+    let k = 0; const lay = function (a, b) { k++; out.push({ t: "lay", a: a, b: b }); return n + k; };
+    const c = function (l) { out.push({ t: "cmd", dev: "tech", line: l, cli: true }); };
+    lay({ dev: "ont2", port: "ETH" }, { dev: "edge", port: G.B.port });
+    const con = lay({ dev: "tech", port: "USB-C" }, { dev: "edge", port: "CONSOLE" });
+    ["", p.console, "enable", p.secret, "configure terminal",
+      "interface " + G.A.port, "no ip address dhcp", "ip address " + G.A.ours + " " + G.A.mask, "description " + G.aDesc, "exit",
+      "interface " + G.B.port, "description " + G.bDesc, "ip address " + G.B.ours + " " + G.B.mask, "ip nat outside", "no shutdown", "exit",
+      "ip route " + K.net + " " + K.mask + " Null0",
+      "ip nat pool " + G.pool + " " + K.first + " " + K.last + " netmask " + K.mask,
+      "ip nat inside source list 1 pool " + G.pool + " overload",
+      "router bgp " + G.as, "neighbor " + G.A.peer + " remote-as " + G.A.as, "neighbor " + G.B.peer + " remote-as " + G.B.as, "network " + K.net + " mask " + K.mask, "neighbor " + G.A.peer + " weight " + G.weight, "end",
+      "copy running-config startup-config", "", "show ip bgp summary"].forEach(c);
+    out.push({ t: "pull", cable: "c-console-" + con });
+    return out;
+  },
+  answer(v) {
+    const G = BG(v), K = G.block;
+    return ["Lay a cable from provider B's fibre ONT to the edge router's " + G.B.port + ".",
+      "On the edge router's console: interface " + G.A.port + ": no ip address dhcp, ip address " + G.A.ours + " " + G.A.mask + "; interface " + G.B.port + ": description " + G.bDesc + ", ip address " + G.B.ours + " " + G.B.mask + ", ip nat outside, no shutdown.",
+      "ip route " + K.net + " " + K.mask + " Null0; ip nat pool " + G.pool + " " + K.first + " " + K.last + " netmask " + K.mask + "; ip nat inside source list 1 pool " + G.pool + " overload.",
+      "router bgp " + G.as + ": neighbor " + G.A.peer + " remote-as " + G.A.as + ", neighbor " + G.B.peer + " remote-as " + G.B.as + ", network " + K.net + " mask " + K.mask + ", neighbor " + G.A.peer + " weight " + G.weight + ". Save; show ip bgp summary."];
+  },
+  summary(v) { const G = BG(v); return ["Two providers, both on BGP: each sends its default route, and Rafiki announces its own /29 to both from its own AS.", "The block is announced because its exact route is in the table (to Null0); a network statement alone announces nothing.", "Provider A wins while it's up because its path carries the higher weight; left alone, the tie would have gone to provider B on its lower router ID.", "Every desk is translated to the block, so a reply comes home through whichever provider is up: pull provider A's line and the traffic carries on through provider B."]; }
+};
+
+export const ENTERPRISE_JOBS = [EJ1, EJ2, EJ3, EJ4, EJ5];

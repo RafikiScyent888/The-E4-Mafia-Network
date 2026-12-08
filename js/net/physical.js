@@ -29,7 +29,9 @@ const PORTS = {
   rack: Array.from({ length: 24 }, function (_, i) { return ["P" + (i + 1), String(i + 1)]; }),
   wallplate: [],
   /* the ceiling access point: its one port, in the bay on its top */
-  ceilingAP: [["ETH", "ETH"]],   /* "port:ETH" on the model; printed ETH (PoE IN) beside it */
+  ceilingAP: [["ETH", "ETH"]],
+  /* provider B's fibre terminal (Level 5, work order 5): its Ethernet port underneath, for the router; the provider's fibre is always in */
+  ont: [["ETHERNET", "ETH"]],   /* "port:ETH" on the model; printed ETH (PoE IN) beside it */
   /* the dome cameras (SB-J5): the waterproof RJ45 coupler on the end of each one's pigtail */
   domeCeiling: [["LAN", "LAN"]], domeWall: [["LAN", "LAN"]],
   /* the closet cabinet (SB-J6): no ports of its own; what it holds has them */
@@ -42,7 +44,7 @@ const SAY_PORT = { brouter: function (p) { return p === "CONSOLE" ? "CON (consol
 
 export function physicalState(sim, id) {
   const x = sim.d[id]; if (!x) return null;
-  const model = x.kind === "patchpanel" ? "rack" : x.kind === "jack" ? "wallplate" : x.kind === "injector" ? (x.dual ? "injectorDual" : "injector") : x.kind === "mswitch" ? "msw" : x.kind === "brouter" ? "brouter" : x.kind === "bap" ? "ceilingAP" : x.kind === "dcam" ? (x.mount === "ceiling" ? "domeCeiling" : "domeWall") : x.kind === "techlaptop" ? "techlaptop" : x.kind === "cabinet" ? (x.open ? "cabinetOpen" : "cabinet") : x.kind === "switch" && x.ports === 8 ? "switch8" : MODEL_OF[id]; if (!model) return null;   /* build mode's PoE+ injector is the dual-port one; the office has the managed switch and an old 8-port */
+  const model = x.kind === "patchpanel" ? "rack" : x.kind === "jack" ? "wallplate" : x.kind === "injector" ? (x.dual ? "injectorDual" : "injector") : x.kind === "mswitch" ? "msw" : x.kind === "brouter" ? "brouter" : x.kind === "bap" ? "ceilingAP" : x.kind === "dcam" ? (x.mount === "ceiling" ? "domeCeiling" : "domeWall") : x.kind === "techlaptop" ? "techlaptop" : x.kind === "cabinet" ? (x.open ? "cabinetOpen" : "cabinet") : x.kind === "switch" && x.ports === 8 ? "switch8" : x.kind === "ont" ? "ont" : MODEL_OF[id]; if (!model) return null;   /* build mode's PoE+ injector is the dual-port one; the office has the managed switch and an old 8-port */
   const ports = [], leds = [], says = [], opts = {};
   /* the device an injector output powers right now (its PoE light lit), or null */
   const feeds = function (port) { const c = sim.cableAt(id, port); if (!c) return null; const o = c.a.dev === id ? c.b.dev : c.a.dev; return sim.d[o] && sim.d[o].poe && sim.on(o) && sim.poeSource(o) === x ? o : null; };
@@ -66,7 +68,11 @@ export function physicalState(sim, id) {
   });
   if (INJ[model]) ports.push({ name: "DC IN", label: "Power adapter cord (DC IN, " + (model === "injectorDual" ? "right" : "left") + " side)", plug: x.power ? "in" : "out", dc: true, link: false, speed: 0, damage: null, coax: false, lights: null });
   const L = function (role, name, state, color) { leds.push({ role: role, name: name, state: state, color: color || "green" }); };
-  if (model === "modem") {
+  if (model === "ont") {   /* the provider's light on the fibre, the alarm when there's none, the Ethernet to the router */
+    const b = sim.net.isp2 || {}, pon = on && b.up && !b.outage, eth = ports[0].link;
+    L("POWER", "POWER", on ? "on" : "off"); L("PON", "PON", pon ? "on" : on ? "blinking" : "off"); L("ALARM", "ALARM", on && !pon ? "on" : "off", "red"); L("LINK/ACT", "LINK/ACT", eth ? "blinking" : "off"); L("ETHERNET", "ETHERNET", eth ? "on" : "off");
+    opts.sub = "BUSINESS TERMINAL";
+  } else if (model === "modem") {
     const M = sim.modemLights();
     L("POWER", "POWER", M.POWER); L("DS", "DS", M.DS); L("US", "US", M.US); L("ONLINE", "ONLINE", M.ONLINE, "blue"); L("LINK/ACT", "LINK/ACT", M.LINK);
   } else if (model === "router") {
@@ -206,6 +212,7 @@ export function physicalState(sim, id) {
   if (model === "techlaptop") { if (ports[0].plug === "none") says.push("ETHERNET: empty."); if (ports[1].plug === "none") says.push("USB-C: empty (the console cable isn't plugged in)."); says.push("On screen: " + opts.title.replace(/\s+\u00b7\s+/g, ", ") + (x.tftp.on ? ". " + opts.screen.filter(Boolean).join(". ") + "." : ".")); }
   if (model === "mesh") says.push("No network cables: it reaches the router over Wi-Fi.");
   if (model === "msw") Object.keys(x.sfp || {}).forEach(function (k) { const m = x.sfp[k] && SFP_MODULES[x.sfp[k]]; if (m) says.push(k + ": a module, its label " + m.label + ", its bail latch " + m.bail + "."); });
+  if (model === "ont") says.push("Printed on its front: FIBER ONT, BUSINESS TERMINAL. The provider's fibre is in its FIBER PORT underneath.");   /* the photographed home ONT's housing (the owner, 1 December 2026) */
   if (model === "brouter") { [8, 9].forEach(function (n) { const m = x.sfp && x.sfp["Gi0/" + n] && SFP_MODULES[x.sfp["Gi0/" + n]]; if (m) says.push("GE 0/" + n + ": a module, its label " + m.label + ", its bail latch " + m.bail + "."); }); if (!ports.some(function (p) { return p.plug !== "none"; })) says.push("Nothing plugged into it yet."); says.push("Printed on the front: BUSINESS ROUTER, MODEL: BR-4200; WAN 0/8 and WAN 0/9 over the SFP slots. Its settings are on its command line, not on lights or buttons."); }
   const cab = (model === "msw" || model === "brouter") && sim.d.cab && sim.d.cab.holds.indexOf(id) >= 0 ? sim.d.cab : null;   /* in the closet cabinet (SB-J6) */
   if (cab) says.push("It's in the closet cabinet: the door is " + (cab.open ? "open, so its ports can be reached." : (cab.locked ? "shut and locked" : "shut") + ", so its ports can't be reached until the door is opened."));

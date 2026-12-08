@@ -3039,16 +3039,18 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
       const plan = await BJ(p, () => window.__e4b.T.sim.net.plan), S = plan.srv, fs = S.fsrv.ip, b16 = fs.split(".").slice(0, 2).join(".") + ".0.0/16";
       check((await BJ(p, () => window.__e4b.T.def.id)) === job && (await BJ(p, () => window.__e4b.T.seed)) === seed && /Level 5 · Enterprise/.test(await p.$eval("#labtitle", (n) => n.textContent)), tag + "opens the job on the campus asked for, under Level 5 · Enterprise");
       const lim = await p.$eval(".limits", (n) => n.textContent);
-      const MN = plan.mon || {}, BRn = plan.branch || {}, SHp = plan.shop || {};
+      const MN = plan.mon || {}, BRn = plan.branch || {}, SHp = plan.shop || {}, BGn = plan.bgp || {};
       const need = job === "EN-J1" ? [plan.secret, plan.user, plan.userPw, S.user, S.pw, S.fsrv.host, fs, SV.CHRONY_CONF, SV.RSYSLOG_CONF, "/var/log/syslog", b16].concat(GEAR.map((id) => gearAddr(plan, id)))
         : job === "EN-J2" ? [plan.secret, plan.user, plan.userPw, S.user, S.pw, fs, MN.user, MN.group, MN.authPw, MN.privPw, MN.file, "port " + MN.src, "port " + MN.dst, "eno3", "/etc/snmp/snmptrapd.conf"].concat(GEAR.map((id) => gearAddr(plan, id)))
         : job === "EN-J3" ? [plan.secret, plan.console, plan.user, plan.userPw, plan.domain, S.user, S.pw, BRn.host, BRn.link.net + "/30", BRn.lan.gw, BRn.lan.net + "/24", BRn.hqDesc, BRn.brDesc, BRn.lanDesc, BRn.hqPort, BRn.lanPort, "port " + BRn.swPort, BRn.km + " km", DHm.CONF, "1000BASE-LX"]
+        : job === "EN-J5" ? [plan.secret, plan.console, BGn.A.name, BGn.B.name, BGn.A.ours, BGn.A.peer, BGn.B.ours, BGn.B.peer, BGn.A.mask, "our AS " + BGn.A.as, "our AS " + BGn.B.as, "yours " + BGn.as, BGn.block.net + "/29", BGn.block.first, BGn.block.last, BGn.pool, "weight " + BGn.weight, BGn.bDesc, BGn.A.port, BGn.B.port]
         : job === "EN-J4" ? [plan.secret, plan.console, SHp.name, SHp.host, SHp.secret, SHp.console, SHp.user, SHp.userPw, "autonomous system " + SHp.as, SHp.link.net + "/30", SHp.brDesc, SHp.shopDesc, SHp.brPort, SHp.shopPort, SHp.run + " m", "bandwidth 1000000 kb/s", "delay 10", "reliability 255", "MTU 1500", "external type 2"] : [plan.secret];
       check(need.every((x) => lim.indexOf(x) >= 0), tag + "the limits carry the campus's records the job needs" + (need.filter((x) => lim.indexOf(x) < 0).length ? " (missing " + need.filter((x) => lim.indexOf(x) < 0).join(", ") + ")" : ""));
       const first = await checkJob(p);
       check((await p.$$("#check .rq.bad")).length === (await BJ(p, () => window.__e4b.T.def.reqs.filter((q) => (window.__e4b.T.def.already || []).indexOf(q.id) < 0).length)), tag + "the first check finds the work to do");
       if (job === "EN-J1") check(/chrony\.conf on the file server: no allow line/.test(first) && /show running-config \| include ntp on the edge router: nothing/.test(first) && /rsyslog\.conf: the imudp lines start with #/.test(first) && /show logging on the edge router: no Logging to line/.test(first), tag + "the first check says what it saw, line by line: chrony's file with no allow line, the edge router with no NTP server, rsyslog's UDP lines commented out, the edge router with no log host");
       if (job === "EN-J3") check(/The work order's van list: the branch router, in its box/.test(first) && /show ip interface brief on the edge router: GigabitEthernet0\/9 unassigned/.test(first) && /show ip protocols on the branch router: nothing/.test(first) && /ping \S+ from the branch PC 1; tracert/.test(first), tag + "the first check says what it saw, line by line: the branch router in its box, the edge router's Gi0/9 unassigned, no OSPF at the branch, branch PC 1 getting no answer from the file server");
+      if (job === "EN-J5") check(/The Cable runs table: nothing from provider B's fibre ONT/.test(first) && /show ip interface brief on the edge router: GigabitEthernet0\/0, method DHCP/.test(first) && /show ip bgp summary on the edge router: % BGP not active/.test(first) && new RegExp("show ip bgp on the edge router: no " + esc(BGn.block.net)).test(first), tag + "the first check says what it saw, line by line: the fibre ONT not cabled, Gi0/0 on DHCP, no BGP, the block not announced");
       if (job === "EN-J4") check(/show ip interface brief on the branch router: GigabitEthernet0\/1 administratively down/.test(first) && /show ip protocols on the branch router: no EIGRP/.test(first) && new RegExp("show ip route " + esc(fs) + " on the shop router: a static route via " + esc(SHp.lan.vpn)).test(first) && /show ip route on the shop router: Gateway of last resort is not set/.test(first), tag + "the first check says what it saw, line by line: the branch router's end of the run shut, no EIGRP at the branch, the shop router's static route to the old VPN box, no way out at the shop");
       if (job === "EN-J2") check(/show running-config \| include community on/.test(first) && /show snmp group on the edge router/.test(first) && /show snmp host on the edge router: nothing/.test(first) && /The runs table: eno3/.test(first) && /ip link show eno3 on the file server/.test(first), tag + "the first check says what it saw, line by line: a community still there, no group on the edge router, no notification host, nothing on eno3, eno3 down");
       const sol = await BJ(p, () => { const T = window.__e4b.T; return T.def.solve(T.v, T.sim); });
@@ -3066,6 +3068,11 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
           if (a.line === "show ip ospf neighbor") check(new RegExp(esc(BRn.link.br) + "\\s+1\\s+FULL/\\S+\\s+\\S+\\s+" + esc(BRn.link.br) + "\\s+GigabitEthernet0/9").test(await last("show ip ospf neighbor")), tag + "show ip ospf neighbor on the edge router: the branch router FULL across the line (" + BRn.link.br + ")");
           if (a.line === "sudo systemctl restart isc-dhcp-server") check(!/failed|Job for/.test(await last("restart isc-dhcp-server")), tag + "the DHCP server restarted on its file with the branch's subnet");
           if (a.dev === "bpc1" && a.line === "ipconfig /renew") check(new RegExp("IPv4 Address[ .]*: " + esc(BRn.lan.first) + "\\b").test(await last("ipconfig /renew")) && new RegExp("Default Gateway[ .]*: " + esc(BRn.lan.gw)).test(await last("ipconfig /renew")), tag + "ipconfig /renew on branch PC 1: the branch's first address from the file server (" + BRn.lan.first + "), the branch's gateway");
+          continue;
+        }
+        if (job === "EN-J5") {
+          const last = async (w) => (await term(p)).split(w).pop();
+          if (a.line === "show ip bgp summary") { const o = await last("show ip bgp summary"); check(new RegExp("^" + esc(BGn.A.peer) + "\\s+4\\s+" + BGn.A.as + "\\s.*\\s1$", "m").test(o) && new RegExp("^" + esc(BGn.B.peer) + "\\s+4\\s+" + BGn.B.as + "\\s.*\\s1$", "m").test(o), tag + "show ip bgp summary on the edge router's console: both providers Established, a prefix from each"); }
           continue;
         }
         if (job === "EN-J4") {
@@ -3116,6 +3123,24 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         await p.click("#vPhy"); await p.waitForTimeout(80);
         const outside3 = await roomNamesOutside(p);
         check(outside3.length === 0 && (await p.evaluate(() => [...document.querySelectorAll("#plan text.rl")].some((t) => /BRANCH, ACROSS TOWN/.test(t.textContent)))), tag + "the floor plan: the branch's band, every room's name inside its room's box (" + outside3.join(", ") + ")");
+      }
+      if (job === "EN-J5") {   /* the way out by provider A, translated to the block; the fibre ONT's lights; provider A's line pulled through the runs table: out through provider B; laid back */
+        const L = (d, l) => step(p, { t: "cmd", dev: d, line: l }), K = BGn.block;
+        for (const l of ["ssh " + plan.user + "@" + gearAddr(plan, "edge"), plan.userPw, "enable", plan.secret, "show ip bgp", "show ip route", "exit"]) await L("sd1", l);
+        const e = await term(p), tb = e.slice(e.lastIndexOf("show ip bgp"), e.lastIndexOf("show ip route")), rt = e.slice(e.lastIndexOf("show ip route"));
+        check(new RegExp("^ \\*>  0\\.0\\.0\\.0\\s+" + esc(BGn.A.peer) + "\\s+0\\s+200 " + BGn.A.as + " i$", "m").test(tb) && new RegExp("^ \\*>  " + esc(K.net) + "/29$", "m").test(tb), tag + "show ip bgp on the edge router: provider A's default the best path at weight 200; the block Rafiki's own");
+        check(new RegExp("^B\\*\\s+0\\.0\\.0\\.0/0 \\[20/0\\] via " + esc(BGn.A.peer)).test(rt.split("\n").find((x) => /^B\*/.test(x)) || "") && new RegExp("^S\\s+" + esc(K.net) + "/29 is directly connected, Null0", "m").test(rt), tag + "show ip route on the edge router: the default by BGP at distance 20, the block to Null0");
+        await dev(p, "ont2"); await tab(p, "Lights"); const lt = await p.$eval("#win", (n) => n.textContent);
+        const lr = await p.$$eval("#win ul.leds li", (ls) => Object.fromEntries(ls.map((li) => { const n = li.querySelector("b"), t = n && n.nextElementSibling; return [n ? n.textContent : "", t && t.firstChild ? t.firstChild.textContent : ""]; })));   /* each light's own row: a pattern over the whole tab took a later light's "on (steady)" for the provider's */
+        check(lr.PON === "on (steady)" && lr.ALARM === "off" && lr.ETHERNET === "on (steady)" && /PON/.test(lt), tag + "the fibre ONT's Lights tab: the provider's light steady, the alarm off, the Ethernet to the router lit " + JSON.stringify(lr));
+        const mi = await p.evaluate(() => window.__e4b.T.sim.net.cables.findIndex((c) => [c.a.dev, c.b.dev].includes("modem") && [c.a.dev, c.b.dev].includes("edge")));
+        check(mi >= 0, tag + "the modem's run to the edge router is in the runs table"); await p.click("#runs tbody tr:nth-child(" + (mi + 1) + ") button"); await p.waitForTimeout(60);
+        await L("sd1", "tracert -d 8.8.8.8"); const tr = (await term(p)).split("tracert -d 8.8.8.8").pop();
+        check(new RegExp("^\\s+\\d+\\s.*\\s" + esc(BGn.B.peer) + "\\s*$", "m").test(tr) && /\s8\.8\.8\.8\s*$/m.test(tr), tag + "provider A's line pulled: tracert -d 8.8.8.8 from the service desk goes out through provider B");
+        await lay(p, "modem", "ETH", "edge", BGn.A.port); await L("sd1", "tracert -d 8.8.8.8"); const tr2 = (await term(p)).split("tracert -d 8.8.8.8").pop();
+        check(new RegExp("^\\s+\\d+\\s.*\\s" + esc(BGn.A.peer) + "\\s*$", "m").test(tr2), tag + "provider A's line laid back: the traffic is back on provider A");
+        await p.click("#vLog"); await p.waitForTimeout(60);
+        check((await p.$$eval("#net [data-d]", (ns) => ns.map((n) => n.dataset.d))).indexOf("ont2") >= 0, tag + "the logical diagram: the fibre ONT on it");
       }
       if (job === "EN-J4") {   /* from the shop: the internet and the file server hop by hop; from HQ: the shop's network as OSPF external type 2, the translation; the branch router's two protocols */
         const L = (d, l) => step(p, { t: "cmd", dev: d, line: l });

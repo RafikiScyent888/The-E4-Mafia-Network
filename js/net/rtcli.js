@@ -78,6 +78,7 @@ export function rtStatus(r, n) {
 /* an interface's address as it runs: the one set, or (ip address dhcp) the one the provider handed out (live) */
 export function addrOf(r, n, live) {
   const f = ifOf(r, n); if (!f) return null;
+  if (r.os === "fw" && !f.nameif) return null;   /* a firewall's interface carries nothing until it's named (Level 5, work order 6) */
   if (f.dhcp) { const l = live && live("wan", n); return l && l.ip ? { ip: l.ip, mask: l.mask, gw: l.gw, dhcp: true } : null; }
   return f.ip ? { ip: f.ip, mask: f.mask } : null;
 }

@@ -3,7 +3,8 @@
    to the enterprise, smallest first. Every line is an ordered list of causes, as on the other levels: the first one really there is
    what the check saw, everything before it is ruled out by the network. */
 import { CAMPUS_JOBS, reachCauses, said } from "./campus.js";
-import { coreLinks, svcKit, monKit, branchKit, shopKit, bgpKit } from "../net/campus.js";
+import { coreLinks, svcKit, monKit, branchKit, shopKit, bgpKit, fwKit } from "../net/campus.js";
+import { fwVerdict, byName as fwByName } from "../net/fwcli.js";
 import { exec } from "../net/cmd.js";
 import { unsaved, saveConfig, spanDest, LEVELS3, snmpKey, pwOk } from "../net/swcli.js";
 import { SFP_MODULES, Sim } from "../net/sim.js";
@@ -896,4 +897,221 @@ const EJ5 = {
   summary(v) { const G = BG(v); return ["Two providers, both on BGP: each sends its default route, and Rafiki announces its own /29 to both from its own AS.", "The block is announced because its exact route is in the table (to Null0); a network statement alone announces nothing.", "Provider A wins while it's up because its path carries the higher weight; left alone, the tie would have gone to provider B on its lower router ID.", "Every desk is translated to the block, so a reply comes home through whichever provider is up: pull provider A's line and the traffic carries on through provider B."]; }
 };
 
-export const ENTERPRISE_JOBS = [EJ1, EJ2, EJ3, EJ4, EJ5];
+/* ------------------------------------------------------------ EN-J6, a firewall: inside, outside and a screened subnet */
+/* the plan approved 24 November 2026 ("a firewall with inside, outside and screened-subnet zones"): the firewall between the edge router and the
+   campus, its interfaces named and levelled (outside 0, the screened subnet 50, inside 100), OSPF across it, nothing round it, the new website
+   on a network of its own the internet reaches by HTTPS alone and the campus is kept apart from, the branch and the shop let in from the outside
+   by their own networks, managed by SSH from the inside only, pings answered */
+const FWR = function (v) { return v.plan.fw; };
+const fwR = function (sim) { return sim.rtView("fw"); };
+const fwIf = function (sim, port) { return sim.d.fw.sw.ifs[GI(port)]; };
+const cabAt = function (sim, dev, port) { return sim.net.cables.find(function (c) { return (c.a.dev === dev && c.a.port === port) || (c.b.dev === dev && c.b.port === port); }) || null; };
+const farOf = function (c, dev) { return !c ? null : c.a.dev === dev ? c.b : c.a; };
+const joins = function (sim, dev, port, dev2, port2) { const f = farOf(cabAt(sim, dev, port), dev); return !!f && f.dev === dev2 && f.port === port2; };
+const NET6 = ["sd1", "bpc1", "spc1"];
+const PUB = "203.0.113.50";   /* a host out on the internet, for the outside list's checks */
+/* the firewall out of its box and cabled as the records say: outside to the edge router's Gi0/2, inside to core switch 1's port 24, the screened
+   subnet to the web server */
+function cab6Causes(sim, v) {
+  const W = FWR(v), old = joins(sim, "edge", W.out.edgePort, "core1", W.ins.corePort);
+  return [C("box", !!sim.d.fw.boxed, "The firewall is still in its box", "It's racked.", "The work order's van list: the firewall, in its box."),
+    C("old", !sim.d.fw.boxed && old, "The edge router's " + W.out.edgePort + " still runs straight to core switch 1: nothing passes through the firewall", "That run is gone.", "The Cable runs table: the edge router's " + W.out.edgePort + " to core switch 1's port " + W.ins.corePort + "."),
+    C("out", !sim.d.fw.boxed && !old && !joins(sim, "fw", W.out.port, "edge", W.out.edgePort), "The firewall's " + W.out.port + " isn't cabled to the edge router's " + W.out.edgePort + ", as the records have it", "Outside goes to the edge router.", "The Cable runs table: the firewall's runs."),
+    C("in", !sim.d.fw.boxed && !old && !joins(sim, "fw", W.ins.port, "core1", W.ins.corePort), "The firewall's " + W.ins.port + " isn't cabled to core switch 1's port " + W.ins.corePort, "Inside goes to core switch 1.", "The Cable runs table: the firewall's runs."),
+    C("dmz", !sim.d.fw.boxed && !old && !joins(sim, "fw", W.dmz.port, "web", "eno1"), "The firewall's " + W.dmz.port + " isn't cabled to the web server's eno1", "The screened subnet goes to the web server.", "The Cable runs table: the web server's eno1.")];
+}
+/* each interface named, levelled and addressed as the records say, and open */
+function zones6Causes(sim, v) {
+  const W = FWR(v), Z = [W.out, W.ins, W.dmz], bad = Z.find(function (z) { const f = fwIf(sim, z.port); return f.nameif !== z.name || (f.sec == null ? 0 : f.sec) !== z.sec || f.ip !== z.ip || f.mask !== z.mask || f.shutdown; }) || null;
+  const f = bad ? fwIf(sim, bad.port) : null, nm = bad ? "the firewall's " + bad.port + " (" + bad.name + ")" : "";
+  return [C("name", !!bad && f.nameif !== bad.name, Cap(nm) + (f && f.nameif ? " is named " + f.nameif + ", not as the records name it" : " has no name: an interface without one passes nothing"), "Every interface is named.", bad ? "show nameif on the firewall." : ""),
+    C("level", !!bad && f.nameif === bad.name && (f.sec == null ? 0 : f.sec) !== bad.sec, Cap(nm) + " is at security level " + (f && f.sec != null ? f.sec : 0) + ", not the records' level for it", "Every interface is at its level.", bad ? "show nameif on the firewall: the Security column." : ""),
+    C("addr", !!bad && f.nameif === bad.name && (f.sec == null ? 0 : f.sec) === bad.sec && (f.ip !== bad.ip || f.mask !== bad.mask), Cap(nm) + " isn't on the address and mask the records give it", "Every interface is on its address.", bad ? "show interface ip brief on the firewall: " + GI(bad.port) + " " + (f.ip || "unassigned") + "." : ""),
+    C("shut", !!bad && f.nameif === bad.name && (f.sec == null ? 0 : f.sec) === bad.sec && f.ip === bad.ip && f.mask === bad.mask && f.shutdown, Cap(nm) + " is shut down: the firewall's interfaces come from the box shut", "Every interface is open.", bad ? "show interface ip brief on the firewall: " + GI(bad.port) + " administratively down." : "")];
+}
+/* the edge router on the new link: its address, its description, OSPF on it */
+function edge6Causes(sim, v) {
+  const W = FWR(v), f = sim.d.edge.sw.ifs[GI(W.out.edgePort)], O = sim.d.edge.sw.ospf, inO = !!O && O.nets.some(function (x) { return ospfMatch(W.out.edgeIp, x.net, x.wild); });
+  return [C("addr", f.ip !== W.out.edgeIp || f.mask !== W.out.mask, "The edge router's " + W.out.edgePort + " isn't on its end of the new link" + (f.ip === W.ins.ip ? ": it still has its old address, the one the firewall's inside takes over" : ""), "It's on the new link.", "show ip interface brief on the edge router: " + GI(W.out.edgePort) + " " + (f.ip || "unassigned") + "."),
+    C("ospf", f.ip === W.out.edgeIp && f.mask === W.out.mask && !inO, "No network statement on the edge router covers the new link: OSPF doesn't run on it", "OSPF runs on it.", "show ip ospf interface brief on the edge router: no " + GI(W.out.edgePort) + "."),
+    C("desc", f.ip === W.out.edgeIp && String(f.desc || "").toUpperCase() !== W.out.edgeDesc, "The edge router's " + W.out.edgePort + " isn't described as the records say", "It's described.", "show interfaces description on the edge router: " + GI(W.out.edgePort) + ".")];
+}
+const ospfMatch = function (ip, net, wild) { return RT.wildMatch(ip, net, wild); };
+/* OSPF across the firewall: full with the edge router outside and core switch 1 inside, and the screened subnet known on both sides */
+function ospf6Causes(sim, v) {
+  const W = FWR(v), O = sim.d.fw.sw.ospf, L = O ? sim.ospfLive("fw") : null, nb = function (port) { return !!L && L.nbrs.some(function (q) { return q.iface === GI(port) && /^FULL/.test(q.state); }); };
+  const knows = function (id) { return sim.routes3(id) ? (sim.learned(id) || []).some(function (r) { return r.net === W.dmz.net; }) : RT.routes(sim.rtView(id), sim.rtLive(id)).some(function (t) { return t.net === W.dmz.net && t.mask === W.dmz.mask; }); };
+  return [C("proc", !O, "The firewall doesn't run OSPF: nothing on either side learns a way through it", "It runs OSPF.", "show running-config router on the firewall: nothing."),
+    C("out", !!O && !nb(W.out.port), "The firewall has no full OSPF neighbour on the outside: the edge router's way out never reaches it", "The edge router is a neighbour.", "show ospf neighbor on the firewall."),
+    C("in", !!O && nb(W.out.port) && !nb(W.ins.port), "The firewall has no full OSPF neighbour on the inside: the campus never learns the way out through it", "Core switch 1 is a neighbour.", "show ospf neighbor on the firewall."),
+    C("dmz", !!O && nb(W.out.port) && nb(W.ins.port) && (!knows("core1") || !knows("edge")), "The screened subnet isn't in OSPF: " + (!knows("core1") ? "the campus" : "the edge router") + " has no route to it", "Both sides know the screened subnet.", "show ip route " + W.dmz.net + " on " + (!knows("core1") ? "core switch 1" : "the edge router") + ".")];
+}
+/* nothing goes round the firewall */
+function bypass6Causes(sim, v) {
+  const W = FWR(v), g3 = rUp(sim, "edge", W.oldCore2), round = NET6.concat(["hd1"]).find(function (id) { const r = sim.route(id, "8.8.8.8", { proto: "tcp", port: 443, sport: 50443 }); return r.internet && r.fwVia !== "fw" && ["bpc1", "spc1"].indexOf(id) < 0; }) || null;
+  return [C("g3", g3, "Core switch 2 still reaches the edge router straight, over the edge router's " + W.oldCore2 + ": traffic can go round the firewall", "Nothing goes round it.", "show ip interface brief on the edge router: " + GI(W.oldCore2) + " up."),
+    C("round", !g3 && !!round, "The " + (round ? pcName(sim, round) : "") + "'s traffic still reaches the internet without crossing the firewall", "Everything crosses it.", round ? "tracert 8.8.8.8 from the " + pcName(sim, round) + "." : "")];
+}
+/* the website published at the block's last address, HTTPS from the internet reaching it */
+function pub6Causes(sim, v) {
+  const W = FWR(v), G = BG(v), R = sim.d.edge.sw, st = (R.statics || []).find(function (x) { return x.local === W.web.ip; }) || null, ok443 = !!st && (st.proto ? st.proto === "tcp" && +st.lport === 443 && +st.gport === 443 : true) && st.global === W.web.pub;
+  const rule = R.nat.find(function (x) { return x.pool; }), pool = rule ? (R.natPools || {})[rule.pool] : null, clash = !!pool && ip2n(pool.start) <= ip2n(W.web.pub) && ip2n(pool.end) >= ip2n(W.web.pub);
+  const net = sim.fromInternet(W.web.pub, 443);
+  return [C("none", !st, "Nothing on the edge router sends the website's public address on to the web server", "The address is mapped to it.", "show ip nat translations on the edge router: no static entry for " + W.web.ip + "."),
+    C("wrong", !!st && !ok443, "The edge router's mapping for the web server isn't the records' (HTTPS on the block's last address)", "The mapping is right.", "show running-config | include static on the edge router."),
+    C("clash", ok443 && clash, "The desks' pool still includes the website's address: two jobs for one address", "The pool stops short of it.", "show running-config | include nat pool on the edge router: " + (pool ? pool.start + " " + pool.end : "") + "."),
+    C("blocked", ok443 && !clash && !net.ok && net.why === "firewall", "HTTPS from the internet reaches the firewall and is dropped there: nothing lets it in from the outside", "It reaches the web server.", "packet-tracer input outside tcp " + PUB + " 51000 " + W.web.ip + " 443 on the firewall."),
+    C("other", ok443 && !clash && !net.ok && net.why !== "firewall", "HTTPS from the internet doesn't reach the web server" + (net.why === "next-hop" || net.why === "no-route" ? ": the edge router has no way on to the screened subnet" : ""), "It reaches the web server.", "show ip route " + W.web.ip + " on the edge router.")];
+}
+/* the outside list: HTTPS to the web server and nothing else from the internet; the branch and the shop let in */
+function out6Causes(sim, v) {
+  const W = FWR(v), p = v.plan, R = fwR(sim), oi = GI(W.out.port), ii = GI(W.ins.port), di = GI(W.dmz.port);
+  const named = R.ifs[oi].nameif && R.ifs[ii].nameif && R.ifs[di].nameif;
+  const tests = [[ii, { proto: "tcp", src: PUB, dst: p.srv.fsrv.ip, port: 22, sport: 51000 }, "SSH to the file server"], [ii, { proto: "icmp", src: PUB, dst: p.srv.fsrv.ip }, "a ping to the file server"], [di, { proto: "tcp", src: PUB, dst: W.web.ip, port: 22, sport: 51000 }, "SSH to the web server"], [ii, { proto: "udp", src: PUB, dst: p.srv.fsrv.ip, port: 161, sport: 51000 }, "SNMP to the file server"]];
+  const wide = named ? tests.find(function (t) { return fwVerdict(R, oi, t[0], t[1], false).ok; }) || null : null;
+  const web = named && fwVerdict(R, oi, di, { proto: "tcp", src: PUB, dst: W.web.ip, port: 443, sport: 51000 }, false).ok;
+  const reach = function (id) { const r = sim.route(id, p.srv.fsrv.ip, { proto: "tcp", port: 22, sport: 50022 }); return !!(r.routed || r.local); };
+  return [C("names", !named, "The firewall's interfaces aren't all named yet: no list can be applied to an interface without one", "They're named.", "show nameif on the firewall."),
+    C("wide", !!wide, "From the internet, the firewall lets in more than HTTPS to the web server: " + (wide ? wide[2] : ""), "Nothing else gets in.", wide ? "packet-tracer input outside ... on the firewall: " + wide[2] + " allowed." : ""),
+    C("web", named && !wide && !web, "From the internet, HTTPS to the web server is dropped at the firewall", "HTTPS to the web server gets in.", "show access-list, and packet-tracer input outside tcp " + PUB + " 51000 " + W.web.ip + " 443, on the firewall."),
+    C("branch", named && !wide && web && !reach("bpc1"), "The branch can't reach HQ: its traffic arrives on the firewall's outside, and nothing lets it in", "The branch gets in.", "tracert to the file server from branch PC 1; show access-list on the firewall."),
+    C("shop", named && !wide && web && reach("bpc1") && !reach("spc1"), "The shop can't reach HQ: its traffic arrives on the firewall's outside, and nothing lets it in", "The shop gets in.", "tracert to the file server from the shop counter PC; show access-list on the firewall.")];
+}
+/* the screened subnet kept apart: it can't start a conversation with the inside; the campus reaches it */
+function dmz6Causes(sim, v) {
+  const W = FWR(v), p = v.plan, rIn = sim.route("web", p.srv.fsrv.ip, { proto: "tcp", port: 22, sport: 50022 }), open = !!(rIn.routed || rIn.local), rTo = sim.route("sd1", W.web.ip, { proto: "tcp", port: 443, sport: 50443 });
+  return [C("open", open, "The web server can open a connection to the file server: the screened subnet isn't kept apart from the inside", "It can't.", "ssh to the web server, then try the file server from there."),
+    C("reach", !open && !(rTo.routed || rTo.local), "The service desk PC can't reach the web server", "The campus reaches it.", "curl -kI https://" + W.web.ip + " from the service desk PC.")];
+}
+/* managed by SSH from the inside only, with the records' logins */
+function mgmt6Causes(sim, v) {
+  const W = FWR(v), p = v.plan, F = sim.d.fw.sw, inside = (F.sshAllow || []).some(function (q) { return q.ifname === W.ins.name; }), outside = (F.sshAllow || []).some(function (q) { return q.ifname === W.out.name || q.ifname === W.dmz.name; });
+  return [C("enable", !pwOk(F.enablePassword, p.secret), "The firewall's enable password isn't the records' secret", "It's set.", "enable on the firewall's console."),
+    C("user", !pwOk(F.users[p.user], p.userPw), "The firewall has no login for the records' user with the records' password", "The user is there.", "show running-config | include username on the firewall."),
+    C("aaa", pwOk(F.users[p.user], p.userPw) && F.vty.login !== "local", "SSH logins on the firewall don't use its local users", "They do.", "show running-config | include aaa on the firewall."),
+    C("keys", F.vty.login === "local" && !F.rsa, "The firewall has no RSA keys: SSH can't start", "It has keys.", "show ssh on the firewall."),
+    C("wide", outside, "The firewall lets SSH in from the outside or the screened subnet: management belongs on the inside only", "SSH only from inside.", "show running-config ssh on the firewall."),
+    C("allow", !!F.rsa && F.vty.login === "local" && !outside && !inside, "Nothing on the inside may open SSH to the firewall: no ssh line names the campus's addresses on the inside", "The campus may manage it.", "show running-config ssh on the firewall.")];
+}
+/* everyone still works, pings answered */
+function works6Causes(sim, v) {
+  const off = NET6.find(function (id) { return !sim.route(id, "8.8.8.8").internet; }) || null, r = off ? sim.route(off, "8.8.8.8") : null;
+  const icmp = !!r && r.why === "reply blocked" && sim.route(off, "8.8.8.8", { proto: "tcp", port: 443, sport: 50443 }).internet;
+  return [C("icmp", icmp, "Pings from the " + (off ? pcName(sim, off) : "") + " get no reply: the firewall lets the request out, then judges the reply as a new conversation from the outside, and drops it", "Pings are answered.", "ping 8.8.8.8 from the " + (off ? pcName(sim, off) : "") + "; show service-policy on the firewall.")]
+    .concat(reachCauses(sim, v), [C("site", !!off && !icmp, "The " + (off ? pcName(sim, off) : "") + " can't reach the internet", "HQ, the branch and the shop all reach the internet.", off ? "tracert 8.8.8.8 from the " + pcName(sim, off) + "." : "")]);
+}
+function saved6Causes(sim) {
+  return [C("fw", !sim.d.fw.boxed && unsaved(sim.d.fw.sw), "The firewall hasn't been saved: a power cut takes it back to the box", "It's saved.", "show startup-config on the firewall: it's not what's running."),
+    C("edge", unsaved(sim.d.edge.sw), "The edge router hasn't been saved", "It's saved.", "show startup-config on the edge router: it's not what's running.")];
+}
+const EJ6 = {
+  id: "EN-J6", level: "enterprise", title: "A firewall between the internet and the campus, and the new website on a screened subnet",
+  already: ["works", "saved"],
+  start(seed) {
+    const b = EJ5.start(seed), sim = b.sim;
+    for (const a of EJ5.solve(b.v)) { if (a.t === "cmd") exec(sim, a.dev, a.line, a.win, a.text); else sim.apply(a); }
+    fwKit(sim.net); sim.arp.fw = {}; sim.arp.web = {}; sim.cli = {};
+    return { sim: sim, v: Object.assign({}, b.v, { runs: sim.net.extra.runs || 0 }) };
+  },
+  brief(v) { return { quote: "The insurers want a firewall between us and the internet before they'll renew, and the agency has finished the new website: it's on its own server in the data room. Customers need to reach the site, and nobody out there should get anywhere near anything else of ours. If the website ever gets broken into, I don't want whoever did it walking straight into the file server.", from: "Rafiki, owner" }; },
+  mason: "A firewall trusts by level: the higher one may start a conversation with the lower, never the other way, until a list says otherwise. Name every interface and give it its level before anything else, then make sure nothing goes round it. Then open exactly what's wanted from the outside, and test each thing you opened, and each thing you didn't.",
+  limits: function (v) {
+    const p = v.plan, W = FWR(v), G = BG(v), K = G.block, B = p.branch, S = p.shop;
+    return ["The firewall (FW-2110) is in its box in the data room's rack; your laptop's console cable is 1.8 m. Out of the box: no passwords, every port shut, none named. Name it " + W.host + "; its enable password is the network team's secret (" + p.secret + "); its SSH login the team's (user " + p.user + ", password " + p.userPw + "), from the campus's own addresses (" + W.campus + "/16) on the inside only.",
+      "Its interfaces: " + W.out.port + " outside, level 0, " + W.out.ip + " " + W.out.mask + ", to the edge router's " + W.out.edgePort + ", which moves to " + W.out.edgeIp + " (described " + W.out.edgeDesc + "); " + W.ins.port + " inside, level 100, to core switch 1's port " + W.ins.corePort + " at the edge router's old address on that link, " + W.ins.ip + " " + W.ins.mask + " (so the core needs no change); " + W.dmz.port + " dmz, level 50, " + W.dmz.ip + " " + W.dmz.mask + ", to the web server.",
+      "The web server (" + W.web.host + ", " + W.web.ip + ", its gateway " + W.dmz.ip + ") was built and racked by the agency; it serves HTTPS. Published to the internet at " + W.web.pub + " (the block's last address) for HTTPS only; the desks' pool now stops at " + W.poolEnd + ".",
+      "OSPF area 0 on all three of the firewall's networks; the edge router still hands the way out to everyone. Nothing may go round the firewall: core switch 2's link to the edge router (the edge router's " + W.oldCore2 + ") is shut. A second firewall for core switch 2 comes next year.",
+      "From the outside: HTTPS to the web server, and the two sites that come in over the edge router: the " + B.name + " branch (it and its line are in " + W.campus + "/16) and " + S.name + " (" + S.lan.net + "/24). Nothing else. The list is named " + W.acl + ".",
+      "Staff ping things to check them: pings from the desks still get their replies, out to the internet and to the web server.",
+      "The firewall and the edge router saved."];
+  },
+  reqs: [
+    { id: "cable", text: "The firewall is racked and cabled: outside to the edge router, inside to core switch 1, the screened subnet to the web server", causes: cab6Causes,
+      ok: function () { return "The firewall is cabled as the records have it."; },
+      rung1: function () { return "The Cable runs table; the records' ports."; },
+      rung2: function () { return "A firewall protects only what has to pass through it: the old direct run has to go."; } },
+    { id: "zones", text: "Each of the firewall's interfaces is named, at its level and on its address, and open", causes: zones6Causes,
+      ok: function () { return "Outside, inside and the screened subnet are named, levelled, addressed and open."; },
+      rung1: function () { return "show nameif and show interface ip brief on the firewall."; },
+      rung2: function () { return "On a firewall an interface passes nothing until it has a name, and its security level says how far it's trusted: 0 not at all, 100 completely."; } },
+    { id: "edge", text: "The edge router is on its end of the new link, with OSPF on it", causes: edge6Causes,
+      ok: function () { return "The edge router's on the new link, in OSPF."; },
+      rung1: function () { return "show ip interface brief and show ip ospf interface brief on the edge router."; },
+      rung2: function () { return "Two devices can't share one address: whoever takes over an address, the other one moves."; } },
+    { id: "ospf", text: "OSPF runs across the firewall: neighbours on both sides, the screened subnet known everywhere", causes: ospf6Causes,
+      ok: function () { return "The firewall has both neighbours; everyone knows the screened subnet."; },
+      rung1: function () { return "show ospf neighbor and show route on the firewall; show ip route on core switch 1 and the edge router."; },
+      rung2: function () { return "OSPF carries only the networks its network statements match, on each router that should tell the others about them."; } },
+    { id: "bypass", text: "Nothing goes round the firewall", causes: bypass6Causes,
+      ok: function () { return "Every way out crosses the firewall."; },
+      rung1: function () { return "show ip interface brief on the edge router; tracert from a desk."; },
+      rung2: function () { return "A firewall with a way round it protects nothing: every path between the zones has to pass through it."; } },
+    { id: "pub", text: "The website is published: HTTPS from the internet reaches the web server", causes: pub6Causes,
+      ok: function () { return "HTTPS from the internet reaches the web server."; },
+      rung1: function () { return "show ip nat translations and show running-config | include nat on the edge router; packet-tracer on the firewall."; },
+      rung2: function () { return "From outside, a public address leads somewhere only if it's mapped to the server, the mapping's address is free, and every device on the way lets it through."; } },
+    { id: "outside", text: "From the outside, only HTTPS to the web server, the branch and the shop get in", causes: out6Causes,
+      ok: function () { return "The outside list lets in exactly what the records say."; },
+      rung1: function () { return "show access-list and packet-tracer input outside ... on the firewall."; },
+      rung2: function () { return "A list applied where traffic comes in decides everything arriving there, in order, and denies whatever it doesn't permit."; } },
+    { id: "dmz", text: "The screened subnet is kept apart: the web server can't reach the inside, the campus can reach it", causes: dmz6Causes,
+      ok: function () { return "The web server can't start anything with the inside; the campus reaches it."; },
+      rung1: function () { return "show nameif on the firewall; from the web server, try the file server; from a desk, curl the web server."; },
+      rung2: function () { return "A screened subnet sits between the two: more trusted than the internet, less than the inside, so it can answer the inside but never call it."; } },
+    { id: "mgmt", text: "The firewall is managed by SSH from the inside only, with the network team's logins", causes: mgmt6Causes,
+      ok: function () { return "SSH from the inside, with the team's logins."; },
+      rung1: function () { return "show running-config ssh, and ssh from a desk PC."; },
+      rung2: function () { return "A firewall answers SSH only from the networks and the interface its ssh lines name, with users it knows and keys it has made."; } },
+    { id: "works", text: "Everyone at HQ, the branch and the shop still works, pings answered", causes: works6Causes,
+      ok: function () { return "Every PC is online, pings answered; both printers and every switch answer."; },
+      rung1: function () { return "ping 8.8.8.8 from each PC; show conn and show service-policy on the firewall."; },
+      rung2: function () { return "A stateful firewall lets a reply back only for a conversation it's tracking; out of the box it tracks TCP and UDP, and not every protocol."; } },
+    { id: "saved", text: "The firewall and the edge router are saved", causes: saved6Causes,
+      ok: function () { return "Both saved."; }, rung1: function () { return "show startup-config against show running-config on each."; }, rung2: function () { return "Only what's saved survives a power cut."; } }
+  ],
+  solve(v) {
+    const p = v.plan, W = FWR(v), G = BG(v), K = G.block, out = [], n = v.runs || 0, S = p.shop;
+    let k = 0; const lay = function (a, b) { k++; out.push({ t: "lay", a: a, b: b }); return n + k; };
+    const c = function (l) { out.push({ t: "cmd", dev: "tech", line: l, cli: true }); };
+    out.push({ t: "pull", cable: "c-core-1" }, { t: "place", dev: "fw", room: "data" });
+    lay({ dev: "edge", port: W.out.edgePort }, { dev: "fw", port: W.out.port });
+    lay({ dev: "fw", port: W.ins.port }, { dev: "core1", port: W.ins.corePort });
+    lay({ dev: "web", port: "eno1" }, { dev: "fw", port: W.dmz.port });
+    let con = lay({ dev: "tech", port: "USB-C" }, { dev: "fw", port: "CONSOLE" });
+    ["", "enable", "", "configure terminal", "hostname " + W.host, "enable password " + p.secret,
+      "interface " + GI(W.out.port), "description " + W.out.desc, "nameif outside", "security-level 0", "ip address " + W.out.ip + " " + W.out.mask, "no shutdown",
+      "interface " + GI(W.ins.port), "description " + W.ins.desc, "nameif inside", "security-level 100", "ip address " + W.ins.ip + " " + W.ins.mask, "no shutdown",
+      "interface " + GI(W.dmz.port), "description " + W.dmz.desc, "nameif dmz", "security-level 50", "ip address " + W.dmz.ip + " " + W.dmz.mask, "no shutdown", "exit",
+      "router ospf 1", "network " + W.out.net + " " + W.out.mask + " area 0", "network " + W.ins.net + " " + W.ins.mask + " area 0", "network " + W.dmz.net + " " + W.dmz.mask + " area 0", "exit",
+      "access-list " + W.acl + " extended permit tcp any host " + W.web.ip + " eq https",
+      "access-list " + W.acl + " extended permit ip " + W.campus + " 255.255.0.0 any",
+      "access-list " + W.acl + " extended permit ip " + S.lan.net + " " + S.lan.mask + " any",
+      "access-group " + W.acl + " in interface outside",
+      "policy-map global_policy", "class inspection_default", "inspect icmp", "exit", "exit",
+      "username " + p.user + " password " + p.userPw + " privilege 15", "aaa authentication ssh console LOCAL", "crypto key generate rsa modulus 2048", "ssh " + W.campus + " 255.255.0.0 inside",
+      "end", "write memory"].forEach(c);
+    out.push({ t: "pull", cable: "c-console-" + con });
+    con = lay({ dev: "tech", port: "USB-C" }, { dev: "edge", port: "CONSOLE" });
+    ["", p.console, "enable", p.secret, "configure terminal",
+      "interface " + GI(W.out.edgePort), "description " + W.out.edgeDesc, "ip address " + W.out.edgeIp + " " + W.out.mask, "exit",
+      "interface " + GI(W.oldCore2), "shutdown", "exit",
+      "router ospf 1", "network " + W.out.net + " 0.0.0.3 area 0", "exit",
+      "ip nat pool " + G.pool + " " + K.first + " " + W.poolEnd + " netmask " + K.mask,
+      "ip nat inside source static tcp " + W.web.ip + " 443 " + W.web.pub + " 443", "end",
+      "copy running-config startup-config", ""].forEach(c);
+    out.push({ t: "pull", cable: "c-console-" + con });
+    return out;
+  },
+  answer(v) {
+    const p = v.plan, W = FWR(v), G = BG(v), K = G.block, S = p.shop;
+    return ["Pull the edge router's " + W.out.edgePort + " to core switch 1 run. Rack the firewall; lay the edge router's " + W.out.edgePort + " to its " + W.out.port + ", its " + W.ins.port + " to core switch 1's port " + W.ins.corePort + ", the web server's eno1 to its " + W.dmz.port + ".",
+      "On its console: hostname " + W.host + ", enable password " + p.secret + "; each interface: nameif outside / inside / dmz, security-level 0 / 100 / 50, its address, no shutdown.",
+      "router ospf 1: network " + W.out.net + " " + W.out.mask + " area 0, network " + W.ins.net + " " + W.ins.mask + " area 0, network " + W.dmz.net + " " + W.dmz.mask + " area 0.",
+      "access-list " + W.acl + " extended permit tcp any host " + W.web.ip + " eq https; permit ip " + W.campus + " 255.255.0.0 any; permit ip " + S.lan.net + " " + S.lan.mask + " any; access-group " + W.acl + " in interface outside.",
+      "policy-map global_policy, class inspection_default, inspect icmp. username " + p.user + " password " + p.userPw + "; aaa authentication ssh console LOCAL; crypto key generate rsa modulus 2048; ssh " + W.campus + " 255.255.0.0 inside; write memory.",
+      "On the edge router: " + W.out.edgePort + ": description " + W.out.edgeDesc + ", ip address " + W.out.edgeIp + " " + W.out.mask + "; " + W.oldCore2 + ": shutdown; router ospf 1: network " + W.out.net + " 0.0.0.3 area 0; ip nat pool " + G.pool + " " + K.first + " " + W.poolEnd + " netmask " + K.mask + "; ip nat inside source static tcp " + W.web.ip + " 443 " + W.web.pub + " 443; save."];
+  },
+  summary(v) { const W = FWR(v); return ["The firewall sits between the edge router and the campus. Each interface has a name and a level: outside 0, the screened subnet 50, inside 100. A higher level may start a conversation with a lower one, never the other way, unless a list applied where the traffic arrives says so.", "OSPF runs across it, and core switch 2's direct link to the edge router is shut, so nothing goes round it.", "The website lives on a network of its own. The internet reaches it by HTTPS alone, through the edge router's mapping and the outside list. It can answer the inside but never call it.", "The branch and the shop come in on the outside, over the edge router, so the list lets their own networks in. Pings get their replies only because the firewall now inspects ICMP: out of the box it tracks TCP and UDP, not ICMP."]; }
+};
+
+export const ENTERPRISE_JOBS = [EJ1, EJ2, EJ3, EJ4, EJ5, EJ6];

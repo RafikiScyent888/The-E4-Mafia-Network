@@ -164,8 +164,8 @@ The owner, 10 November 2026: "create a save point here." Where everything stands
   relay. See the CP-J10 notes in "Level 4, the campus" below.
 - **Level 4's tickets went live one at a time, smallest first (the owner's order):** CP-01, CP-02, CP-03, CP-04, CP-05, CP-06, CP-07, CP-08, CP-09, CP-10, CP-11, CP-12, CP-13, CP-14, CP-15 live (23 November to 6 December 2026), each after its own checks on a tree staged from its own commit (unit tests, its drive, its contrast states and plants). **Level 4 is complete: all 10 work orders and 15 tickets, live 6 December 2026, so it no longer carries `planned`.** See "Level 4, the campus" below for each ticket.
 - **The campus ticket cards' backup VLAN row** said "gateway undefined" (the backup VLAN isn't routed, so it has no gateway): it now gives a gateway only where there is one (`js/tickets/campus.js`), and the drive checks that nothing on any ticket card or its records reads undefined, shown to fail on the code before the fix. Live 6 December 2026, on its own. Checks: the campus tickets' unit tests (the new one shown to fail first); the CP-01 drive 132 checks on three campuses; contrast 7 states, 30136 text runs.
-- **Level 5 (Enterprise) goes live a work order at a time, smallest first:** EN-J1 live 6 December 2026 (unit tests 718 of 718, the full drive 9415 checks, the models 223); EN-J2 live 7 December 2026 (unit tests 723 of 723, the full drive 9487 checks, the models 223); EN-J3 live 7 December 2026 (unit tests 729 of 729, the full drive 9571 checks, the models 223); EN-J4 live 7 December 2026 (unit tests 734 of 734, the full drive 9652 checks, the models 223); EN-J5 live 8 December 2026 (its own checks and unit tests 739 of 739; the full drive and the models run on the live tree after EN-J10).
-- **Next, in the owner's order:** EN-J6, then the rest of Level 5's work orders, then its 15 tickets. The owner, 17 November 2026: "Please keep building it all out.
+- **Level 5 (Enterprise) goes live a work order at a time, smallest first:** EN-J1 live 6 December 2026 (unit tests 718 of 718, the full drive 9415 checks, the models 223); EN-J2 live 7 December 2026 (unit tests 723 of 723, the full drive 9487 checks, the models 223); EN-J3 live 7 December 2026 (unit tests 729 of 729, the full drive 9571 checks, the models 223); EN-J4 live 7 December 2026 (unit tests 734 of 734, the full drive 9652 checks, the models 223); EN-J5 live 8 December 2026 (its own checks and unit tests 739 of 739; the full drive and the models run on the live tree after EN-J10); EN-J6 live 8 December 2026 (its own checks and unit tests 748 of 748; the full drive and the models run on the live tree after EN-J10).
+- **Next, in the owner's order:** EN-J7, then the rest of Level 5's work orders, then its 15 tickets. The owner, 17 November 2026: "Please keep building it all out.
   We will come back and make changes once I go through it." 
 - **The container was rebuilt on 15 November 2026:** the worktrees were made again from the pushed branches, and the browser
   is now Chromium 1243 (`/opt/pw-browsers/chromium`): run the drive, AAA and models tools with `CHROME=/opt/pw-browsers/chromium`.
@@ -4360,6 +4360,45 @@ Objectives read 30 November 2026 (Network+ V9 unchanged): "static and dynamic ro
     there count at the edge too. A Node plant for it.
   - Checks: 5 unit tests (`tests/enterprise-jobs.test.js`), the drive section (`BGn`), 5 contrast states ("enterprise: EN-J5"), 32 Node
     plants and 6 page plants. Results go here as they come in; every one runs on a copy of the tree.
+
+### EN-J6, a firewall: inside, outside and a screened subnet (built 1 December 2026, on `save/level5-en6`)
+
+Objectives read 1 December 2026 (Network+ V9 unchanged): "Networking appliances: routers, switches, firewalls ..."; "Security features and
+defense: device hardening, NAC, key management, ACL, URL/content filtering, trusted vs. untrusted zones, and screened subnet".
+- **The story:** a marketing agency built Rafiki's new website on a Linux server (nginx, HTTPS) and racked it in the data room. It mustn't sit
+  on the campus, and the campus mustn't sit straight on the internet any more: a firewall (FW-2110, our own unbranded name) goes between the
+  edge router and core switch 1, with the web server on a network of its own (the screened subnet).
+- **The work:** the firewall racked and cabled (outside Gi0/0 to the edge router's Gi0/2, inside Gi0/1 to core switch 1's port 24, dmz Gi0/2 to
+  the web server's eno1); each interface named and levelled (`nameif outside` gives 0 and `nameif inside` 100, each with its INFO line;
+  `nameif dmz` gives 0, so `security-level 50` by hand), addressed and opened. The inside takes the edge router's old address on that link,
+  so the core needs no change; the edge router moves to the new /30, described FIREWALL, with OSPF on it. OSPF area 0 on all three of the
+  firewall's networks (`network A MASK area 0`, a mask, not a wildcard). Core switch 2's straight link (the edge router's Gi0/3) shut, so
+  nothing goes round the firewall. The website published at the block's last address for HTTPS only (`ip nat inside source static tcp ...
+  443 ... 443`, the desks' pool ending one short). The outside list (`access-list OUTSIDE-IN extended ...`, `access-group ... in interface
+  outside`): HTTPS to the web server, the branch's and the shop's networks (they arrive on the outside, over the edge router), nothing
+  else. `inspect icmp` in `global_policy`, or pings out get no reply (the firewall judges an untracked reply as a new conversation from the
+  outside). Managed by SSH from the campus on the inside only (`username`, `aaa authentication ssh console LOCAL`, `crypto key generate rsa`,
+  `ssh <campus> 255.255.0.0 inside`). Both saved.
+- **Engine:** `js/net/fwcli.js` (the firewall's command line, OS "fw": modes, the commands above, `show nameif | route | access-list |
+  conn | ospf neighbor | ssh | service-policy | running-config [section]`, `packet-tracer`, `ping`, and `write memory` printing the checksum and
+  bytes as this kind of firewall does); `fwVerdict` (no name passes nothing; higher to lower allowed; lower to higher only by the list in on
+  the arriving interface; same level only with `same-security-traffic`; replies: TCP and UDP tracked, ICMP only with `inspect icmp`). The
+  firewall is a router-shaped device (`brouter`, `fw: true`), so routing, OSPF and the drawings carry over. In `js/net/sim.js`: every check of
+  the way back carries `reply: true`, so the firewall judges it by state (found by the unit tests: before, a way-back check was judged as a new
+  conversation and passed only because the campus's /16 in the list happened to cover it); the firewall answers only on the interface a
+  packet comes in by; its own traffic isn't judged by its lists; `fromInternet` goes on through a next hop that is a firewall. `js/net/web.js`:
+  `curl` on Windows and on the Linux servers (unresolved, refused, timed out; the certificate refused by address without `-k`; HTTP sent on
+  to HTTPS; `-I` for headers), tracked by the firewall. `show conn` and the list's hit counts follow real traffic.
+- **The page:** the firewall and the web server on both drawings (the data room widened, its three wired PCs stacked, the edge-to-firewall
+  run routed round the tiles). The firewall has no 3D model: its Physical tab says it waits for photographs of a real one and lists its
+  cables (photographs asked for on 24 November 2026: a firewall appliance).
+- **Checks:** 5 unit tests (5 of 5 on a copy); the drive section (the first check's evidence, the console's INFO lines and `[OK]`, no
+  `ERROR:`, then from the service desk: a ping out, `show nameif`, `show route`, packet-tracer allowing HTTPS to the web server and dropping
+  SSH to the file server, `show conn`, curl, the web server unable to reach the file server, the Physical tab, both drawings); 7 contrast
+  states ("enterprise: EN-J6"); 58 Node plants (every cause, the firewall's judging, the reply flag, curl) and 9 page plants. Queued in the
+  scratchpad's `q6.sh`; results go here as they come in.
+- Found on the way, for EN-J4 and EN-J5: their plants "EIGRP externals at distance 90" and "BGP's routes at distance 200" aimed at
+  `AD_OF`'s fallback, which no route reaches (every EIGRP and BGP route carries its distance from `routes()`); re-aimed there.
 
 ## Objectives
 

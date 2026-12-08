@@ -49,14 +49,14 @@ const SITES = {
 const siteOf = function (sim) { return SITES[sim.net.site] || null; };
 /* a device's icon: by its id on the older sites, by what it is on the campus (its devices are named by floor) */
 const KIND_ICON = { pc: "pc", printer: "printer", brouter: "brouter", modem: "modem", techlaptop: "laptop", isp: "cloud", server: "server", switch: "switch", ont: "modem" };   /* provider B's fibre terminal (Level 5, work order 5): a provider's box, as the modem is */   /* the shop's five-port switch (Level 5, work order 4) */   /* the rack servers (work order 9) */
-const iconOf = function (sim, id) { const x = sim.d[id]; if (sim.net.site === "campus") return x.kind === "mswitch" ? (x.sw && x.sw.os === "l3switch" ? "l3switch" : "mswitch") : KIND_ICON[x.kind] || ICON_OF[id]; return ICON_OF[id]; };
+const iconOf = function (sim, id) { const x = sim.d[id]; if (sim.net.site === "campus" && x.fw) return "firewall"; if (sim.net.site === "campus") return x.kind === "mswitch" ? (x.sw && x.sw.os === "l3switch" ? "l3switch" : "mswitch") : KIND_ICON[x.kind] || ICON_OF[id]; return ICON_OF[id]; };
 const campus = function (sim) { return sim.net.site === "campus"; };
 /* the Training Annex (work order 8) is on the floor plan once anything of it is out of its box: before then the plan is the main building's */
 /* the servers (work order 9): once the file server is in the data room, that room is drawn wider (the service desk has room to spare), and so is the
    2F closet, where the backup server goes, so each server sits beside its switch, clear of the runs the earlier floor plans already route (every
    earlier work order's plan stays exactly as it was) */
 const srvIn = function (sim, id) { return !!(sim && sim.d && sim.d[id] && !sim.d[id].boxed); };
-const campusBox = function (sim) { const B = Object.assign({}, CAMPUS_ROOM_BOX); if (srvIn(sim, "fsrv")) Object.assign(B, { data: [30, 30, 660, 345], svc: [660, 30, 980, 345], c2: [30, 365, 490, 545], bench: [490, 365, 980, 545] }); return B; };   /* the 2F closet too, with room for your laptop beside the backup server */
+const campusBox = function (sim) { const B = Object.assign({}, CAMPUS_ROOM_BOX); if (srvIn(sim, "fsrv")) Object.assign(B, { data: [30, 30, 660, 345], svc: [660, 30, 980, 345], c2: [30, 365, 490, 545], bench: [490, 365, 980, 545] }); if (srvIn(sim, "fw")) Object.assign(B, { data: [30, 30, 770, 345], svc: [770, 30, 980, 345] }); return B; };   /* the firewall (Level 5, work order 6): the data room a column wider for it and the web server, the service desk's three devices in one column */   /* the 2F closet too, with room for your laptop beside the backup server */
 const annexOn = function (sim) { return campus(sim) && ["anxc", "anxa", "cl1", "cl2"].some(function (id) { return sim.d[id] && !sim.d[id].boxed; }); };
 /* the branch office across town (Level 5, work order 3): a block of its own under the Annex on the logical diagram, a band of its own under the
    Annex on the floor plan, once anything of it is out of its box (the installer racked its switch: from the start of that work order) */
@@ -70,7 +70,8 @@ function pos(sim, id) {
   const L = Object.assign({}, layOf(sim)[id]);
   if (sim.net.site === "business" && sim.d.cam1 && L.cams) Object.assign(L, L.cams);   /* the cameras' job (SB-J5) draws some devices elsewhere, to give the cameras room */
   if (sim.net.site === "business" && sim.net.roomNames.dept && L.dept) Object.assign(L, L.dept);   /* and the department's room (SB-J10) moves the back switch along its wall */
-  if (campus(sim) && L.srv && srvIn(sim, "fsrv")) Object.assign(L, L.srv);   /* the service desk's devices along, once the data room is drawn wider (work order 9) */
+  if (campus(sim) && L.srv && srvIn(sim, "fsrv")) Object.assign(L, L.srv);
+  if (campus(sim) && L.fwv && srvIn(sim, "fw")) Object.assign(L, L.fwv);   /* and once the firewall is in, the service desk's devices in one column (Level 5, work order 6) */   /* the service desk's devices along, once the data room is drawn wider (work order 9) */
   if (office(sim)) { const alt = L.alt && L.alt[sim.net.rooms[id]]; if (alt && alt.x != null) Object.assign(L, { x: alt.x, y: alt.y, lab: alt.lab || L.lab }); return L; }   /* a device carried to another room can sit elsewhere on the diagram too (your laptop at the back office's switch) */
   if (id === "laptop" && sim.net.rooms.laptop === "living") Object.assign(L, { x: 770, y: 150, px: 610, py: 235 });
   if (id === "laptop" && sim.net.rooms.laptop === "kitchen") Object.assign(L, { px: 640, py: 360 });
@@ -140,7 +141,7 @@ export function linksOf(sim) {
 
 export function drawLogical(svg, sim, o) {
   svg.innerHTML = ""; defs(svg, "i-");
-  const ids = ["isp", "modem", "router", "rtr", "tv", "switch", "msw", "meet", "bsw", "mpc", "mgr", "tech", "pc", "bpc", "hire", "printer", "injector", "injector2", "ap", "camera", "mesh", "phone", "laptop", "guest", "cinj1", "cam1", "cinj2", "cam2", "dpc1", "dpc2"].concat(campus(sim) ? ["edge", "core1", "core2", "dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "sd1", "hd1", "pr1", "bn1", "bn2", "fin", "pr3", "tr1", "tr2", "anxc", "anxa", "cl1", "cl2", "fsrv", "bksrv", "brt", "bsw2", "bpc1", "bpc2", "srt", "ssw", "spc1", "ont2"] : []).filter(function (id) { return shown(sim, id) && !sim.d[id].undocumented; });
+  const ids = ["isp", "modem", "router", "rtr", "tv", "switch", "msw", "meet", "bsw", "mpc", "mgr", "tech", "pc", "bpc", "hire", "printer", "injector", "injector2", "ap", "camera", "mesh", "phone", "laptop", "guest", "cinj1", "cam1", "cinj2", "cam2", "dpc1", "dpc2"].concat(campus(sim) ? ["edge", "core1", "core2", "dist1", "dist2", "acc1", "acc2", "acc3", "acc4", "sd1", "hd1", "pr1", "bn1", "bn2", "fin", "pr3", "tr1", "tr2", "anxc", "anxa", "cl1", "cl2", "fsrv", "bksrv", "brt", "bsw2", "bpc1", "bpc2", "srt", "ssw", "spc1", "ont2", "fw", "web"] : []).filter(function (id) { return shown(sim, id) && !sim.d[id].undocumented; });
   /* the business with its cameras (SB-J5) is drawn taller: their injectors and cameras get rows of their own */
   const up5 = campus(sim) && (shown(sim, "ont2") || branchOn(sim)) ? 74 : 0;   /* the branch's leased line leaves the edge router upward (Level 5, work order 3), and provider B's fibre terminal sits above it (work order 5): the diagram grows upward for them, every earlier one exactly as it was */
   svg.setAttribute("viewBox", campus(sim) ? "-44 " + (-26 - up5) + " 1150 " + ((shopOn(sim) ? 1910 : branchOn(sim) ? 1540 : annexOn(sim) ? 1210 : 820) + up5) : sim.net.site === "business" && (shown(sim, "dpc1") || shown(sim, "dpc2")) ? "-180 -26 1016 " + CAM_H : "-6 -26 836 " + (sim.net.site === "business" && sim.d.cam1 ? CAM_H : 546));   /* the department's PCs (SB-J10), once out of their boxes, get a column of their own left of the back switch */
@@ -375,6 +376,15 @@ export function drawPlan(svg, sim, o) {
        of its own and in from the right, clear of the branch switch's name and the shop's room name (EN-J4's drive, 1 December 2026: drawn as an
        ordinary bowed run it passed under "SHOP BACK ROOM") */
     if (!paths && shopOn(sim) && [c.a.dev, c.b.dev].sort().join() === "brt,srt" && P.brt && P.srt) { runs.push({ c: c, d: ["M" + (P.brt.px + 24) + " " + (P.brt.py + 14) + " L 300 " + (P.brt.py + 14) + " L 300 " + P.srt.py + " L " + (P.srt.px + 24) + " " + P.srt.py], mid: [300, Math.round((P.brt.py + P.srt.py) / 2)] }); continue; }
+    /* the edge router to the firewall (Level 5, work order 6): bowed downward, under core switch 1's tile and clear of the leased line's label
+       above (bowed up, it ran through "TO THE ... BRANCH") */
+    const pair = [c.a.dev, c.b.dev].sort().join();
+    if (!paths && campus(sim) && pair === "edge,fw" && P.edge && P.fw) { runs.push({ c: c, d: ["M" + (P.edge.px + 24) + " " + P.edge.py + " L 360 " + P.edge.py + " L 360 164 L 530 164 L 530 " + (P.fw.py + 12) + " L " + (P.fw.px - 24) + " " + (P.fw.py + 12)], mid: [445, 164] }); continue; }   /* down the gap between the row's names, along under them, up beside core switch 1 and into the firewall's side */
+    if (!paths && campus(sim) && pair === "core1,fw" && P.core1 && P.fw) { runs.push({ c: c, d: ["M" + (P.core1.px + 24) + " " + (P.core1.py - 10) + " L " + (P.fw.px - 24) + " " + (P.fw.py - 10)], mid: [Math.round((P.core1.px + P.fw.px) / 2), P.core1.py - 10] }); continue; }   /* straight across the top */
+    /* the service desk's three runs once the data room is wider (Level 5, work order 6): down from the 1F access switch, along the bottom of the
+       data room, up beside the service desk's wall and in to each device, so none passes under another device's name */
+    const svcIx = ["acc1,sd1", "acc1,pr1", "acc1,hd1"].indexOf(pair);
+    if (!paths && campus(sim) && srvIn(sim, "fw") && svcIx >= 0 && P.acc1) { const D = P[c.a.dev === "acc1" ? c.b.dev : c.a.dev], ly = 339, lx = 762;   /* one bundle: along under the bottom row's names, up between the web server's name and the wall */ if (D) { runs.push({ c: c, d: ["M" + (P.acc1.px - 8 + svcIx * 8) + " " + (P.acc1.py + 24) + " L " + (P.acc1.px - 8 + svcIx * 8) + " " + ly + " L " + lx + " " + ly + " L " + lx + " " + D.py + " L " + (D.px - 24) + " " + D.py], mid: [lx, Math.round((ly + D.py) / 2)] }); continue; } }
     if (!paths) {   /* a run the student laid (or any run in build mode): drawn between where its two devices really are, bowed a little so two never sit on one line */
       const A = P[c.a.dev], Bp = P[c.b.dev]; if (!A || !Bp) continue;
       if (routed) { runs.push({ c: c, A: A, B: Bp, d: null, mid: null }); continue; }   /* the business's runs find their own way, once the devices and their names are drawn (below) */

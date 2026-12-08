@@ -1506,6 +1506,23 @@ Object.assign(PLAN, {
       await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + fip, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal"].concat(lines, ["end", "write memory", "exit"])) await type(p, l);
     },
     proof: async (p) => { await dev(p, "fin"); await tab(p, "Command Prompt"); await type(p, "ping 8.8.8.8"); }
+  },
+  "EN-12": {
+    look: async (p, v) => {
+      const vr = await rec(p, "The branch's VPN"), key = (vr.match(/pre-shared key (\S+),/) || [])[1];
+      check(key === v.V.key, "EN-12: Rafiki's records give the VPN's key, policy and transform set");
+      const br = await rec(p, "The branch (" + v.br + ")"), at = (br.match(/or at (\d+\.\d+\.\d+\.\d+)/) || [])[1], ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show interfaces Tunnel0", "show crypto isakmp sa", "show ip ospf neighbor"]) await type(p, l);
+      const o = (await term(p)).split("show interfaces Tunnel0").pop(); await type(p, "exit");
+      check(/line protocol is down/.test(o) && (v.kind === "key" ? /MM_KEY_EXCH/.test(o) : v.kind === "transform" ? /QM_IDLE/.test(o) : true), "EN-12 " + v.kind + ": over SSH by the leased line, the branch router's tunnel down and how far it got");
+    },
+    wrong: async (p, v) => { const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.brAddr, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "clear crypto isakmp", "exit"]) await type(p, l); },
+    fix: async (p, v) => {
+      const V = v.V, vr = await rec(p, "The branch's VPN"), key = (vr.match(/pre-shared key (\S+),/) || [])[1], ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      const lines = v.kind === "key" ? ["no crypto isakmp key " + v.badKey + " address " + V.hqPub, "crypto isakmp key " + key + " address " + V.hqPub] : v.kind === "transform" ? ["crypto ipsec transform-set " + V.ts + " esp-aes 256 esp-sha256-hmac", "mode tunnel", "exit"] : ["ip route " + V.hqPub + " 255.255.255.255 " + V.C.peer];
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.brAddr, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"])) await type(p, l);
+    },
+    proof: async (p) => { const v = await T(p, () => window.__e4.T.v), ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.brAddr, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show ip ospf neighbor", "exit"]) await type(p, l); }
   }
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {

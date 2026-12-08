@@ -1063,3 +1063,83 @@ test("EN-11: the brief and every hint never name the right answer, a password or
     }
   }
 });
+
+const EN12 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-12");
+const onBr12 = (T, lines, save) => { const p = T.v.plan, f = on("sd1"); return [f("ssh " + p.user + "@" + T.v.brAddr), f(p.userPw), f("enable"), f(p.secret)].concat(lines.map(f), save ? [f("copy running-config startup-config"), f("")] : [], [f("exit")]); };
+const fix12 = (T, save) => { const V = T.v.V; return onBr12(T, ["configure terminal"].concat(T.v.kind === "key" ? ["no crypto isakmp key " + T.v.badKey + " address " + V.hqPub, "crypto isakmp key " + V.key + " address " + V.hqPub] : T.v.kind === "transform" ? ["crypto ipsec transform-set " + V.ts + " esp-aes 256 esp-sha256-hmac", "mode tunnel", "exit"] : ["ip route " + V.hqPub + " 255.255.255.255 " + V.C.peer], ["end"]), save !== false); };
+const nbr12 = (T) => onBr12(T, ["show ip ospf neighbor"]);
+
+test("EN-12: the fault shows: the branch's tunnel down, how far it gets says why; OSPF across the line only", () => {
+  for (const s of seedsOf(EN12)) {
+    const T = E.open(EN12, s), v = T.v;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN12.exhibits(T.sim, v));
+    const o = out(T, onBr12(T, ["show interfaces Tunnel0", "show crypto isakmp sa", "show crypto ipsec sa", "show ip ospf neighbor", "show ip route " + v.V.hqPub]));
+    assert.match(o, /Tunnel0 is \S+, line protocol is down/, s + " the tunnel down");
+    if (v.kind === "key") assert.match(o, /MM_KEY_EXCH/, s + " IKE never authenticated"); if (v.kind === "transform") assert.match(o, /QM_IDLE/, s + " IKE up, no IPsec");
+    assert.ok(!/FULL\/\S+\s+\S+\s+\S+\s+Tunnel0/.test(o), s + " no neighbour on the tunnel");
+    const ev = T.evidence.map((e) => e.id); for (const id of ["tun", "ike", "nbr"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-12: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN12)) {
+    const T = E.open(EN12, s), o = EN12.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-12: the branch router's VPN as the records have it, saved, fixes it; OSPF FULL across the tunnel proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN12)) {
+    const T = E.open(EN12, s), v = T.v;
+    out(T, nbr12(T)); assert.equal(T.proven, false, s + " the neighbours before the fix prove nothing");
+    out(T, fix12(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false);
+    out(T, onBr12(T, ["show crypto isakmp sa"])); assert.equal(T.proven, false, s + " the IKE SA proves nothing");
+    assert.match(out(T, onBr12(T, ["show ip ospf neighbor | exclude Tunnel"])), /FULL\//, s + " the leased line's neighbour FULL"); assert.equal(T.proven, false, s + " the leased line's neighbour alone proves nothing");
+    assert.match(out(T, nbr12(T)), /FULL\/\S+\s+\S+\s+\S+\s+Tunnel0/, s + " a neighbour across the tunnel"); assert.equal(T.proven, true, s + " it proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN12.summary(v).cause.length > 60 && EN12.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-12: the tempting wrong fixes don't: the branch router reloaded, the SAs cleared; the fix unsaved, or the edge router's end changed to match, isn't the fix", () => {
+  for (const s of seedsOf(EN12)) {
+    const T = E.open(EN12, s), v = T.v, V = v.V;
+    out(T, onBr12(T, ["clear crypto isakmp", "reload", ""])); assert.equal(T.fixed, false, s + " cleared and reloaded"); assert.ok(EN12.exhibits(T.sim, v));
+    const U = E.open(EN12, s); out(U, fix12(U, false)); assert.equal(U.fixed, false, s + " not saved"); out(U, nbr12(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    if (v.kind === "key") {   /* the edge router given the branch's new key instead: the tunnel comes up, and the records' key is gone from both */
+      const W = E.open(EN12, s), p = W.v.plan; out(W, ["ssh " + p.user + "@" + p.fw.out.edgeIp, p.userPw, "enable", p.secret, "configure terminal", "no crypto isakmp key " + V.key + " address " + V.C.ours, "crypto isakmp key " + v.badKey + " address " + V.C.ours, "end", "copy running-config startup-config", "", "exit"].map(on("sd1")));
+      assert.equal(W.fixed, false, s + " the edge router changed to match"); out(W, nbr12(W)); assert.equal(W.proven, false); assert.match(W.partial || "", /isn't as the records have it/, s + " Mason: as the records have it");
+    }
+  }
+});
+
+test("EN-12: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN12, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-12: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN12, 1)) {
+    const T = E.open(EN12, s);
+    for (const a of nbr12(T).concat(fix12(T), nbr12(T))) E.act(T, a);
+    const R = E.restore(EN12, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-12: the brief and every hint never name the right answer, a password or key, or the fix's command", () => {
+  for (const s of seedsOf(EN12)) {
+    const T = E.open(EN12, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN12.rung1(T.v, T.sim), EN12.rung2(T.v, T.sim), ...EN12.fixHints(T.v, T.sim), EN12.brief(T.v, T.sim).quote, EN12.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw, T.v.V.key, T.v.badKey].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password or key: " + x);
+      for (const cmd of ["crypto isakmp key", "transform-set ", "esp-aes 128", "ip route "]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});

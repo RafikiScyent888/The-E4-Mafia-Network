@@ -2862,5 +2862,26 @@
   "ticket": "EN-11",
   "seed": 21938,
   "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-11'); const v=c.T.v, P=v.plan, W=v.W; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt'); c.guess('right'); ['ssh '+P.user+'@'+W.ins.ip,P.userPw,'enable',P.secret,'configure terminal','policy-map global_policy','class inspection_default','inspect icmp','exit','exit','end','write memory','exit','ping 8.8.8.8'].forEach(k); document.getElementById('board').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-12 the branch router's tunnel and IKE over SSH, the VPN's records",
+  "page": "index.html",
+  "ticket": "EN-12",
+  "seed": 6100,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-12'); const v=c.T.v, P=v.plan, V=v.V; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt'); ['ssh '+P.user+'@'+v.brAddr,P.userPw,'enable',P.secret,'show interfaces Tunnel0','show crypto isakmp sa'].forEach(k); document.getElementById('tk').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-12 Mason's third rung, show crypto ipsec sa",
+  "page": "index.html",
+  "ticket": "EN-12",
+  "seed": 6101,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-12'); const v=c.T.v, P=v.plan, V=v.V; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt'); ['ssh '+P.user+'@'+v.brAddr,P.userPw,'enable',P.secret,'show crypto ipsec sa'].forEach(k); const w=c.T.opts.filter(o=>!o.right).map(o=>o.id); w.slice(0,4).forEach(x=>c.guess(x)); c.resetBoard(); c.guess(w[4]); document.getElementById('board').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-12 solved, the summary",
+  "page": "index.html",
+  "ticket": "EN-12",
+  "seed": 14019,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-12'); const v=c.T.v, P=v.plan, V=v.V; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt'); c.guess('right'); ['ssh '+P.user+'@'+v.brAddr,P.userPw,'enable',P.secret,'configure terminal','ip route '+V.hqPub+' 255.255.255.255 '+V.C.peer,'end','copy running-config startup-config','','show ip ospf neighbor','exit'].forEach(k); document.getElementById('board').scrollIntoView();"
  }
 ]

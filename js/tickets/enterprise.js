@@ -891,5 +891,71 @@ const EN11 = {
   }
 };
 
-export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08, EN09, EN10, EN11];
+/* ---------------------------------------------------------------- EN-12 */
+/* The leased line's provider works on it tonight: will the branch stay connected? The branch's backup is the VPN over its own fibre
+   (EN-J7), in OSPF beside the line. Since Friday the tunnel hasn't come up, so tonight the branch would be cut off. On Friday a
+   contractor "tidied" the branch router's VPN: the pre-shared key changed at the branch alone (the audit asked for a new key: he changed
+   one end), or the transform set retyped with AES 128 "to make it faster", or the host route to HQ's public address taken out as "a
+   route nobody needs" (without it the tunnel's way to HQ would be the leased line, which it must never ride). The fix: the branch router's
+   VPN as the records have it, saved; then the tunnel up and OSPF a neighbour across it. */
+const vpnKey = function (c) { const T = (c.ifs || {}).Tunnel0 || {}; return JSON.stringify({ isakmp: c.isakmp || null, ts: c.transformSets || null, prof: c.ipsecProfiles || null, routes: (c.routes || []).map(function (r) { return r.net + "/" + r.mask + ">" + (r.nh || r.iface) + (r.ad ? "@" + r.ad : ""); }).sort(), tun: [T.ip, T.mask, T.src, T.dst, T.mode, T.prot, !!T.shutdown] }); };
+const EN12 = {
+  id: "EN-12", n: "12", level: 5, site: "branch", tier: "common", title: "The leased line goes down tonight: is the branch's backup there?", priority: 1, due: "4 h",
+  kinds: ["key", "transform", "route"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, V = p.vpn, r = rng(hash("EN-12:" + seed)), kind = r.pick(EN12.kinds), vpn0 = vpnKey(sim.d.brt.sw), badKey = V.key.split("").reverse().join("");
+    const lines = kind === "key" ? ["no crypto isakmp key " + V.key + " address " + V.hqPub, "crypto isakmp key " + badKey + " address " + V.hqPub]
+      : kind === "transform" ? ["crypto ipsec transform-set " + V.ts + " esp-aes 128 esp-sha256-hmac", "mode tunnel", "exit"]
+      : ["no ip route " + V.hqPub + " 255.255.255.255 " + V.C.peer];
+    const run = function (l) { exec(sim, "sd1", l); };
+    ["ssh " + p.user + "@" + p.branch.link.br, p.userPw, "enable", p.secret, "configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"]).forEach(run);
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, V: V, br: p.branch.name, brAddr: p.branch.link.br, vpn0: vpn0, badKey: badKey } };
+  },
+  brief(v) { return { quote: "The leased line's provider is working on our fibre to the " + v.br + " branch tonight, from midnight to four. The branch's VPN over its own fibre is meant to carry it when the line's down: check it will. On Friday our contractor tidied the branch router's VPN settings after the security audit, and says it all still works." }; },
+  mason: "A backup is only there if it's up before you need it. Ask both routers about the tunnel: whether it's up, how far the two ends got with each other, and what each end was told.",
+  affected: function () { return "sd1"; },
+  options(v) {
+    const all = {
+      key: { id: "key", text: "The two ends of the VPN no longer have the same pre-shared key, so IKE never gets past authenticating" },
+      transform: { id: "transform", text: "The branch's transform set no longer matches the edge router's, so IKE completes but no IPsec SA is agreed" },
+      route: { id: "route", text: "The branch router lost its host route to HQ's public address, so its tunnel has no way to HQ but the leased line, and won't use it" }
+    };
+    const why = {
+      key: "show crypto isakmp sa on the edge router: the IKE SA with the branch is QM_IDLE (authenticated): the keys match.",
+      transform: v.kind === "route" ? "The branch router never sends anything for the tunnel at all: show crypto isakmp sa lists nothing to negotiate a transform set with." : "show crypto ipsec transform-set on both routers: esp-aes 256 esp-sha256-hmac at each end.",
+      route: "show ip route " + v.V.hqPub + " on the branch router: the host route out its fibre is there."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN12.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "fibre", text: "The branch's own fibre line is down", why: "show interfaces " + v.V.C.port + " on the branch router is up, and its provider's end answers a ping from it." },
+      { id: "ospf", text: "OSPF isn't running on the tunnel at the branch", why: "show ip protocols on the branch router lists the tunnel's network in area 0, as the records have it: OSPF would use it if the tunnel came up." },
+      { id: "cost", text: "The tunnel's OSPF cost is too high for it ever to be used", why: "A higher cost keeps the tunnel as the backup, which is what it's for: with the line down it would be the only way, whatever its cost. It's down, not dear." }
+    ]);
+  },
+  rung1(v) { return "SSH to the branch router (by the leased line, at " + v.brAddr + "): show interfaces Tunnel0, show crypto isakmp sa, show crypto ipsec sa, show ip ospf neighbor; then the same on the edge router, and each one's VPN settings against the records."; },
+  rung2() { return "A site-to-site VPN comes up in stages: each end must reach the other's public address by a way out to the internet; IKE authenticates the two ends with one pre-shared key, typed identically at each; then IPsec needs a transform set both ends offer. How far it gets says which stage failed."; },
+  fixHints(v) { return ["How far the tunnel gets: show crypto isakmp sa and show crypto ipsec sa on each end.", "The records: the key, the policy and the transform set, the same at both ends; the branch's host route to HQ's public address.", "Put the branch router back as the records have it, and save."]; },
+  tunUp(sim) { const t = (sim.tunnels().brt || {}).Tunnel0; return !!t && !!t.up; },
+  exhibits(sim, v) { return !EN12.tunUp(sim); },
+  fixed(sim, v) { const sw = sim.d.brt.sw; return vpnKey(sw) === v.vpn0 && vpnKey(sw.startup) === v.vpn0 && EN12.tunUp(sim); },
+  partial(v, sim) {
+    const sw = sim.d.brt.sw;
+    if (vpnKey(sw) !== v.vpn0) return "The tunnel's up, but the branch router's VPN isn't as the records have it: the same key, policy and transform set at both ends, and the host route out the fibre.";
+    return "The tunnel's up, but the branch router's saved configuration still has Friday's change: after a reload the branch has no backup again.";
+  },
+  /* OSPF a neighbour across the tunnel, seen on either router */
+  proves(f, sim, v) { const o = devOut(f); return (f.on === "brt" || f.on === "edge") && /FULL\/\S+\s+\S+\s+\S+\s+Tunnel0/.test(o) && EN12.tunUp(sim); },
+  proofText: "show ip ospf neighbor on either router: FULL across the tunnel",
+  evidence: [
+    { id: "tun", test: function (f, v) { return (f.on === "brt" || f.on === "edge") && /Tunnel0 is \S+, line protocol is down/.test(devOut(f)); }, text: function () { return "show interfaces Tunnel0: line protocol is down"; } },
+    { id: "ike", test: function (f, v) { return (f.on === "brt" || f.on === "edge") && /dst\s+src\s+state/.test(devOut(f)); }, text: function (f, v) { return { key: "show crypto isakmp sa: stuck at MM_KEY_EXCH, never authenticated", transform: "show crypto isakmp sa: QM_IDLE (authenticated), but no IPsec SA", route: "show crypto isakmp sa on the edge router: nothing from the branch" }[v.kind]; } },
+    { id: "nbr", test: function (f, v) { return (f.on === "brt" || f.on === "edge") && /Neighbor ID\s+Pri\s+State/.test(devOut(f)) && !/Tunnel0/.test(devOut(f)); }, text: function () { return "show ip ospf neighbor: across the leased line only"; } }
+  ],
+  summary(v) {
+    const how = { key: "changed the branch router's pre-shared key to " + v.badKey + " and left the edge router's as it was: IKE's authentication never matched", transform: "retyped the branch's transform set with esp-aes 128: IKE completed, but the two ends had no transform set in common for IPsec", route: "took out the branch router's host route to HQ's public address: the tunnel's way to HQ became the leased line (the OSPF default), and a tunnel goes out only by its provider" };
+    return { cause: "On Friday the contractor " + how[v.kind] + ". He saved it. The leased line carried everything, so nobody noticed the backup was gone: tonight the branch would have been cut off.", fix: { key: "On the branch router: no crypto isakmp key " + v.badKey + " address " + v.V.hqPub + ", crypto isakmp key <the records' key> address " + v.V.hqPub, transform: "On the branch router: crypto ipsec transform-set " + v.V.ts + " esp-aes 256 esp-sha256-hmac", route: "On the branch router: ip route " + v.V.hqPub + " 255.255.255.255 " + v.V.C.peer }[v.kind] + ", saved. show ip ospf neighbor: FULL across the tunnel as well as the line." };
+  }
+};
+
+export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08, EN09, EN10, EN11, EN12];
 export const ENTERPRISE_COMING = [];

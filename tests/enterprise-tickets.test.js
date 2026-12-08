@@ -908,3 +908,84 @@ test("EN-09: the brief and every hint never name the right answer, a password or
     }
   }
 });
+
+const EN10 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-10");
+const onFw = (T, lines, save) => { const p = T.v.plan, f = on("sd1"); return [f("ssh " + p.user + "@" + T.v.W.ins.ip), f(p.userPw), f("enable"), f(p.secret)].concat(lines.map(f), save ? [f("write memory")] : [], [f("exit")]); };
+const onEdge10 = (T, lines, save) => { const p = T.v.plan, f = on("sd1"); return [f("ssh " + p.user + "@" + T.v.W.out.edgeIp), f(p.userPw), f("enable"), f(p.secret)].concat(lines.map(f), save ? [f("copy running-config startup-config"), f("")] : [], [f("exit")]); };
+const fix10 = (T, save) => { const W = T.v.W; return T.v.kind === "nat" ? onEdge10(T, ["configure terminal", "no ip nat inside source static tcp " + W.web.ip + " 80 " + W.web.pub + " 80", "ip nat inside source static tcp " + W.web.ip + " 443 " + W.web.pub + " 443", "end"], save !== false)
+  : onFw(T, ["configure terminal"].concat(T.v.kind === "acl" ? ["no access-list " + W.acl + " extended permit tcp any host " + W.web.ip + " eq http", "access-list " + W.acl + " extended permit tcp any host " + W.web.ip + " eq https"] : ["no access-group " + W.acl + " in interface dmz", "access-group " + W.acl + " in interface outside"], ["end"]), save !== false); };
+const out10 = (T) => [on("rlap")("curl -k -I https://" + T.v.W.web.pub)];
+
+test("EN-10: the fault shows: curl from outside fails, from a desk it works; the firewall or the edge router says why", () => {
+  for (const s of seedsOf(EN10)) {
+    const T = E.open(EN10, s), v = T.v, W = v.W;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN10.exhibits(T.sim, v));
+    assert.match(out(T, out10(T)), /Couldn't connect to server/, s + " from outside: no connection");
+    assert.match(out(T, [on("sd1")("curl -k -I https://" + W.web.ip)]), /HTTP\/1\.1 200|HTTP\/2 200/, s + " from a desk: the site");
+    const f = out(T, onFw(T, ["show access-list", "show running-config access-group"]));
+    if (v.kind === "acl") assert.match(f, new RegExp("permit tcp any host " + W.web.ip.replace(/\./g, "\\.") + " eq (http|www)\\b"), s + " the list's port 80 line");
+    if (v.kind === "group") assert.match(f, new RegExp("access-group " + W.acl + " in interface dmz"), s + " bound on dmz");
+    const e = out(T, onEdge10(T, ["show running-config | include static"]));
+    assert.match(e, new RegExp("static tcp " + W.web.ip.replace(/\./g, "\\.") + " " + (v.kind === "nat" ? 80 : 443) + " " + W.web.pub.replace(/\./g, "\\.")), s + " the edge router's mapping");
+    const ev = T.evidence.map((x) => x.id); for (const id of ["out", "in", "fw", "nat"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-10: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN10)) {
+    const T = E.open(EN10, s), o = EN10.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-10: put right at its source, saved, fixes it; curl from the field laptop to the public address proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN10)) {
+    const T = E.open(EN10, s), v = T.v;
+    out(T, out10(T)); assert.equal(T.proven, false, s + " a failed curl proves nothing");
+    out(T, fix10(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false);
+    out(T, [on("sd1")("curl -k -I https://" + v.W.web.ip)]); assert.equal(T.proven, false, s + " curl from inside proves nothing");
+    assert.match(out(T, out10(T)), /200/, s + " the site from outside"); assert.equal(T.proven, true, s + " curl from outside proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN10.summary(v).cause.length > 60 && EN10.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-10: the tempting wrong fixes don't: the web server restarted, the boxes reloaded; the firewall opened to everything, or the fix unsaved, works today and isn't the fix", () => {
+  for (const s of seedsOf(EN10)) {
+    const T = E.open(EN10, s), v = T.v, W = v.W;
+    out(T, onEdge10(T, ["reload", ""])); assert.equal(T.fixed, false, s + " the edge router reloaded"); assert.ok(EN10.exhibits(T.sim, v));
+    const U = E.open(EN10, s); out(U, fix10(U, false)); assert.equal(U.fixed, false, s + " not saved"); out(U, out10(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    if (v.kind !== "nat") { const X = E.open(EN10, s); out(X, onFw(X, ["configure terminal", "access-list " + W.acl + " extended permit ip any any", "access-group " + W.acl + " in interface outside", "end"], true)); assert.equal(X.fixed, false, s + " the firewall opened to everything"); out(X, out10(X)); assert.equal(X.proven, false); assert.match(X.partial || "", /firewall's rules aren't as the records have them/, s + " Mason: the records' rules"); }
+  }
+});
+
+test("EN-10: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN10, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-10: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN10, 1)) {
+    const T = E.open(EN10, s);
+    for (const a of out10(T).concat(fix10(T), out10(T))) E.act(T, a);
+    const R = E.restore(EN10, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-10: the brief and every hint never name the right answer, a password or the fix's command", () => {
+  for (const s of seedsOf(EN10)) {
+    const T = E.open(EN10, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN10.rung1(T.v, T.sim), EN10.rung2(T.v, T.sim), ...EN10.fixHints(T.v, T.sim), EN10.brief(T.v, T.sim).quote, EN10.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password: " + x);
+      for (const cmd of ["eq http ", "eq https", "in interface dmz", "static tcp", "port 80", "write memory"]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});

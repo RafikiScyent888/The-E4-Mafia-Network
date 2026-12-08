@@ -757,5 +757,76 @@ const EN09 = {
   }
 };
 
-export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08, EN09];
+/* ---------------------------------------------------------------- EN-10 */
+/* The website is down for customers since Friday's change window, and fine from the office. The website (EN-J6): the web server in the
+   screened subnet, published at the block's last public address by a static mapping on the edge router (HTTPS only), let in by the
+   firewall's outside list. On Friday two people changed things: the firewall's list was "tidied" (its HTTPS line retyped as http, port
+   80), or the list was bound to the dmz interface instead of the outside one, or the edge router's mapping was retyped for port 80. From
+   inside, a desk reaches the web server at its own address and sees nothing wrong. The fix: at its source, saved; then curl from outside. */
+/* the firewall's lists and where each is bound (an interface's aclIn), as one key */
+const fwKey = function (c) { const A = c.acls || {}; return JSON.stringify({ acls: Object.keys(A).sort().map(function (k) { return k + "=" + (A[k].lines || []).map(function (e) { return JSON.stringify(e); }).sort().join("|"); }), bound: Object.keys(c.ifs || {}).sort().map(function (n) { return n + ":" + (c.ifs[n].aclIn || ""); }) }); };   /* the lines in any order: none of the records' lines overlaps another for what comes in from outside */
+const EN10 = {
+  id: "EN-10", n: "10", level: 5, site: "dc", tier: "common", title: "The website is down for customers, and fine from the office", priority: 1, due: "1 h",
+  kinds: ["acl", "group", "nat"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, W = p.fw, r = rng(hash("EN-10:" + seed)), kind = r.pick(EN10.kinds);
+    const fw0 = fwKey(sim.d.fw.sw), nat0 = JSON.stringify(sim.d.edge.sw.statics || []);
+    const run = function (l) { exec(sim, "sd1", l); };
+    if (kind === "nat") ["ssh " + p.user + "@" + W.out.edgeIp, p.userPw, "enable", p.secret, "configure terminal", "no ip nat inside source static tcp " + W.web.ip + " 443 " + W.web.pub + " 443", "ip nat inside source static tcp " + W.web.ip + " 80 " + W.web.pub + " 80", "end", "copy running-config startup-config", "", "exit"].forEach(run);
+    else ["ssh " + p.user + "@" + W.ins.ip, p.userPw, "enable", p.secret, "configure terminal"].concat(kind === "acl"
+      ? ["no access-list " + W.acl + " extended permit tcp any host " + W.web.ip + " eq https", "access-list " + W.acl + " extended permit tcp any host " + W.web.ip + " eq http"]
+      : ["no access-group " + W.acl + " in interface outside", "access-group " + W.acl + " in interface dmz"], ["end", "write memory", "exit"]).forEach(run);
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, W: W, fw0: fw0, nat0: nat0 } };
+  },
+  brief(v) { return { quote: "Customers have been ringing since Saturday: " + v.W.web.site + " won't load. From the office it's fine. Friday evening was our change window: our contractor tidied the firewall's rules, and the provider's engineer was in looking at the edge router. Both say they changed nothing to do with the website." }; },
+  mason: "Fine from inside, broken from outside: the difference is the way in. Test from where the customers are, then follow their path in, one box at a time.",
+  affected: function () { return "rlap"; },
+  options(v) {
+    const all = {
+      acl: { id: "acl", text: "The firewall's outside list now lets in port 80 to the web server, not HTTPS" },
+      group: { id: "group", text: "The firewall's outside list is bound to the wrong interface, so nothing coming in from outside meets it" },
+      nat: { id: "nat", text: "The edge router's mapping for the website's public address now sends port 80, not HTTPS, to the web server" }
+    };
+    const why = {
+      acl: "show access-list on the firewall: the outside list's first line still lets in tcp to the web server eq https.",
+      group: "show running-config access-group on the firewall: the outside list is bound in on the outside interface.",
+      nat: "show ip nat translations on the edge router: the website's public address maps tcp 443 to the web server's 443."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN10.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "web", text: "The web server's own HTTPS service stopped", why: "curl from a desk to the web server's own address gets the site: it's serving." },
+      { id: "dns", text: "The website's name no longer points at its public address", why: "curl from the field laptop straight to the public address fails as well: the name isn't in the way." },
+      { id: "isp", text: "Provider A is blocking HTTPS to our block", why: "Traffic to our block crosses the edge router (show ip nat translations, the firewall's counters): it reaches us and stops inside our own boxes." }
+    ]);
+  },
+  rung1(v) { return "From the field laptop: curl -k -I https://" + v.W.web.pub + ". From a desk: curl -k -I https://" + v.W.web.ip + " (-k: the certificate is for the site's name, not an address). Then the way in: the edge router's show ip nat translations, the firewall's show access-list and show running-config access-group, and its packet-tracer."; },
+  rung2() { return "From the internet a request goes to the public address, is mapped on the edge router to the server's own address and port, and must be let in by the list bound in on the firewall's outside interface. Each step matches the port as well as the address."; },
+  fixHints(v) { return ["Where it stops on the way in: packet-tracer input outside on the firewall says which phase drops it.", "The records: HTTPS, port 443, mapped on the edge router and let in from outside.", "Put it right on the box where it went wrong, and save."]; },
+  fwRight(c, v) { return !!c && fwKey(c) === v.fw0; },
+  natRight(c, v) { const k = function (L) { return JSON.stringify((L || []).map(function (x) { return JSON.stringify(x); }).sort()); }; return !!c && k(c.statics) === k(JSON.parse(v.nat0)); },   /* the mappings in any order (the remote-access VPN's is beside the website's) */
+  outsideOk(sim, v) { const r = sim.fromInternet(v.W.web.pub, 443); return !!r && r.ok; },
+  exhibits(sim, v) { return !EN10.outsideOk(sim, v); },
+  fixed(sim, v) { const f = sim.d.fw.sw, e = sim.d.edge.sw; return EN10.fwRight(f, v) && EN10.fwRight(f.startup, v) && EN10.natRight(e, v) && EN10.natRight(e.startup, v) && EN10.outsideOk(sim, v); },
+  partial(v, sim) {
+    const f = sim.d.fw.sw, e = sim.d.edge.sw;
+    if (!EN10.fwRight(f, v)) return "The website loads from outside, but the firewall's rules aren't as the records have them: HTTPS to the web server, from outside, and nothing more.";
+    if (!EN10.natRight(e, v)) return "The website loads from outside, but the edge router's mapping isn't the records' one: HTTPS on the block's last address, to the web server's 443.";
+    return "The website loads, but a saved configuration still has Friday's change: after a reload it's down again.";
+  },
+  /* curl to the public address from outside (the field laptop), answered */
+  proves(f, sim, v) { return f.cmd === "curl" && f.dev === "rlap" && f.ok === true && f.host === v.W.web.pub; },
+  proofText: "curl from the field laptop to the website's public address, answered",
+  evidence: [
+    { id: "out", test: function (f, v) { return f.cmd === "curl" && f.dev === "rlap" && f.ok === false && f.host === v.W.web.pub; }, text: function () { return "curl from the field laptop to the website's public address: couldn't connect"; } },
+    { id: "in", test: function (f, v) { return f.cmd === "curl" && f.dev !== "rlap" && f.ok === true && f.host === v.W.web.ip; }, text: function () { return "curl from a desk to the web server's own address: the site"; } },
+    { id: "fw", test: function (f, v) { return f.on === "fw" && (/access-list|access-group|Phase/.test(devOut(f))); }, text: function (f, v) { return { acl: "the firewall's outside list: tcp to the web server eq http (80), no HTTPS", group: "the firewall: the outside list bound in on the dmz interface, nothing on outside", nat: "the firewall's outside list: HTTPS to the web server, as the records have it" }[v.kind]; } },
+    { id: "nat", test: function (f, v) { return f.on === "edge" && /static|Inside global|tcp /.test(devOut(f)) && devOut(f).indexOf(v.W.web.pub) >= 0; }, text: function (f, v) { return v.kind === "nat" ? "the edge router's mapping: the website's public address, port 80" : "the edge router's mapping: the website's public address, port 443"; } }
+  ],
+  summary(v) {
+    const how = { acl: "our contractor retyped the firewall's outside list's first line as tcp to the web server eq http: HTTPS from the internet met no line that let it in, and the list's implicit deny dropped it", group: "our contractor bound the outside list in on the dmz interface: the outside interface had no list, and a firewall lets nothing in from a lower security level without one", nat: "the edge router's mapping was retyped for port 80: HTTPS to the public address matched no mapping, so nothing sent it on to the web server" };
+    return { cause: "On Friday " + how[v.kind] + ". It was saved. From inside, desks reach the web server at its own address, so nobody in the office noticed.", fix: { acl: "On the firewall: no access-list " + v.W.acl + " extended permit tcp any host " + v.W.web.ip + " eq http, access-list " + v.W.acl + " extended permit tcp any host " + v.W.web.ip + " eq https, write memory.", group: "On the firewall: no access-group " + v.W.acl + " in interface dmz, access-group " + v.W.acl + " in interface outside, write memory.", nat: "On the edge router: no ip nat inside source static tcp " + v.W.web.ip + " 80 " + v.W.web.pub + " 80, ip nat inside source static tcp " + v.W.web.ip + " 443 " + v.W.web.pub + " 443, saved." }[v.kind] + " curl from the field laptop: the site." };
+  }
+};
+
+export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08, EN09, EN10];
 export const ENTERPRISE_COMING = [];

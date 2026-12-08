@@ -755,3 +755,79 @@ test("EN-07: the brief and every hint never name the right answer, a password or
     }
   }
 });
+
+const EN08 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-08");
+const onEdge = (T, lines, save) => { const p = T.v.plan, f = on("sd1"); return [f("ssh " + p.user + "@" + T.v.at), f(p.userPw), f("enable"), f(p.secret)].concat(lines.map(f), save ? [f("copy running-config startup-config"), f("")] : [], [f("exit")]); };
+const fix08 = (T, save) => { const G = T.v.G; return onEdge(T, ["configure terminal", "router bgp " + G.as].concat(T.v.kind === "shut" ? ["no neighbor " + G.B.peer + " shutdown"] : T.v.kind === "as" ? ["neighbor " + G.B.peer + " remote-as " + G.B.as] : ["no neighbor " + T.v.badIp, "neighbor " + G.B.peer + " remote-as " + G.B.as], ["end"]), save !== false); };
+const sum08 = (T) => onEdge(T, ["show ip bgp summary"]);
+
+test("EN-08: the fault shows: Provider B's session not established (its state says why), one default route; Provider B's line itself up", () => {
+  for (const s of seedsOf(EN08)) {
+    const T = E.open(EN08, s), v = T.v, G = v.G;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN08.exhibits(T.sim, v));
+    const o = out(T, onEdge(T, ["show ip bgp summary", "show ip bgp", "show running-config | section bgp", "ping " + G.B.peer]));
+    assert.match(o, { shut: new RegExp(G.B.peer.replace(/\./g, "\\.") + ".*Idle \\(Admin\\)"), as: new RegExp(G.B.peer.replace(/\./g, "\\.") + "\\s+4\\s+" + v.badAs + "\\s.*Idle"), ip: new RegExp(v.badIp.replace(/\./g, "\\.") + "\\s+4\\s+" + G.B.as + "\\s.*Active") }[v.kind], s + " B's state");
+    assert.match(o, new RegExp(G.A.peer.replace(/\./g, "\\.") + "\\s+4\\s+" + G.A.as + "\\s.*\\s1\\s*$", "m"), s + " A established");
+    assert.match(o, /!!!!!|Success rate is [1-9]/, s + " B's end answers a ping");
+    const ev = T.evidence.map((e) => e.id); for (const id of ["sum", "one", "cfg"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-08: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN08)) {
+    const T = E.open(EN08, s), o = EN08.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-08: the neighbour as the records have it, saved, fixes it; show ip bgp summary with Provider B established proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN08)) {
+    const T = E.open(EN08, s), v = T.v;
+    out(T, sum08(T)); assert.equal(T.proven, false, s + " the summary before the fix proves nothing");
+    out(T, fix08(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false);
+    out(T, [on("sd1")("ping -n 2 8.8.8.8")]); assert.equal(T.proven, false, s + " a ping out proves nothing");
+    out(T, sum08(T)); assert.equal(T.proven, true, s + " Provider B established proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN08.summary(v).cause.length > 60 && EN08.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-08: the tempting wrong fixes don't: the edge router reloaded, the session cleared; the fix unsaved, or Provider A's weight taken off, isn't the fix", () => {
+  for (const s of seedsOf(EN08)) {
+    const T = E.open(EN08, s), v = T.v, G = v.G;
+    out(T, onEdge(T, ["clear ip bgp *", "reload", ""])); assert.equal(T.fixed, false, s + " cleared and reloaded"); assert.ok(EN08.exhibits(T.sim, v));
+    const U = E.open(EN08, s); out(U, fix08(U, false)); assert.equal(U.fixed, false, s + " not saved"); out(U, sum08(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    const W = E.open(EN08, s); out(W, fix08(W).concat(onEdge(W, ["configure terminal", "router bgp " + G.as, "no neighbor " + G.A.peer + " weight " + G.weight, "end"], true))); assert.equal(W.fixed, false, s + " A's weight taken off as well"); out(W, sum08(W)); assert.equal(W.proven, false); assert.match(W.partial || "", /isn't as the records have it/, s + " Mason: A preferred");
+  }
+});
+
+test("EN-08: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN08, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-08: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN08, 1)) {
+    const T = E.open(EN08, s);
+    for (const a of sum08(T).concat(fix08(T), sum08(T))) E.act(T, a);
+    const R = E.restore(EN08, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-08: the brief and every hint never name the right answer, a password, the mistyped number or address, or the fix's command", () => {
+  for (const s of seedsOf(EN08)) {
+    const T = E.open(EN08, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN08.rung1(T.v, T.sim), EN08.rung2(T.v, T.sim), ...EN08.fixHints(T.v, T.sim), EN08.brief(T.v, T.sim).quote, EN08.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw, String(T.v.badAs), T.v.badIp].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password, number or address: " + x);
+      for (const cmd of ["remote-as", "no neighbor", "neighbor " + T.v.G.B.peer, "copy running-config"]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});

@@ -1431,6 +1431,23 @@ Object.assign(PLAN, {
       }
     },
     proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, "spc1"); await tab(p, "Command Prompt"); await type(p, "ping " + v.fs); }
+  },
+  "EN-08": {
+    look: async (p, v) => {
+      const er = await rec(p, "The edge router"), at = (er.match(/by SSH at (\d+\.\d+\.\d+\.\d+)/) || [])[1], bg = await rec(p, "The internet edge (BGP)");
+      check(at === v.at && bg.indexOf("AS " + v.G.B.as + ", its end " + v.G.B.peer) >= 0, "EN-08: Rafiki's records give the edge router's address and Provider B's AS and address");
+      const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show ip bgp summary", "show running-config | section bgp"]) await type(p, l);
+      const o = (await term(p)).split("show ip bgp summary").pop(); await type(p, "exit");
+      check({ shut: /Idle \(Admin\)/, as: new RegExp("\\s" + v.badAs + "\\s.*Idle"), ip: /Active/ }[v.kind].test(o), "EN-08 " + v.kind + ": show ip bgp summary on the edge router, Provider B's session not established");
+    },
+    wrong: async (p, v) => { const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "clear ip bgp *", "exit"]) await type(p, l); },
+    fix: async (p, v) => {
+      const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [], G = v.G;
+      const lines = v.kind === "shut" ? ["no neighbor " + G.B.peer + " shutdown"] : v.kind === "as" ? ["neighbor " + G.B.peer + " remote-as " + G.B.as] : ["no neighbor " + v.badIp, "neighbor " + G.B.peer + " remote-as " + G.B.as];
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal", "router bgp " + G.as].concat(lines, ["end", "copy running-config startup-config", "", "exit"])) await type(p, l);
+    },
+    proof: async (p) => { const v = await T(p, () => window.__e4.T.v), ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show ip bgp summary", "exit"]) await type(p, l); }
   }
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {

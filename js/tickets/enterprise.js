@@ -625,5 +625,73 @@ const EN07 = {
   }
 };
 
-export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07];
+/* ---------------------------------------------------------------- EN-08 */
+/* Provider A takes its line down for maintenance tonight; will the internet stay up? The edge router has two BGP sessions (EN-J5): A,
+   preferred by weight, and B, the backup. The backup's session hasn't been up since Friday, so tonight everyone would be cut off. On
+   Friday B asked for the session to be shut during their own maintenance window, and a contractor did it at our end; when he "opened it
+   again" he retyped the neighbour from memory: the session left shut, or B's AS number typed wrong (refused with a notification), or B's
+   address typed wrong (nothing answers there). The fix: the neighbour as the records have it, saved; then the session established. */
+const EN08 = {
+  id: "EN-08", n: "08", level: 5, site: "ispB", tier: "common", title: "Provider A's maintenance tonight: will the internet stay up?", priority: 1, due: "4 h",
+  kinds: ["shut", "as", "ip"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, G = p.bgp, r = rng(hash("EN-08:" + seed)), kind = r.pick(EN08.kinds);
+    const badAs = G.B.as + 1, badIp = G.B.net.replace(/\.\d+$/, function (m) { return "." + (+m.slice(1) - 3); });
+    const bgp0 = JSON.stringify(sim.d.edge.sw.bgp), at = p.fw.out.edgeIp;
+    const lines = kind === "shut" ? ["router bgp " + G.as, "neighbor " + G.B.peer + " shutdown"]
+      : kind === "as" ? ["router bgp " + G.as, "no neighbor " + G.B.peer, "neighbor " + G.B.peer + " remote-as " + badAs]
+      : ["router bgp " + G.as, "no neighbor " + G.B.peer, "neighbor " + badIp + " remote-as " + G.B.as];
+    const run = function (l) { exec(sim, "sd1", l); };
+    ["ssh " + p.user + "@" + at, p.userPw, "enable", p.secret, "configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"]).forEach(run);
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, G: G, at: at, badAs: badAs, badIp: badIp, bgp0: bgp0 } };
+  },
+  brief(v) { return { quote: "Provider A (" + v.G.A.name + ") is taking our line down for maintenance tonight from ten till two. We pay Provider B (" + v.G.B.name + ") to carry us when A is down: check it will, before tonight. B shut our session on Friday for their own maintenance, and asked us to shut our end too; our contractor did, and says he opened it again afterwards." }; },
+  mason: "A backup you haven't tested isn't a backup. Ask the edge router how each BGP session is, then compare what it's told about Provider B with the records.",
+  affected: function () { return "sd1"; },
+  options(v) {
+    const all = {
+      shut: { id: "shut", text: "Our end of the session with Provider B is still shut down from Friday" },
+      as: { id: "as", text: "Provider B's AS number was retyped wrong at our end, so B refuses the session" },
+      ip: { id: "ip", text: "Provider B's address was retyped wrong at our end, so we ask for the session where nothing answers" }
+    };
+    const why = {
+      shut: "show ip bgp summary on the edge router doesn't say Idle (Admin) for Provider B: the session isn't shut.",
+      as: v.kind === "ip" ? "The neighbour our end is set up for carries B's AS from the records; it's the address that's not B's." : "show ip bgp summary lists Provider B with its AS from the records, " + v.G.B.as + ".",
+      ip: "show ip bgp summary lists Provider B at its address from the records, " + v.G.B.peer + "."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN08.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "line", text: "Provider B's line is down", why: "show interfaces " + v.G.B.port + " on the edge router is up, line protocol up, and B's end, " + v.G.B.peer + ", answers a ping from the edge router." },
+      { id: "ouras", text: "Our own AS number was typed wrong in the tidy-up", why: "show ip bgp summary: local AS number " + v.G.as + ", the records', and Provider A's session is established with it." },
+      { id: "weight", text: "Provider A's weight stops the edge router using Provider B", why: "A weight chooses between routes the router has; with no session to Provider B there's no route from B to choose: show ip bgp lists one default route." }
+    ]);
+  },
+  rung1(v) { return "SSH to the edge router (its address on the card): show ip bgp summary, and Provider B's line in it; then show running-config | section bgp, against the records."; },
+  rung2() { return "A BGP session is established only when both ends are set up for each other: the right address, each other's AS number, and neither end shut. Idle (Admin) is shut; Idle is refused; Active is asking where nothing answers."; },
+  fixHints(v) { return ["show ip bgp summary on the edge router: Provider B's state.", "The records: Provider B's AS number and its end's address.", "Put the neighbour right as the records have it, and save."]; },
+  nbrRight(c, v) { const b = c && c.bgp; if (!b) return false; const want = JSON.parse(v.bgp0); return JSON.stringify((b.nbrs || []).map(function (n) { return [n.ip, n.remoteAs, n.weight || 0, !!n.shutdown]; }).sort()) === JSON.stringify(want.nbrs.map(function (n) { return [n.ip, n.remoteAs, n.weight || 0, !!n.shutdown]; }).sort()) && b.as === want.as; },
+  established(sim, v) { const R = sim.bgpOf ? sim.bgpOf("edge") : null; return !!R && R.sessions.some(function (x) { return x.ip === v.G.B.peer && x.state === "Established"; }); },
+  exhibits(sim, v) { return !EN08.established(sim, v); },
+  fixed(sim, v) { const sw = sim.d.edge.sw; return EN08.nbrRight(sw, v) && EN08.nbrRight(sw.startup, v) && EN08.established(sim, v); },
+  partial(v, sim) {
+    const sw = sim.d.edge.sw;
+    if (!EN08.nbrRight(sw, v)) return "Provider B's session is up, but the edge router's BGP isn't as the records have it: the two providers' neighbours, A preferred, and nothing else.";
+    if (!EN08.nbrRight(sw.startup, v)) return "The session is up, but the edge router's saved configuration still has Friday's neighbour: after a reload, no backup again.";
+    return "It works, but not the way the records have it.";
+  },
+  /* show ip bgp summary on the edge router with Provider B's session established (a prefix count where the state would be) */
+  proves(f, sim, v) { const o = devOut(f); return f.on === "edge" && new RegExp("^" + v.G.B.peer.replace(/\./g, "\\.") + "\\s+4\\s+" + v.G.B.as + "\\s.*\\s\\d+\\s*$", "m").test(o) && EN08.established(sim, v); },
+  proofText: "show ip bgp summary on the edge router, Provider B's session established",
+  evidence: [
+    { id: "sum", test: function (f, v) { return f.on === "edge" && /State\/PfxRcd/.test(devOut(f)) && !EN08.proves(f, null, v); }, text: function (f, v) { return { shut: "show ip bgp summary on the edge router: Provider B's session Idle (Admin)", as: "show ip bgp summary on the edge router: Provider B's session Idle, its AS given as " + v.badAs, ip: "show ip bgp summary on the edge router: a neighbour at " + v.badIp + ", Active" }[v.kind]; } },
+    { id: "one", test: function (f, v) { return f.on === "edge" && /Network\s+Next Hop/.test(devOut(f)) && devOut(f).indexOf(v.G.B.peer) < 0; }, text: function () { return "show ip bgp on the edge router: one default route, Provider A's"; } },
+    { id: "cfg", test: function (f, v) { return f.on === "edge" && /router bgp/.test(devOut(f)); }, text: function (f, v) { return { shut: "the edge router's BGP: neighbor " + v.G.B.peer + " shutdown", as: "the edge router's BGP: neighbor " + v.G.B.peer + " remote-as " + v.badAs, ip: "the edge router's BGP: neighbor " + v.badIp + " remote-as " + v.G.B.as }[v.kind]; } }
+  ],
+  summary(v) {
+    const how = { shut: "left the session with Provider B shut (neighbor " + v.G.B.peer + " shutdown)", as: "retyped Provider B's neighbour with AS " + v.badAs + " for " + v.G.B.as + ": B's OPEN carries its real AS, so our end refused it", ip: "retyped Provider B's neighbour at " + v.badIp + " for " + v.G.B.peer + ": nothing answers BGP there" };
+    return { cause: "On Friday our contractor " + how[v.kind] + ", and saved it. Provider A carried everything, so nobody noticed: tonight, with A down, the internet would have gone with it.", fix: "On the edge router: router bgp " + v.G.as + ", " + { shut: "no neighbor " + v.G.B.peer + " shutdown", as: "neighbor " + v.G.B.peer + " remote-as " + v.G.B.as, ip: "no neighbor " + v.badIp + ", neighbor " + v.G.B.peer + " remote-as " + v.G.B.as }[v.kind] + ", saved. show ip bgp summary: Provider B established, its default route a valid backup." };
+  }
+};
+
+export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08];
 export const ENTERPRISE_COMING = [];

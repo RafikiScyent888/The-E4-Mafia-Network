@@ -1790,8 +1790,14 @@ if (!process.env.ONLY || process.env.ONLY === "tickets-enterprise" || process.en
       await p.click('[data-site="hq"]'); await p.waitForTimeout(60);
       const card = await p.$eval("#card", (n) => n.textContent);
       check(/Tickets at Rafiki HQ and the Training Annex/.test(card) && /Enterprise tickets here/.test(card) && !!(await p.$('#card [data-t="EN-01"]')) && !!(await p.$('#card [data-t="CP-01"]')), "enterprise tickets: the map's Rafiki HQ site lists the campus's tickets and the enterprise's there");
-      await p.click('[data-site="dc"]'); await p.waitForTimeout(60);
-      check(/No enterprise tickets here yet/.test(await p.$eval("#card", (n) => n.textContent)) && !(await p.$('#card [data-t="EN-01"]')), "enterprise tickets: a Level 5 site with none of its tickets built yet says so, and doesn't list HQ's");
+      /* (8 December 2026) every Level 5 site lists the enterprise tickets built there and never HQ's; a site with none says so. At EN-01 the
+         data centre had none; from EN-10 it has its own, and with Level 5 complete every site has (the check that said "none yet" for the
+         data centre was true only while it was being built) */
+      for (const site of ["ispA", "ispB", "branch", "dc", "cloud"]) {
+        await p.click('[data-site="' + site + '"]'); await p.waitForTimeout(60);
+        const want = ENTERPRISE_TICKETS.filter((d) => (d.site === "shop" ? "branch" : d.site) === site).map((d) => d.id).sort(), card = await p.$eval("#card", (n) => n.textContent), got = (await p.$$eval('#card [data-t^="EN-"]', (l) => l.map((b) => b.dataset.t))).sort();
+        check(got.join(",") === want.join(",") && (want.length ? /Enterprise tickets here/.test(card) && !/No enterprise tickets here yet/.test(card) : /No enterprise tickets here yet/.test(card)), "enterprise tickets: the map's " + site + " site lists its own enterprise tickets (" + (want.join(" ") || "none built yet, and says so") + "), never HQ's (it lists: " + (got.join(" ") || "none") + ")");
+      }
     } catch (e) { check(false, "enterprise tickets: stopped: " + String(e.message).split("\n")[0]); }
     await ctx.close();
   }

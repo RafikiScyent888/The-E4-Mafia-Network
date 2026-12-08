@@ -708,7 +708,7 @@ test("EN-J6: the screened subnet raised to the inside's level, same-level traffi
   assert.equal(a.fail, "blocked"); assert.equal(a.fw, "same-level", "the service desk can't reach the web server"); assert.equal(b.fail, "blocked"); assert.equal(b.fw, "same-level", "nor the web server the file server");
 });
 
-test("EN-J6: an unnamed outside carries no address (no route on it, the way out unreachable); traffic in on the list counts its hits", () => {
+test("EN-J6: an unnamed outside carries no address (no route on it, the way out unreachable); traffic in on the list counts its hits; a curl is tracked", () => {
   /* two more causes EN-J6's Node plants could switch off unnoticed (8 December 2026) */
   const s = seeds[0];
   { const J = B.open(EJ6, s), p = J.v.plan, W = p.fw; run(J, solve6(J, conSwap(0, "nameif outside", null)));
@@ -718,6 +718,10 @@ test("EN-J6: an unnamed outside carries no address (no route on it, the way out 
     B.act(J, { t: "cmd", dev: "bpc1", line: "ping -n 2 " + p.srv.fsrv.ip });
     const [acl] = sshOn(J, W.ins.ip, ["show access-list"]);
     assert.match(acl, new RegExp("extended permit ip " + esc(W.campus) + " 255\\.255\\.0\\.0 any \\(hitcnt=[1-9]\\d*\\)"), "the branch's pings counted on the campus's line: " + acl); }
+  /* curl from the service desk to the web server: the firewall tracks the conversation (show conn), as it does a ping */
+  { const J = B.open(EJ6, s), p = J.v.plan, W = p.fw; run(J, EJ6.solve(J.v)); const esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    B.act(J, { t: "cmd", dev: "sd1", line: "curl -kI https://" + W.web.ip });
+    const [cn] = sshOn(J, W.ins.ip, ["show conn"]); assert.match(cn, new RegExp("^TCP dmz " + esc(W.web.ip) + ":443 inside ", "m"), "the curl's conversation tracked: " + cn); }
 });
 
 test("EN-J6: other right ways pass: each site's own networks in the list, port numbers for names, the website mapped one to one, a static default as well as OSPF, more inspected", () => {

@@ -3034,11 +3034,20 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
       if (a.line === "^X") { await p.press(".term .nano-text", "Control+x"); await p.waitForTimeout(40); return; }
       return type(p, a.line);
     }
-    if (a.t === "cmd" && !a.cli) { if ((await p.$eval("#devtabs [aria-pressed=true]", (n) => n.dataset.d).catch(() => "")) !== a.dev) { await dev(p, a.dev); await tab(p, "Command Prompt"); } return type(p, a.line); }
+    if (a.t === "cmd" && !a.cli) {   /* a desk's own Command Prompt: back to that tab when another of the same device's tabs is open (the field laptop's Secure client, EN-J8) */
+      if ((await p.$eval("#devtabs [aria-pressed=true]", (n) => n.dataset.d).catch(() => "")) !== a.dev) { await dev(p, a.dev); await tab(p, "Command Prompt"); }
+      else if (!(await p.$('.win-tabs button[aria-selected="true"]:text-is("Command Prompt")'))) await tab(p, "Command Prompt");
+      return type(p, a.line);
+    }
     if (a.t === "lay") return lay(p, a.a.dev, a.a.port, a.b.dev, a.b.port);   /* the file server's eno3 to the 1F access switch (EN-J2): the Lay form */
     /* the branch (EN-J3): the router out of its box and your laptop carried there (the Place form), a module from the van in each router's slot
        (its Physical tab), the console cable pulled (the runs table), the branch router's own console (your laptop's serial terminal) */
     if (a.t === "place") return place(p, a.dev, a.room);
+    if (a.t === "vpnconnect") {   /* the field laptop's Secure client tab (EN-J8): the gateway, the group, the login, Connect */
+      await dev(p, a.dev); await tab(p, "Secure client");
+      for (const k of ["server", "group", "user", "pass"]) await p.fill('#win form.devform input[name="' + k + '"]', a[k]);
+      await p.click('#win form.devform button[type="submit"]'); await p.waitForTimeout(80); return;
+    }
     if (a.t === "sfp") { await dev(p, a.dev); await tab(p, "Physical"); await p.click('.acts:has-text("' + a.slot + ':") button:has-text("in a ' + a.type + ' module")'); await p.waitForTimeout(80); return; }
     if (a.t === "pull") { const i = await p.evaluate((id) => window.__e4b.T.sim.net.cables.findIndex((c) => c.id === id), a.cable); check(i >= 0, "the cable to pull, " + a.cable + ", is in the runs table"); await p.click("#runs tbody tr:nth-child(" + (i + 1) + ") button"); await p.waitForTimeout(40); return; }
     if (a.t === "cmd" && a.cli && a.dev === "tech") { if ((await p.$eval("#devtabs [aria-pressed=true]", (n) => n.dataset.d).catch(() => "")) !== "tech") await dev(p, "tech"); if (!(await p.$('.win-tabs button[aria-selected="true"]:text-is("Serial terminal")'))) await tab(p, "Serial terminal"); return type(p, a.line); }
@@ -3055,10 +3064,11 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
       const plan = await BJ(p, () => window.__e4b.T.sim.net.plan), S = plan.srv, fs = S.fsrv.ip, b16 = fs.split(".").slice(0, 2).join(".") + ".0.0/16";
       check((await BJ(p, () => window.__e4b.T.def.id)) === job && (await BJ(p, () => window.__e4b.T.seed)) === seed && /Level 5 · Enterprise/.test(await p.$eval("#labtitle", (n) => n.textContent)), tag + "opens the job on the campus asked for, under Level 5 · Enterprise");
       const lim = await p.$eval(".limits", (n) => n.textContent);
-      const MN = plan.mon || {}, BRn = plan.branch || {}, SHp = plan.shop || {}, BGn = plan.bgp || {}, FW = plan.fw || {}, VPn = plan.vpn || { C: {}, tun: {}, desc: {} };
+      const MN = plan.mon || {}, BRn = plan.branch || {}, SHp = plan.shop || {}, BGn = plan.bgp || {}, FW = plan.fw || {}, VPn = plan.vpn || { C: {}, tun: {}, desc: {} }, RAn = plan.ra || { techs: [{}, {}] };
       const need = job === "EN-J1" ? [plan.secret, plan.user, plan.userPw, S.user, S.pw, S.fsrv.host, fs, SV.CHRONY_CONF, SV.RSYSLOG_CONF, "/var/log/syslog", b16].concat(GEAR.map((id) => gearAddr(plan, id)))
         : job === "EN-J2" ? [plan.secret, plan.user, plan.userPw, S.user, S.pw, fs, MN.user, MN.group, MN.authPw, MN.privPw, MN.file, "port " + MN.src, "port " + MN.dst, "eno3", "/etc/snmp/snmptrapd.conf"].concat(GEAR.map((id) => gearAddr(plan, id)))
         : job === "EN-J3" ? [plan.secret, plan.console, plan.user, plan.userPw, plan.domain, S.user, S.pw, BRn.host, BRn.link.net + "/30", BRn.lan.gw, BRn.lan.net + "/24", BRn.hqDesc, BRn.brDesc, BRn.lanDesc, BRn.hqPort, BRn.lanPort, "port " + BRn.swPort, BRn.km + " km", DHm.CONF, "1000BASE-LX"]
+        : job === "EN-J8" ? [plan.secret, plan.user, plan.userPw, RAn.pub, RAn.poolEnd, RAn.pool, RAn.start, RAn.end, RAn.split, RAn.gp, RAn.tg, "as " + RAn.alias, RAn.techs[0].user, RAn.techs[0].pw, RAn.techs[1].user, RAn.techs[1].pw, RAn.customer, FW.ins && FW.ins.ip, FW.out && FW.out.edgeIp, FW.out && FW.out.ip]
         : job === "EN-J7" ? [plan.secret, plan.user, plan.userPw, VPn.C.name, VPn.C.ours, VPn.C.mask, VPn.C.peer, VPn.C.port, VPn.desc.wan, VPn.tun.net, VPn.tun.mask, VPn.tun.hq, VPn.tun.br, VPn.hqSrc, VPn.hqPub, "policy " + VPn.policy, "group " + VPn.group, VPn.key, VPn.ts, VPn.prof, "(1000)", BRn.link.br, FW.out && FW.out.edgeIp]
         : job === "EN-J6" ? [plan.secret, plan.user, plan.userPw, FW.host, FW.out.port, FW.out.ip, FW.out.mask, FW.out.edgePort, FW.out.edgeIp, FW.out.edgeDesc, FW.ins.port, "port " + FW.ins.corePort, FW.ins.ip, FW.dmz.port, FW.dmz.ip, FW.dmz.mask, FW.web.host, FW.web.ip, FW.web.pub, FW.poolEnd, FW.oldCore2, FW.campus + "/16", SHp.lan.net + "/24", FW.acl, "level 0", "level 100", "level 50"]
         : job === "EN-J5" ? [plan.secret, plan.console, BGn.A.name, BGn.B.name, BGn.A.ours, BGn.A.peer, BGn.B.ours, BGn.B.peer, BGn.A.mask, "our AS " + BGn.A.as, "our AS " + BGn.B.as, "yours " + BGn.as, BGn.block.net + "/29", BGn.block.first, BGn.block.last, BGn.pool, "weight " + BGn.weight, BGn.bDesc, BGn.A.port, BGn.B.port]
@@ -3068,6 +3078,7 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
       check((await p.$$("#check .rq.bad")).length === (await BJ(p, () => window.__e4b.T.def.reqs.filter((q) => (window.__e4b.T.def.already || []).indexOf(q.id) < 0).length)), tag + "the first check finds the work to do");
       if (job === "EN-J1") check(/chrony\.conf on the file server: no allow line/.test(first) && /show running-config \| include ntp on the edge router: nothing/.test(first) && /rsyslog\.conf: the imudp lines start with #/.test(first) && /show logging on the edge router: no Logging to line/.test(first), tag + "the first check says what it saw, line by line: chrony's file with no allow line, the edge router with no NTP server, rsyslog's UDP lines commented out, the edge router with no log host");
       if (job === "EN-J3") check(/The work order's van list: the branch router, in its box/.test(first) && /show ip interface brief on the edge router: GigabitEthernet0\/9 unassigned/.test(first) && /show ip protocols on the branch router: nothing/.test(first) && /ping \S+ from the branch PC 1; tracert/.test(first), tag + "the first check says what it saw, line by line: the branch router in its box, the edge router's Gi0/9 unassigned, no OSPF at the branch, branch PC 1 getting no answer from the file server");
+      if (job === "EN-J8") check(new RegExp("show ip nat translations on the edge router: no static entry for " + esc(RAn.pub)).test(first) && /show running-config ip local pool on the firewall: nothing/.test(first) && /The field laptop's secure client, with the records' gateway, group and login: "The secure gateway didn't answer/.test(first) && /The field laptop's Secure client tab: Disconnected/.test(first), tag + "the first check says what it saw: the VPN's address not published, no pool, the secure client unanswered, the laptop disconnected");
       if (job === "EN-J7") check(/The Cable runs table: nothing from the branch's fibre ONT/.test(first) && new RegExp("show ip interface brief on the branch router: GigabitEthernet0/2 unassigned").test(first) && /show ip interface brief on the edge router: no Tunnel0/.test(first) && /show interfaces tunnel 0 on the branch router, with the leased line pulled/.test(first), tag + "the first check says what it saw: the fibre ONT not cabled, the branch router's Gi0/2 unassigned, no tunnel yet, nothing to fall back on with the line pulled");
       if (job === "EN-J6") check(/The work order's van list: the firewall, in its box/.test(first) && /show nameif on the firewall/.test(first) && new RegExp("show ip interface brief on the edge router: GigabitEthernet0/2 " + esc(FW.ins.ip)).test(first) && /show running-config router on the firewall: nothing/.test(first) && /show ip interface brief on the edge router: GigabitEthernet0\/3 up/.test(first) && new RegExp("show ip nat translations on the edge router: no static entry for " + esc(FW.web.ip)).test(first), tag + "the first check says what it saw: the firewall in its box, nothing named, the edge router on its old address, no OSPF on the firewall, core switch 2's link up, the website not mapped");
       if (job === "EN-J5") check(/The Cable runs table: nothing from provider B's fibre ONT/.test(first) && /show ip interface brief on the edge router: GigabitEthernet0\/0, method DHCP/.test(first) && /show ip bgp summary on the edge router: % BGP not active/.test(first) && new RegExp("show ip bgp on the edge router: no " + esc(BGn.block.net)).test(first), tag + "the first check says what it saw, line by line: the fibre ONT not cabled, Gi0/0 on DHCP, no BGP, the block not announced");
@@ -3121,7 +3132,7 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         if (a.line === "sudo ss -ulpn") { const o = (await term(p)).split("sudo ss -ulpn").pop(); check(/0\.0\.0\.0:514 .*"rsyslogd"/.test(o) && /0\.0\.0\.0:123 .*"chronyd"/.test(o), tag + "sudo ss -ulpn on the file server: rsyslogd on UDP 514 and chronyd on 123, open to the network"); }
         if (a.line === "show ntp status" && !ntp++) check(new RegExp("Clock is synchronized, stratum 3, reference is " + esc(fs) + "\\b").test((await term(p)).split("show ntp status").pop()), tag + "show ntp status on the edge router, over SSH: synchronized to the file server, stratum 3");
       }
-      const tconsole = await term(p);
+      const tconsole = (await p.$(".term pre")) ? await term(p) : "";   /* the last step's terminal: none when it ended on a form (the field laptop's Secure client, EN-J8) */
       check(!refused.test(tconsole), tag + "no line was refused on the file server's console" + (refused.test(tconsole) ? " (" + tconsole.match(refused)[0] + ")" : ""));
       if (job === "EN-J6") check(!/^ERROR:/m.test(tconsole), tag + "no line refused on the console with ERROR:" + (/^ERROR:.*$/m.test(tconsole) ? " (" + tconsole.match(/^ERROR:.*$/m)[0] + ")" : ""));
       if (job === "EN-J1") check((new Set((tconsole.split("tail -n 20").pop().match(/^Nov \d+ [\d:]+ (10\.[\d.]+) \d+: .*%SYS-5-CONFIG_I/gm) || []).map((l) => l.split(" ")[3]))).size >= 5, tag + "tail on the file server: configuration lines arriving from the gear's addresses");
@@ -3151,6 +3162,22 @@ if (!process.env.ONLY || process.env.ONLY === "enterprise") {
         await p.click("#vPhy"); await p.waitForTimeout(80);
         const outside3 = await roomNamesOutside(p);
         check(outside3.length === 0 && (await p.evaluate(() => [...document.querySelectorAll("#plan text.rl")].some((t) => /BRANCH, ACROSS TOWN/.test(t.textContent)))), tag + "the floor plan: the branch's band, every room's name inside its room's box (" + outside3.join(", ") + ")");
+      }
+      if (job === "EN-J8") {   /* the Secure client tab connected; the laptop's adapters and both ways out; the firewall's session and the client's host route; the
+         laptop on the logical diagram and not on the floor plan */
+        const L = (d, l) => step(p, { t: "cmd", dev: d, line: l });
+        await dev(p, "rlap"); await tab(p, "Secure client"); const vt = await p.$eval("#win", (n) => n.textContent);
+        check(/Connected/.test(vt) && vt.indexOf(RAn.start) >= 0 && vt.indexOf(RAn.techs[0].user) >= 0, tag + "the field laptop's Secure client tab: Connected, as the first technician, on the pool's first address");
+        await L("rlap", "ipconfig"); check(/Ethernet adapter Secure Client:/.test((await term(p)).split("ipconfig").pop()), tag + "ipconfig on the field laptop: the Secure Client adapter");
+        await L("rlap", "tracert -d " + fs); check(new RegExp("^\\s+1\\s.*\\s" + esc(FW.out.ip) + "$", "m").test((await term(p)).split("tracert -d " + fs).pop()), tag + "tracert to the file server from the field laptop: through the tunnel, the firewall first");
+        await L("rlap", "tracert -d 8.8.8.8"); check(/^\s+1\s.*\s192\.168\.20\.1$/m.test((await term(p)).split("tracert -d 8.8.8.8").pop()), tag + "tracert to the internet from the field laptop: straight out, the customer's router first");
+        for (const l of ["ssh " + plan.user + "@" + FW.ins.ip, plan.userPw, "enable", plan.secret, "show vpn-sessiondb ssl-client", "show route", "exit"]) await L("sd1", l);
+        const e = await term(p), ses = e.slice(e.lastIndexOf("show vpn-sessiondb ssl-client"), e.lastIndexOf("show route")), rt = e.slice(e.lastIndexOf("show route"));
+        check(ses.indexOf("Username     : " + RAn.techs[0].user) >= 0 && ses.indexOf("Assigned IP  : " + RAn.start) >= 0, tag + "show vpn-sessiondb ssl-client on the firewall, over SSH from the service desk: the technician's session");
+        check(new RegExp("^V\\s+" + esc(RAn.start) + " 255\\.255\\.255\\.255 connected by VPN \\(advertised\\), outside$", "m").test(rt), tag + "show route on the firewall: the client's host route, V");
+        await p.click("#vLog"); await p.waitForTimeout(60); const ln = await p.$$eval("#net [data-d]", (ns) => ns.map((n) => n.dataset.d));
+        await p.click("#vPhy"); await p.waitForTimeout(40); const pn = await p.$$eval("#plan [data-d]", (ns) => ns.map((n) => n.dataset.d));
+        check(ln.indexOf("rlap") >= 0 && pn.indexOf("rlap") < 0, tag + "the field laptop on the logical diagram, not on the floor plan (it's off-site)");
       }
       if (job === "EN-J7") {   /* the service desk's two SSH sessions refused nothing; then the edge router over SSH: phase 1 up, the IPsec SAs, the tunnel up with
          its protection, OSPF full across it, the branch by the leased line; branch PC 1's tracert by the line; the fibre ONT's Lights tab; both drawings carry it */

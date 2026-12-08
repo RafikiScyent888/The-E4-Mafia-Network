@@ -435,6 +435,14 @@ function ipconfig(sim, id, args) {
     lines.push(row("DNS Servers", dns[0])); for (let i = 1; i < dns.length; i++) lines.push(" ".repeat(39) + dns[i]);
     lines.push(row("NetBIOS over Tcpip", "Enabled"));
   }
+  const V = x.remote && x.vpn && x.vpn.up ? x.vpn : null;   /* the secure client's virtual adapter while it's connected (Level 5, work order 8) */
+  if (V) {
+    lines.push("", "Ethernet adapter Secure Client:", "", row("Connection-specific DNS Suffix", ""));
+    if (all) lines.push(row("Description", "Secure Client Virtual Adapter"), row("Physical Address", "00-05-9A-3C-7A-00"), row("DHCP Enabled", "No"), row("Autoconfiguration Enabled", "Yes"));
+    lines.push(row("IPv4 Address", V.ip + (all ? "(Preferred) " : "")), row("Subnet Mask", V.mask), row("Default Gateway", V.full ? "0.0.0.0" : ""));
+    if (all && V.dns.length) { lines.push(row("DNS Servers", V.dns[0])); for (let i = 1; i < V.dns.length; i++) lines.push(" ".repeat(39) + V.dns[i]); }
+    facts.vpn = V.ip;
+  }
   return { out: lines.join("\n") + "\n", facts: facts };
 }
 
@@ -446,6 +454,7 @@ function attempt(sim, id, ip, rt, i, R, phase) {
   if (rt.fail === "no-link" || rt.fail === "no-route") return { line: "PING: transmit failed. General failure.", got: false, counted: false };
   if (rt.fail === "host-unreachable" || rt.fail === "gateway-unreachable") return { line: "Reply from " + rt.addr.ip + ": Destination host unreachable.", got: false, counted: true };
   if (rt.fail === "net-unreachable") return { line: "Reply from " + rt.hops[0] + ": Destination net unreachable.", got: false, counted: true };
+  if (rt.fail === "no-reply" && rt.addr && rt.addr.kind === "vpn") return { line: "Request timed out.", got: false, counted: false };   /* over a remote-access tunnel: point to point, no ARP on either side (and the field laptop keeps no ARP table) */
   if (rt.fail === "no-reply") { if (rt.via && rt.addr && rt.addr.gw) sim.arp[id][rt.addr.gw] = sim.macOf(rt.via); else if (rt.owner) sim.arp[id][ip] = sim.macOf(rt.owner[0]); return { line: "Request timed out.", got: false, counted: false }; }   /* it answered the ARP (or the router did, for another network); the reply is what never comes */
   if (rt.fail) return { line: "Request timed out.", got: false, counted: false };
   const h = sim.hop(id);
@@ -535,6 +544,10 @@ function routerCount(sim, rt, n, ip) {
 function trace(sim, id, ip, rt, ok) {
   const steps = [], a = rt.addr, me = sim.d[id];
   if (!a) { steps.push({ at: me.label, what: "No link on " + me.ifaces[0].name + ": the packet never leaves", ok: false }); return steps; }
+  if (me.remote) {   /* off-site (Level 5, work order 8): through its tunnel to the firewall, or out through the customer's router */
+    if (rt.vpn) { steps.push({ at: me.label, what: "Into the secure client's tunnel, to the firewall", l3: a.ip + " → " + ip, ok: true }, { at: "Firewall", what: ok ? "Out of the tunnel and on to " + ip + "; the reply comes back the same way" : "Out of the tunnel; no reply comes back", ok: ok }); return steps; }
+    steps.push({ at: me.label, what: "Sent to the customer's router, " + me.remote.gw, l3: a.ip + " → " + ip, ok: true }, { at: "Customer's router", what: ok ? "Out to the internet and back" : rt.why === "private" ? "A private address: the internet has no way to it, so nothing comes back" : "No reply comes back", ok: ok }); return steps;
+  }
   if (rt.fail === "no-route") { steps.push({ at: me.label, what: "No route to " + ip + " (no default gateway)", ok: false }); return steps; }
   if (rt.fail === "no-reply" && !rt.local && rt.via && sim.d[rt.via] && !(rt.owner && rt.owner.length)) {   /* through a business router, and nothing answers on the far side (its VLAN gone, its trunk not carrying it) */
     const r = sim.d[rt.via];

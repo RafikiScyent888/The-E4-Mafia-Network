@@ -9,6 +9,7 @@ import * as B from "../js/build/engine.js";
 import * as SV from "../js/net/svc.js";
 import * as MON from "../js/net/mon.js";
 import * as RT from "../js/net/rtcli.js";
+import { exec } from "../js/net/cmd.js";
 import * as FW from "../js/net/fwcli.js";
 const N = Number(process.env.SEEDS || 3);
 const EJ1 = ENTERPRISE_JOBS.find((d) => d.id === "EN-J1");
@@ -873,4 +874,157 @@ test("EN-J7: rungs and the ladder; a saved job replays exactly; the help never n
   const U = B.open(EJ7, seeds[0]); run(U, EJ7.solve(U.v).slice(0, 40));
   const R = B.restore(EJ7, JSON.parse(JSON.stringify(B.save(U))));
   assert.equal(JSON.stringify(R.sim.net), JSON.stringify(U.sim.net));
+});
+
+/* ---------------------------------------------------------------- EN-J8, remote access for the field technicians */
+const EJ8 = ENTERPRISE_JOBS.find((d) => d.id === "EN-J8");
+const solve8 = (J, swap) => { const acts = EJ8.solve(J.v); return swap ? swap(acts) : acts; };
+const vpnAct = (f) => (acts) => acts.map((x) => (x.t === "vpnconnect" ? Object.assign({}, x, f(x)) : x));
+
+test("EN-J8 starts with its work still to do, for the real reason; the walk-through passes every line", () => {
+  for (const s of seeds.slice(0, Math.max(1, N - 1))) {
+    let J = B.open(EJ8, s), c = B.check(J);
+    for (const r of c.res) { if (EJ8.already.indexOf(r.id) >= 0) assert.ok(r.ok, s + " " + r.id + " met before any work: " + r.ev); else { assert.equal(r.ok, false, s + " " + r.id); assert.ok(r.ev && r.ev.length > 10); } }
+    for (const [id, cause] of [["pub", "none"], ["pool", "none"], ["split", "none"], ["gp", "none"], ["tg", "none"], ["users", "none"], ["connect", "unreachable"], ["reach", "notconn"]]) assert.equal(line(J, id).cause, cause, s + " " + id);
+    J = B.open(EJ8, s); run(J, EJ8.solve(J.v)); c = B.check(J);
+    for (const r of c.res) assert.ok(r.ok, s + " " + r.id + " not met after the walk-through: " + r.ev);
+    assert.equal(J.done, true);
+  }
+});
+
+test("EN-J8: from the field laptop, out on the internet, the website answers at its public address (through the edge router's mapping and the firewall); with the mapping gone it times out, and curl never fails for want of who answered", () => {
+  const s = seeds[0], J = B.open(EJ8, s); run(J, EJ8.solve(J.v));
+  const W = J.v.plan.fw, curl = (line) => exec(J.sim, "rlap", line).out;
+  assert.match(curl("curl -k -I https://" + W.web.pub), /HTTP\/\S+ 200/, "the site from outside");
+  assert.match(curl("curl -I https://" + W.web.pub), /SSL: no alternative certificate subject name/, "by address, the certificate is for the site's name");
+  assert.match(curl("curl -k -I https://8.8.8.8"), /Couldn't connect to server/, "an internet address that isn't ours: no answer");
+  run(J, ["ssh " + J.v.plan.user + "@" + W.out.edgeIp, J.v.plan.userPw, "enable", J.v.plan.secret, "configure terminal", "no ip nat inside source static tcp " + W.web.ip + " 443 " + W.web.pub + " 443", "end", "exit"].map((l) => ({ t: "cmd", dev: "sd1", line: l })));
+  assert.match(curl("curl -k -I https://" + W.web.pub), /Couldn't connect to server/, "with the mapping gone, nothing gets in: a timeout");
+});
+
+test("EN-J8: the firewall's view (the session, the client's host route, the pool), the laptop's (its adapters, both ways out), the client's own words", () => {
+  const s = seeds[0], J = B.open(EJ8, s); run(J, EJ8.solve(J.v)); const p = J.v.plan, R = p.ra, W = p.fw, esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), D = (d, l) => (B.act(J, { t: "cmd", dev: d, line: l }) || {}).out || "";
+  const [ses, rt, pl, run1] = sshOn(J, W.ins.ip, ["show vpn-sessiondb ssl-client", "show route", "show ip local pool " + R.pool, "show running-config"]);
+  assert.match(ses, new RegExp("Username     : " + esc(R.techs[0].user))); assert.match(ses, new RegExp("Assigned IP  : " + esc(R.start))); assert.match(ses, new RegExp("Tunnel Group : " + R.tg));
+  assert.match(rt, new RegExp("^V\\s+" + esc(R.start) + " 255\\.255\\.255\\.255 connected by VPN \\(advertised\\), outside$", "m"), "the client's host route");
+  assert.match(pl, /\b240\s+0\s+1$/m, "one address in use, 240 free (.10 to .250 is 241)");
+  assert.match(run1, new RegExp("^ip local pool " + R.pool + " " + esc(R.start) + "-" + esc(R.end) + " mask 255\\.255\\.255\\.0$", "m")); assert.match(run1, /^webvpn$/m); assert.match(run1, /^ client enable$/m);
+  assert.match(run1, new RegExp("^access-list " + R.split + " standard permit " + esc(W.campus) + " 255\\.255\\.0\\.0$", "m")); assert.match(run1, /^ split-tunnel-policy tunnelspecified$/m); assert.match(run1, /^ service-type remote-access$/m); assert.match(run1, new RegExp("^ group-alias " + R.alias + " enable$", "m"));
+  const ip = D("rlap", "ipconfig"); assert.match(ip, /Wireless LAN adapter Wi-Fi:/); assert.match(ip, /Ethernet adapter Secure Client:/); assert.match(ip, new RegExp("IPv4 Address[ .]+: " + esc(R.start)));
+  const t1 = D("rlap", "tracert -d " + p.srv.fsrv.ip), t2 = D("rlap", "tracert -d 8.8.8.8");
+  assert.match(t1, new RegExp("^\\s+1\\s.*\\s" + esc(W.out.ip) + "$", "m"), "through the tunnel: the firewall first"); assert.match(t2, /^\s+1\s.*\s192\.168\.20\.1$/m, "straight out: the customer's router first");
+  /* disconnected, the file server is out of reach again */
+  B.act(J, { t: "vpndisconnect", dev: "rlap" }); assert.match(D("rlap", "ping -n 2 " + p.srv.fsrv.ip), /Request timed out/);
+  /* the client's own words for each stop */
+  const K = (f) => (B.act(J, Object.assign({ t: "vpnconnect", dev: "rlap", server: R.pub, group: R.alias, user: R.techs[0].user, pass: R.techs[0].pw }, f)) || {}).result || {};
+  assert.match(K({ pass: "wrong" }).msg, /^Login failed\.$/); assert.match(K({ server: p.bgp.block.first }).msg, /didn't answer/); assert.match(K({ group: "NOPE" }).msg, /No address available/); assert.equal(K({ server: "https://" + R.pub + "/" }).ok, true);
+});
+
+test("EN-J8: a split-tunnel line typed wrong is taken out on its own, as typed (no access-list NAME standard permit ...); the right one stays", () => {
+  const s = seeds[0], J = B.open(EJ8, s); run(J, EJ8.solve(J.v)); const p = J.v.plan, R = p.ra, W = p.fw, esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const wrong = "access-list " + R.split + " standard permit " + W.campus + " 255.255.255.0", right = "access-list " + R.split + " standard permit " + W.campus + " 255.255.0.0";
+  const [a1, a2, a3, a4, , r1, sh] = sshOn(J, W.ins.ip, ["configure terminal", wrong, "no " + wrong, "no " + wrong, "end", "show running-config access-list", "show access-list " + R.split]);
+  assert.match(sh, new RegExp("^access-list " + R.split + " line 1 standard permit " + esc(W.campus) + " 255\\.255\\.0\\.0 \\(hitcnt=", "m"), "show access-list calls it standard, as typed");
+  assert.equal(a2, "", "the wrong line taken"); assert.equal(a3, "", "and taken out, without a complaint");
+  assert.match(a4, /ERROR: Specified access-list entry does not exist/, "a line not there says so");
+  assert.match(r1, new RegExp("^" + esc(right) + "$", "m"), "the right line stays"); assert.doesNotMatch(r1, new RegExp(esc(wrong)), "the wrong one is gone");
+  assert.deepEqual(J.sim.d.fw.sw.acls[R.split].lines.map((e) => e.src.wild), ["0.0.255.255"]);
+});
+
+test("EN-J8: the VPN's pool made on a desk network: the field laptop connects, its pings to the file server go out through the tunnel and time out (the replies go to the desk VLAN); nothing breaks", () => {
+  const s = seeds[0], J = B.open(EJ8, s); run(J, EJ8.solve(J.v)); const p = J.v.plan, R = p.ra, W = p.fw, sv = p.vlans.svc.net.replace(/\.0$/, ""), t = R.techs[0];
+  sshOn(J, W.ins.ip, ["configure terminal", "no ip local pool " + R.pool, "ip local pool " + R.pool + " " + sv + ".200-" + sv + ".240 mask 255.255.255.0", "end"]);
+  B.act(J, { t: "vpndisconnect", dev: "rlap" }); const c = (B.act(J, { t: "vpnconnect", dev: "rlap", server: R.pub, group: R.alias, user: t.user, pass: t.pw }) || {}).result || {};
+  assert.equal(c.ok, true, "it connects"); assert.equal(J.sim.d.rlap.vpn.ip, sv + ".200", "from the desk network's addresses");
+  const pg = (B.act(J, { t: "cmd", dev: "rlap", line: "ping -n 2 " + p.srv.fsrv.ip }) || {}).out || "";
+  assert.equal((pg.match(/Request timed out\./g) || []).length, 2, pg); assert.doesNotMatch(pg, /Reply from/);
+  const tr = (B.act(J, { t: "cmd", dev: "rlap", line: "tracert -d " + p.srv.fsrv.ip }) || {}).out || ""; assert.match(tr, new RegExp("^\\s+1\\s.*\\s" + W.out.ip.replace(/\./g, "\\.") + "$", "m"), "into the tunnel: the firewall first");
+});
+
+test("EN-J8: the tempting wrong ways each fail their own line for their own cause", () => {
+  const s = seeds[0], o = () => B.open(EJ8, s), p = o().v.plan, R = p.ra, W = p.fw, G = p.bgp, K = G.block, w = (f) => { const J = o(); return run(J, solve8(J, f)); };
+  const st = "ip nat inside source static tcp " + W.out.ip + " 443 " + R.pub + " 443", pl = "ip nat pool " + G.pool + " " + K.first + " " + R.poolEnd + " netmask " + K.mask;
+  const cases = [
+    ["nothing published", sdSwap(0, st, null), "pub", "none"],
+    ["the address sent to the web server", sdSwap(0, st, "ip nat inside source static tcp " + W.web.ip + " 443 " + R.pub + " 443"), "pub", "wrong"],
+    ["the desks' pool left as it was", sdSwap(0, pl, null), "pub", "clash"],
+    ["the pool from .1", sdSwap(1, "ip local pool " + R.pool + " " + R.start + "-" + R.end + " mask " + R.mask, "ip local pool " + R.pool + " " + R.start.replace(/\.10$/, ".1") + "-" + R.end + " mask " + R.mask), "pool", "range"],
+    ["the split list letting everything through", sdSwap(1, "access-list " + R.split + " standard permit " + W.campus + " 255.255.0.0", "access-list " + R.split + " standard permit any4"), "split", "wrong"],
+    ["the secure client not allowed", sdSwap(1, "vpn-tunnel-protocol ssl-client", null), "gp", "proto"],
+    ["everything through the tunnel", sdSwap(1, "split-tunnel-policy tunnelspecified", null), "gp", "split"],
+    ["no split list in the policy", sdSwap(1, "split-tunnel-network-list value " + R.split, null), "gp", "list"],
+    ["no DNS servers given", sdSwap(1, "dns-server value " + p.dns.join(" "), null), "gp", "dns"],
+    ["the tunnel group with no pool", sdSwap(1, "address-pool " + R.pool, null), "tg", "pool"],
+    ["the tunnel group with no policy", sdSwap(1, "default-group-policy " + R.gp, null), "tg", "gp"],
+    ["the alias not enabled", sdSwap(1, "group-alias " + R.alias + " enable", "group-alias " + R.alias), "tg", "alias"],
+    ["the client not enabled", sdSwap(1, "client enable", null), "tg", "web"],
+    ["the second technician's login not limited", sdSwap(1, "service-type remote-access", null, "username " + R.techs[1].user + " attributes"), "users", "service"],
+    ["the first technician's password typed wrong", sdSwap(1, "username " + R.techs[0].user + " password " + R.techs[0].pw, "username " + R.techs[0].user + " password " + R.techs[0].pw + "x"), "users", "pw"],
+    ["the firewall never saved", sdSwap(1, "write memory", null), "saved", "fw"]
+  ];
+  for (const [name, f, id, cause] of cases) { const J = w(f); assert.equal(line(J, id).cause, cause, name + ": " + line(J, id).ev); }
+  /* everything through the tunnel: connected, but the laptop's internet goes through Rafiki's line */
+  { const J = w(sdSwap(1, "split-tunnel-policy tunnelspecified", null)); assert.equal(line(J, "reach").cause, "full"); }
+  /* the client not enabled: the laptop's client is refused */
+  { const J = w(sdSwap(1, "client enable", null)); assert.equal(line(J, "connect").cause, "refused"); }
+  /* never connected: the laptop's own line says so */
+  { const J = w(drop((x) => x.t === "vpnconnect")); assert.equal(line(J, "connect").cause, "notyet"); assert.equal(line(J, "reach").cause, "notconn"); }
+});
+
+test("EN-J8: three more held (Node plants found them untested): a clientless policy refuses the client; the outside list doesn't judge the VPN's traffic; a standard list with words after its address is refused", () => {
+  const s = seeds[0], o = () => B.open(EJ8, s), p = o().v.plan, W = p.fw;
+  /* the group policy allowing only the browser (clientless): the secure client is refused, for that reason */
+  { const J = o(); const acts = solve8(J, (a) => a.map((x) => (x.t === "cmd" && x.line === "vpn-tunnel-protocol ssl-client" ? Object.assign({}, x, { line: "vpn-tunnel-protocol ssl-clientless" }) : x)));
+    let r = null; for (const a of acts) { const q = B.act(J, a); if (a.t === "vpnconnect") r = q; }
+    assert.equal(r.result.ok, false); assert.equal(r.result.why, "proto"); assert.equal(line(J, "connect").cause, "proto", line(J, "connect").ev); }
+  /* the outside list naming each site instead of the campus (a right way in EN-J6): the VPN's traffic still reaches the file server, since the
+     firewall doesn't judge decrypted VPN traffic by the interface's list */
+  { const J = o(); run(J, EJ8.solve(J.v));
+    sshOn(J, W.ins.ip, ["configure terminal", "no access-list " + W.acl + " extended permit ip " + W.campus + " 255.255.0.0 any", "access-list " + W.acl + " extended permit ip " + p.branch.lan.net + " " + p.branch.lan.mask + " any", "end"]);
+    assert.ok(!J.sim.d.fw.sw.acls[W.acl].lines.some((e) => e.src && e.src.ip === W.campus), "the campus line is gone");
+    const r = line(J, "reach"); assert.equal(r.cause, null, "the file server still answers through the tunnel: " + r.ev); }
+  /* a standard list with anything after its address is refused, and the list stays empty */
+  { const J = o(); run(J, EJ8.solve(J.v));
+    const [, , a1, a2, , sh] = sshOn(J, W.ins.ip, ["configure terminal", "access-list T9 standard permit any " + W.campus + " 255.255.0.0", "access-list T9 standard permit " + W.campus + " 255.255.0.0 any", "access-list T9 standard permit host " + p.srv.fsrv.ip + " any", "end", "show access-list T9"]);
+    assert.match(a1, /% Invalid input detected/); assert.match(a2, /% Invalid input detected/);
+    assert.match(sh, /access-list T9; 0 elements/, "nothing went into the list"); }
+});
+
+test("EN-J8: other right ways pass: the pool's mask left to its default, each user given the policy too, the gateway typed as a web address", () => {
+  const s = seeds[0], o = () => B.open(EJ8, s), p = o().v.plan, R = p.ra;
+  const f = (a) => {
+    a = sdSwap(1, "ip local pool " + R.pool + " " + R.start + "-" + R.end + " mask " + R.mask, "ip local pool " + R.pool + " " + R.start + "-" + R.end)(a);
+    for (const t of R.techs) a = sdAdd(1, "username " + t.user + " attributes", ["vpn-group-policy " + R.gp])(a);
+    a = vpnAct((x) => ({ server: "https://" + x.server }))(a);
+    return a;
+  };
+  const J = o(); run(J, solve8(J, f));
+  for (const r of B.check(J).res) assert.ok(r.ok, r.id + ": " + r.ev);
+});
+
+test("EN-J8: rungs and the ladder; a saved job replays exactly; the help never names a password, an address or the fix", () => {
+  const J = B.open(EJ8, seeds[0]), p = J.v.plan, R = p.ra;
+  const texts = [].concat(...EJ8.reqs.map((q) => [q.text, q.rung1(J.v, J.sim), q.rung2(J.v, J.sim), q.ok(J.v, J.sim)]), [EJ8.mason]).map((x) => String(x).toLowerCase());
+  for (const t of texts) for (const bad of [p.secret, p.userPw, R.techs[0].pw, R.techs[1].pw, R.pub, R.start, R.end, R.pool, R.gp, R.alias.toLowerCase() + " enable", "tunnelspecified", "ssl-client", "remote-access"].map((x) => String(x).toLowerCase())) assert.ok(t.indexOf(bad) < 0, "names " + bad + ": " + t);
+  for (const q of EJ8.reqs) assert.ok(q.causes(J.sim, J.v).length >= 2, q.id + " has two causes or more, so the third rung can narrow");
+  const U = B.open(EJ8, seeds[0]); run(U, EJ8.solve(U.v));
+  const R2 = B.restore(EJ8, JSON.parse(JSON.stringify(B.save(U))));
+  assert.equal(JSON.stringify(R2.sim.net), JSON.stringify(U.sim.net));
+});
+
+/* every network in the campus's records, on each of the three VLAN sets (campus 11, 2025, 4242): no two overlap. The VPN's pool sat on
+   10.b.250.0/24 until 2 December 2026, which is the printers' VLAN on the third set: the file server's replies to a VPN client would have
+   gone to the printers. Checked on the last work order's records, so every network any work order adds is held to it */
+test("the campus's records: no two of its networks overlap, on any of the three VLAN sets", async () => {
+  const U = await import("../js/net/util.js"), D = ENTERPRISE_JOBS[ENTERPRISE_JOBS.length - 1], sets = new Set();
+  for (const seed of [11, 2025, 4242]) {
+    const p = B.open(D, seed).v.plan, nets = [];
+    sets.add(p.vlans.printers.id);
+    const walk = (o, path) => { if (!o || typeof o !== "object") return; if (typeof o.net === "string" && U.isIp(o.net) && U.isPrivate(o.net)) nets.push({ path, net: o.net, mask: U.isIp(o.mask || "") ? o.mask : "255.255.255.0" }); for (const k of Object.keys(o)) if (k !== "net") walk(o[k], path ? path + "." + k : k); };
+    walk(p, "");
+    const span = (x) => { const a = U.ip2n(x.net), m = U.ip2n(x.mask); return [(a & m) >>> 0, ((a & m) | (~m >>> 0)) >>> 0]; };
+    assert.ok(nets.length >= 15, seed + ": the records' networks found (" + nets.length + ")");
+    for (let i = 0; i < nets.length; i++) for (let j = i + 1; j < nets.length; j++) { const [a1, a2] = span(nets[i]), [b1, b2] = span(nets[j]); assert.ok(!(a1 <= b2 && b1 <= a2), seed + ": " + nets[i].path + " " + nets[i].net + " overlaps " + nets[j].path + " " + nets[j].net); }
+  }
+  assert.equal(sets.size, 3, "the three campuses cover the three VLAN sets");
 });

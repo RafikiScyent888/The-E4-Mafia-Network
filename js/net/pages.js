@@ -28,6 +28,7 @@ export function tabsFor(sim, id) {
     isp: [["about", "About"]],
     server: [["cmd", "Console"]]   /* a rack server's own console, on the rack's keyboard and screen (work order 9) */
   }[k] || [];
+  if (sim.d[id].remote) return [["cmd", "Command Prompt"], ["vpn", "Secure client"]].map(function (t) { return { key: t[0], title: t[1] }; });   /* the field laptop, off-site (Level 5, work order 8) */
   return T.filter(function (t) { return (t[0] !== "printers" || !!sim.d[id].printer) && (t[0] !== "browser" || sim.net.site === "business"); }).concat(P).map(function (t) { return { key: t[0], title: t[1] }; });
 }
 
@@ -132,6 +133,11 @@ export function look(sim, cableId, end) {
 }
 
 export function page(sim, id, key, opts) {
+  if (key === "vpn" && sim.d[id] && sim.d[id].remote) {   /* the secure client (Level 5, work order 8): its state, then the gateway, group and login to connect with */
+    const x = sim.d[id], V = x.vpn || {};
+    return { kind: "form", form: "vpn-client", dev: id, title: "Secure client", up: !!V.up, msg: V.up ? null : V.msg || null,
+      rows: V.up ? [["State", "Connected"], ["Signed in as", V.user], ["Address on the tunnel", V.ip + " / " + V.mask], ["Through the tunnel", V.full ? "Everything (no split tunnel)" : V.split.map(function (q) { return q.net + " / " + q.mask; }).join(", ")], ["DNS servers", V.dns.length ? V.dns.join(", ") : "none given"]] : [["State", "Disconnected"], ["On", "the guest Wi-Fi at " + x.remote.where + " (" + x.remote.ssid + ")"]] };
+  }
   const x = sim.d[id], r = sim.d.router;
   if (key === "browser") return browse(sim, id, opts && opts.url);
   if (x.kind === "techlaptop" && key === "tftp") {   /* your laptop's TFTP server: what it listens on, and what it has been sent */

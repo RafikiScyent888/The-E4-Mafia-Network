@@ -193,6 +193,7 @@ function pagePane(id, key, ctx, rerender) {
   else if (P.kind === "form" && P.form === "router-forward") pane.appendChild(forwardForm(P, ctx, rerender));
   else if (P.kind === "form" && P.form === "printer") pane.appendChild(printerForm(P, ctx, rerender));
   else if (P.kind === "form" && P.form === "rogue") pane.appendChild(rogueForm(P, ctx, rerender));
+  else if (P.kind === "form" && P.form === "vpn-client") pane.appendChild(vpnForm(P, ctx, rerender));
   else if (P.kind === "physical") pane.appendChild(physicalPane(id, P, ctx, rerender));
   else if (P.kind === "tftp") pane.appendChild(tftpPane(id, P, ctx, rerender));
   else if (P.kind === "browser") pane.appendChild(browserPane(id, P, ctx, rerender));
@@ -629,6 +630,28 @@ function printerForm(P, ctx, rerender) {
   return f;
 }
 
+/* the field laptop's secure client (Level 5, work order 8): what it's connected to, or the last thing it said; the gateway's address, the group,
+   the login; Connect or Disconnect. The words are the client's own: nothing here names an address or a group */
+function vpnForm(P, ctx, rerender) {
+  const msg = el("p", { class: "msg", role: "status" });
+  const f = el("form", { class: "devform", novalidate: true });
+  const tb = el("tbody"); P.rows.forEach(function (r) { tb.appendChild(el("tr", null, el("th", { scope: "row" }, r[0]), el("td", null, r[1]))); });
+  f.appendChild(el("table", { class: "kv" }, tb));
+  if (!P.up) {
+    const field = function (name, label, type) { const i = el("input", { name: name, type: type || "text", autocomplete: "off", spellcheck: "false" }); return el("label", { class: "f" }, el("span", null, label), i); };
+    f.appendChild(field("server", "Secure gateway (its address)")); f.appendChild(field("group", "Group")); f.appendChild(field("user", "Username")); f.appendChild(field("pass", "Password", "password"));
+    f.appendChild(el("div", { class: "acts" }, el("button", { class: "btn", type: "submit" }, "Connect")));
+    f.addEventListener("submit", function (e) { e.preventDefault(); const d = new FormData(f), r0 = ctx.act({ t: "vpnconnect", dev: P.dev, server: d.get("server"), group: d.get("group"), user: d.get("user"), pass: d.get("pass") }), r = (r0 && r0.result) || r0; ctx.flash = r && r.ok ? "Connected." : null; ctx.err = r && !r.ok ? r.msg || "Connection attempt has failed." : null; rerender(); });
+  } else {
+    f.appendChild(el("div", { class: "acts" }, el("button", { class: "btn", type: "button", id: "vpnOff" }, "Disconnect")));
+    f.querySelector("#vpnOff").addEventListener("click", function () { ctx.act({ t: "vpndisconnect", dev: P.dev }); ctx.flash = "Disconnected."; rerender(); });
+  }
+  f.appendChild(msg);
+  if (ctx.err) { msg.className = "msg bad"; msg.textContent = ctx.err; ctx.err = null; }
+  else if (ctx.flash) { msg.className = "msg ok"; msg.textContent = ctx.flash; ctx.flash = null; }
+  else if (P.msg) { msg.className = "msg bad"; msg.textContent = P.msg; }
+  return f;
+}
 function rogueForm(P, ctx, rerender) {
   const msg = el("p", { class: "msg", role: "status" });
   const f = el("form", { class: "devform", novalidate: true });

@@ -13,6 +13,7 @@ import { solve as stpSolve, costOf as stpCost } from "./stp.js";
 import * as RT from "./rtcli.js";
 import { fwVerdict, FW_PORTS } from "./fwcli.js";   /* the firewall (Level 5, work order 6): a router's shape, judged as a firewall */
 import { isTun, ikeMatch, keyFor, profileTs, tsMatch } from "./vpn.js";   /* the site-to-site VPN (Level 5, work order 7) */
+import { pwOk as pwOkFw } from "./swcli.js";   /* a firewall user's password, for the secure client's login (Level 5, work order 8) */
 import { applyNetplan, reboot as rebootServer, dhcpdHears, dhcpdPick, dhcpdLease, dhcpdRefused, dhcpdRelease, clock as lxClock } from "./linux.js";
 import * as SVC from "./svc.js";
 
@@ -569,6 +570,7 @@ export class Sim {
   homeNode(id) { const x = this.d[id]; if (x && x.kind === "mswitch") { const a = this.addr(id); return this.vnode(id, a && a.vlan ? a.vlan : 1); } return this.nodeOf(id, "LAN"); }   /* a managed switch: the VLAN its management address is on */
   hasLink(id) {
     const x = this.d[id]; if (!x || !this.on(id)) return false;
+    if (x.remote) return true;   /* on the customer's Wi-Fi */
     const f = x.ifaces && x.ifaces[0]; if (!f) return false;
     if (f.type === "wifi") { const l = this.wifiLink(id); return !!(l && l.connected); }
     if (f.type === "bridge") return x.backhaul ? this.meshLink().ok : true;
@@ -579,6 +581,7 @@ export class Sim {
   /* the address an interface really has right now (none without a link) */
   addr(id) {
     const x = this.d[id];
+    if (x && x.remote) return this.on(id) ? { ip: x.remote.ip, mask: x.remote.mask, gw: x.remote.gw, dns: x.remote.dns.slice(), kind: "dhcp", server: x.remote.server } : null;   /* off-site (Level 5, work order 8): the customer's Wi-Fi gave it its address */
     if (id === "router") return this.on("router") ? { ip: x.lan.ip, mask: x.lan.mask, gw: null, dns: [], kind: "static" } : null;
     if (x.kind === "rogue") return this.on(id) ? { ip: x.lan.ip, mask: x.lan.mask, gw: null, dns: [], kind: "static" } : null;
     if (x.kind === "mswitch") {   /* its own address: VLAN 1's as it always was, or its interface on another VLAN (the one its default gateway is on, if there's a choice) */
@@ -887,6 +890,7 @@ export class Sim {
   /* the path a packet from a device takes to an address, without sending it */
   route(id, dst, proto, oneWay) { return this.withEdges(function () { return this.route0(id, dst, proto, oneWay); }); }
   route0(id, dst, proto, oneWay) {
+    if (this.d[id] && this.d[id].remote) return this.routeRemote(id, dst, proto);   /* off-site, through its VPN or straight out (Level 5, work order 8) */
     if (this.d[id] && this.d[id].kind === "brouter") return this.routeFromRouter(id, dst, proto);
     if (this.routes3(id)) return this.routeFromL3(id, dst, proto);
     const j = this.ifFor(id, dst), a = j ? this.ifAddr(id, j) : this.addr(id);   /* a server: the port on the address's network (work order 9) */
@@ -1411,6 +1415,65 @@ export class Sim {
       this._tun = { sig: sig, res: res }; return res;
     } finally { this._tunCalc = false; }
   }
+  /* ------------------------------------------------------------ remote access (Level 5, work order 8) */
+  /* a remote-access client's traffic: into the firewall through its tunnel when the address is one the tunnel carries (the split tunnel's
+     networks, or everything), allowed in as the firewall allows VPN traffic by default; anything else straight out through the customer's
+     line to the internet (Rafiki's own public addresses reached from outside, as anyone's would be); a private address it has no tunnel for
+     goes nowhere */
+  routeRemote(id, dst, proto) {
+    const x = this.d[id], V = x.vpn || {}, P = proto || { proto: "icmp" }, R0 = x.remote;
+    if (!this.on(id)) return { fail: "no-link" };
+    if (dst === R0.ip || isLoopback(dst)) return { local: true, owner: [id], next: dst, hops: [dst] };
+    if (V.up && (V.full || (V.split || []).some(function (q) { return sameSubnet(dst, q.net, q.mask); }))) {
+      const F = this.d[V.fw]; if (!F || !this.on(V.fw)) return { fail: "timeout", hops: [], why: "vpn" };
+      const R = this.rtView(V.fw), on = FW_PORTS.find(function (n) { return R.ifs[n].nameif === V.ifname; }); if (!on) return { fail: "timeout", hops: [], why: "vpn" };
+      const dom = this.domain(this.rtNode(V.fw, on)), r = this.routeBR(id, { ip: V.ip, mask: V.mask, gw: R.ifs[on].ip, kind: "vpn" }, dst, V.fw, dom, Object.assign({}, P, { vpn: true }));
+      return Object.assign({}, r, { vpn: true, addr: { ip: V.ip, mask: V.mask, gw: null, kind: "vpn" } });
+    }
+    if (sameSubnet(dst, R0.ip, R0.mask)) return { fail: "host-unreachable", hops: [R0.gw], addr: this.addr(id) };
+    if (!isPublic(dst)) return { fail: "timeout", hops: [R0.gw], why: "private", addr: this.addr(id) };   /* the customer's line has no way to a private address */
+    const blk = this.net.plan && this.net.plan.bgp && this.net.plan.bgp.block;
+    if (blk && sameSubnet(dst, blk.net, blk.mask)) { const r = this.fromInternet(dst, P.port || 443); return Object.assign({ addr: this.addr(id), hops: [R0.gw, dst] }, r && r.ok ? { internet: true, routed: true } : { fail: "timeout", why: r ? r.why : "rafiki" }); }
+    return { internet: true, addr: this.addr(id), hops: [R0.gw, "100.64.0.1", dst] };
+  }
+  /* the clients connected to a firewall, each with its address and the interface it came in on (its host route: V in show route) */
+  vpnClients(fw) {
+    const R = this.d[fw] && this.d[fw].sw; if (!R) return [];
+    return Object.keys(this.d).filter(function (k) { const x = this.d[k]; return x.remote && x.vpn && x.vpn.up && x.vpn.fw === fw; }, this).map(function (k) { const V = this.d[k].vpn; return { dev: k, ip: V.ip, iface: FW_PORTS.find(function (n) { return R.ifs[n].nameif === V.ifname; }), user: V.user, tg: V.tg, gp: V.gp, pub: this.d[k].remote.pub, since: V.since }; }, this);
+  }
+  /* the secure client connecting: to the address typed, on port 443; the edge router must send that address on to a firewall's interface where
+     the web VPN runs with the client enabled; the group chosen from the list (or the default group, which has no pool); the login one of the
+     firewall's own users; the group policy allowing the secure client; an address free in the tunnel group's pool. Each stop with the client's
+     own words. On success the client keeps its address, its split tunnel's networks (or everything) and its DNS servers */
+  vpnConnect(id, f) {
+    const x = this.d[id], no = function (why, msg) { x.vpn = { up: false, why: why, msg: msg }; return { ok: false, why: why, msg: msg }; };
+    if (!x || !x.remote) return { ok: false };
+    const srv = String(f.server || "").trim().replace(/^https:\/\//i, "").replace(/\/.*$/, "");
+    if (!isIp(srv)) return no("name", "The secure gateway's address couldn't be found. Check the address and try again.");
+    const E = this.d.edge, st = E && (E.sw.statics || []).find(function (q) { return q.global === srv && (!q.proto || (q.proto === "tcp" && +q.gport === 443)); });
+    if (!st) return no("unreachable", "The secure gateway didn't answer. Connection attempt has failed.");
+    const fwId = Object.keys(this.d).find(function (k) { const y = this.d[k]; return y.kind === "brouter" && y.sw.os === "fw" && FW_PORTS.some(function (n) { return y.sw.ifs[n].ip === st.local; }); }, this);
+    if (!fwId) return no("unreachable", "The secure gateway didn't answer. Connection attempt has failed.");
+    const r0 = this.routeFromRouter("edge", st.local, { proto: "tcp", port: 443, sport: 50443 });
+    if (r0.fail || (r0.owner || []).indexOf(fwId) < 0) return no("unreachable", "The secure gateway didn't answer. Connection attempt has failed.");
+    const F = this.d[fwId].sw, ifn = FW_PORTS.find(function (n) { return F.ifs[n].ip === st.local; }), nm = F.ifs[ifn].nameif, X = F.ra;
+    if (!nm || !X || X.web.on.indexOf(nm) < 0 || !X.web.client) return no("refused", "The secure gateway refused the connection. Connection attempt has failed.");
+    const groups = Object.keys(X.tgs).filter(function (k) { return X.web.list && X.tgs[k].alias && X.tgs[k].aliasOn; });
+    const tgName = f.group ? groups.find(function (k) { return X.tgs[k].alias === f.group || k === f.group; }) : null, T = tgName ? X.tgs[tgName] : null;
+    const u = String(f.user || ""), U = F.users[u], okPw = !!U && pwOkFw(U, String(f.pass || ""));
+    if (!okPw) return no("login", "Login failed.");
+    const ua = (X.users || {})[u] || {}; if (ua.service === "admin" && false) return no("login", "Login failed.");
+    if (!T) return no("nopool", "No address available from the gateway: the connection group gave none.");
+    const gpName = ua.gp || T.gp, G = gpName ? X.gps[gpName] : null;
+    if (!G || G.proto !== "ssl-client") return no("proto", "Login denied: this connection type isn't allowed for your account.");
+    const PL = T.pool && X.pools[T.pool]; if (!PL) return no("nopool", "No address available from the gateway: the connection group gave none.");
+    const taken = this.vpnClients(fwId).filter(function (c) { return c.dev !== id; }).map(function (c) { return c.ip; });
+    let ip = null; for (let n = ip2n(PL.start); n <= ip2n(PL.end); n++) { const a = n2ip(n); if (taken.indexOf(a) < 0) { ip = a; break; } }
+    if (!ip) return no("nopool", "No address available from the gateway: its pool is used up.");
+    const L = G.list && F.acls[G.list], split = G.split === "tunnelspecified" && L ? L.lines.filter(function (e) { return e.std && e.action === "permit"; }).map(function (e) { return { net: e.src.ip, mask: n2ip(4294967295 - ip2n(e.src.wild)) }; }) : null;
+    x.vpn = { up: true, fw: fwId, ifname: nm, ip: ip, mask: PL.mask, user: u, tg: tgName, gp: gpName, full: !split, split: split || [], dns: G.dns.slice(), since: this.n };
+    return { ok: true };
+  }
   /* the provider's side: the interface cabled to the modem, the modem in sync, and its address (handed out by the provider to
      "ip address dhcp", or set by hand: it must be the address the provider gave the business) */
   rtWan(id, R) {
@@ -1471,6 +1534,7 @@ export class Sim {
       if (k === "nat") return (x.xlate || []).slice();
       if (k === "hits") return x.hits || {};
       if (k === "conns") return (x.conns || []).slice();
+      if (k === "vpn") return self.vpnClients(id);   /* the remote-access clients connected to this firewall (Level 5, work order 8) */
       if (k === "tunnel") { const T = self.tunnels()[id] || {}, pk = x.vpnPk || {}, o = {}; Object.keys(T).forEach(function (n) { o[n] = Object.assign({}, T[n], { pk: pk[n] || { enc: 0, dec: 0 } }); }); return o; }   /* the VPN's tunnels and what crossed them (Level 5, work order 7) */   /* the conversations a firewall is tracking (show conn) */
       if (k === "arp") return self.rtArp(id);
       if (k === "clear-nat") { x.xlate = []; return null; }
@@ -1541,7 +1605,11 @@ export class Sim {
     if (!rt) return Object.assign({ fail: "net-unreachable", hops: [gwIp], why: "no-route" }, base);
     const outIf = rt.iface, W = this.rtWans(rid, R), w = W.find(function (q) { return q.iface === outIf; }) || W[0] || null;   /* the provider this route leaves by (Level 5: there can be two) */
     if (!pass(outIf, "out", req)) return Object.assign({ fail: "blocked", hops: [gwIp], acl: { iface: outIf, dir: "out" } }, base);
-    if (FW) { const v = outIf === inIf ? { ok: false, why: "hairpin" } : P.reply ? fwVerdict(R, outIf, inIf, Object.assign({}, req, { src: P.src || a.ip }), true) : fwVerdict(R, inIf, outIf, req, false); if (v.acl && !P.reply) acls.push(v.acl); if (!v.ok) return Object.assign({ fail: "blocked", hops: [gwIp], fw: v.why }, base); }   /* the firewall's own judgement: levels, or the list applied where it came in; a reply, by the conversation it belongs to */   /* the firewall's own judgement: levels, or the list applied where it came in */
+    if (rt.vpn) {   /* to a remote-access client (Level 5, work order 8): out to it through its tunnel, by its host route */
+      if (!fwRep(outIf)) return Object.assign({ fail: "no-reply", hops: [gwIp], why: "reply blocked" }, base);
+      return Object.assign({ local: false, routed: true, owner: [rt.vpn], outIf: outIf, next: dst, hops: [gwIp, dst] }, base);
+    }
+    if (FW && !P.vpn) { const v = outIf === inIf ? { ok: false, why: "hairpin" } : P.reply ? fwVerdict(R, outIf, inIf, Object.assign({}, req, { src: P.src || a.ip }), true) : fwVerdict(R, inIf, outIf, req, false); if (v.acl && !P.reply) acls.push(v.acl); if (!v.ok) return Object.assign({ fail: "blocked", hops: [gwIp], fw: v.why }, base); }   /* the firewall's own judgement: levels, or the list applied where it came in; a reply, by the conversation it belongs to */   /* the firewall's own judgement: levels, or the list applied where it came in */
     if (w && outIf === w.iface) {   /* towards the provider */
       if (!w.ok) return Object.assign({ fail: "net-unreachable", hops: [gwIp], why: "wan" }, base);
       if (!this.wanHopOk(w, rt) && dst !== w.gw) return Object.assign({ fail: "no-reply", hops: [gwIp], why: rt.nh ? "next-hop" : "no-arp" }, base);   /* sent to a next hop that isn't the provider's: nothing comes back (the provider's gateway itself answers on the connected network) */
@@ -1584,6 +1652,7 @@ export class Sim {
     const own = RT.allIfs(R).find(function (n) { const a = RT.addrOf(R, n, live); return a && a.ip === dst && RT.rtStatus(R, n)[1] === "up"; });
     if (own || isLoopback(dst)) return { local: true, owner: [rid], hops: [], src: dst };
     const rt = RT.lookup(R, dst, live); if (!rt) return { fail: "no-route" };
+    if (rt.vpn) return { local: false, routed: true, owner: [rt.vpn], hops: [dst] };   /* a remote-access client, by its host route (Level 5, work order 8) */
     const outIf = rt.iface, oa = RT.addrOf(R, outIf, live), src = oa ? oa.ip : null, W = this.rtWans(rid, R), w = W.find(function (q) { return q.iface === outIf; }) || W[0] || null;
     const rep = Object.assign({}, proto || { proto: "icmp" }, { src: dst, dst: src });
     const inOk = R.os === "fw" ? function () { return true; } : function (n, pk) { const f = n.indexOf(".") > 0 ? R.subs[n] : R.ifs[n]; if (!f || !f.aclIn) return true; const v = RT.aclVerdict(R, f.aclIn, pk); if (!v.missing) acls.push([f.aclIn, v.line]); return v.permit; };   /* a firewall's own traffic, and the answers to it, aren't judged by its lists */
@@ -1685,6 +1754,8 @@ export class Sim {
         else f.saved = act.open ? { ssid: w.ssid, passOk: true, sec: "Open" } : { ssid: w.ssid, passOk: true, gen: w.gen || 1 }; this.release(act.dev);   /* open: the copy with no password */
         res = this.hasLink(act.dev) ? this.dhcp(act.dev, "join") : { result: "no-wifi" }; break;
       }
+      case "vpnconnect": { res = this.vpnConnect(act.dev, act); break; }   /* the field laptop's secure client (Level 5, work order 8) */
+      case "vpndisconnect": { const x = this.d[act.dev]; if (x && x.vpn) x.vpn = { up: false }; res = { ok: true }; break; }
       case "joinssid": {                                        /* join a business access point's network by name, with its password (the client's records give it) */
         const f = this.d[act.dev].ifaces[0], ap = this.aps().find(function (p) { return p.ssid === act.ssid; });
         const pw = typeof act.pass === "string" ? !!ap && act.pass === ap.psk : act.pass !== false;   /* typed on the phone: it must be the network's password */

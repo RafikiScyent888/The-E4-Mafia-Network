@@ -164,8 +164,8 @@ The owner, 10 November 2026: "create a save point here." Where everything stands
   relay. See the CP-J10 notes in "Level 4, the campus" below.
 - **Level 4's tickets went live one at a time, smallest first (the owner's order):** CP-01, CP-02, CP-03, CP-04, CP-05, CP-06, CP-07, CP-08, CP-09, CP-10, CP-11, CP-12, CP-13, CP-14, CP-15 live (23 November to 6 December 2026), each after its own checks on a tree staged from its own commit (unit tests, its drive, its contrast states and plants). **Level 4 is complete: all 10 work orders and 15 tickets, live 6 December 2026, so it no longer carries `planned`.** See "Level 4, the campus" below for each ticket.
 - **The campus ticket cards' backup VLAN row** said "gateway undefined" (the backup VLAN isn't routed, so it has no gateway): it now gives a gateway only where there is one (`js/tickets/campus.js`), and the drive checks that nothing on any ticket card or its records reads undefined, shown to fail on the code before the fix. Live 6 December 2026, on its own. Checks: the campus tickets' unit tests (the new one shown to fail first); the CP-01 drive 132 checks on three campuses; contrast 7 states, 30136 text runs.
-- **Level 5 (Enterprise) goes live a work order at a time, smallest first:** EN-J1 live 6 December 2026 (unit tests 718 of 718, the full drive 9415 checks, the models 223); EN-J2 live 7 December 2026 (unit tests 723 of 723, the full drive 9487 checks, the models 223); EN-J3 live 7 December 2026 (unit tests 729 of 729, the full drive 9571 checks, the models 223); EN-J4 live 7 December 2026 (unit tests 734 of 734, the full drive 9652 checks, the models 223); EN-J5 live 8 December 2026 (its own checks and unit tests 739 of 739; the full drive and the models run on the live tree after EN-J10); EN-J6 live 8 December 2026 (its own checks and unit tests 748 of 748; the full drive and the models run on the live tree after EN-J10); EN-J7 live 8 December 2026 (its own checks and unit tests 753 of 753; the full drive and the models run on the live tree after EN-J10).
-- **Next, in the owner's order:** EN-J8, then the rest of Level 5's work orders, then its 15 tickets. The owner, 17 November 2026: "Please keep building it all out.
+- **Level 5 (Enterprise) goes live a work order at a time, smallest first:** EN-J1 live 6 December 2026 (unit tests 718 of 718, the full drive 9415 checks, the models 223); EN-J2 live 7 December 2026 (unit tests 723 of 723, the full drive 9487 checks, the models 223); EN-J3 live 7 December 2026 (unit tests 729 of 729, the full drive 9571 checks, the models 223); EN-J4 live 7 December 2026 (unit tests 734 of 734, the full drive 9652 checks, the models 223); EN-J5 live 8 December 2026 (its own checks and unit tests 739 of 739; the full drive and the models run on the live tree after EN-J10); EN-J6 live 8 December 2026 (its own checks and unit tests 748 of 748; the full drive and the models run on the live tree after EN-J10); EN-J7 live 8 December 2026 (its own checks and unit tests 753 of 753; the full drive and the models run on the live tree after EN-J10); EN-J8 live 8 December 2026 (its own checks and unit tests 763 of 763; the full drive and the models run on the live tree after EN-J10).
+- **Next, in the owner's order:** EN-J9, then the rest of Level 5's work orders, then its 15 tickets. The owner, 17 November 2026: "Please keep building it all out.
   We will come back and make changes once I go through it." 
 - **The container was rebuilt on 15 November 2026:** the worktrees were made again from the pushed branches, and the browser
   is now Chromium 1243 (`/opt/pw-browsers/chromium`): run the drive, AAA and models tools with `CHROME=/opt/pw-browsers/chromium`.
@@ -4447,6 +4447,72 @@ encryption (data in transit/rest) ... key management"; "Routing technologies: ..
 - **Known simplification:** a tunnel whose way to the far end isn't out of a provider-facing interface stays down (a real router would bring
   it up over the leased line, and then lose it with the line); the host route is the fix either way.
 - Re-aimed for EN-J5: "provider B's interface never found" (the terminals are now found by the provider they carry).
+
+### EN-J8, remote access for the field technicians (built 1 December 2026, on `save/level5-en8`)
+
+Objectives read 1 December 2026 (Network+ V9 unchanged): "Access and management: VPNs, SSH, GUI, API, and console"; "Logical security: ...
+IAM, MFA ... authorization, least privilege"; "Security features and defense: ... trusted vs. untrusted zones".
+- **The story:** Rafiki's field technicians work from customers' sites; they need the file server and the ticket system from wherever they are,
+  and the owner won't put either on the internet. A remote-access VPN on the firewall: the secure client on each technician's laptop connects
+  to Rafiki's public address for it (the block's last-but-one, published by the edge router for HTTPS to the firewall's outside), signs in as
+  that technician, gets an address from a pool of its own (10.b.250.10 to .250), and only the campus's networks go through the tunnel
+  (split tunnel): the technician's internet stays on whatever network they're on.
+- **The work:** on the edge router, `ip nat inside source static tcp <firewall outside> 443 <block .253> 443` and the desks' pool shortened to end
+  at .252; on the firewall (by SSH from the service desk): `ip local pool RIT-VPN 10.b.250.10-10.b.250.250 mask 255.255.255.0`, `access-list
+  RIT-SPLIT standard permit 10.b.0.0 255.255.0.0`, `webvpn` (`enable outside`, `client enable`, `tunnel-group-list enable`), `group-policy
+  RIT-FIELD internal` and its attributes (`vpn-tunnel-protocol ssl-client`, `split-tunnel-policy tunnelspecified`, `split-tunnel-network-list
+  value RIT-SPLIT`, `dns-server value ...`), `tunnel-group RIT-FIELD type remote-access` with `general-attributes` (`address-pool`,
+  `default-group-policy`) and `webvpn-attributes` (`group-alias FIELD enable`), each technician's own user with `service-type remote-access`
+  (a VPN login that can't manage the firewall); both saved; then the field laptop connects and reaches the file server.
+- **Lines (as planned; built as below):** published (the static mapping, the pool stopping short of it); the pool (the records' range, outside every campus
+  network); the split list (the campus's /16 only); the group policy; the tunnel group (pool, policy, alias) and webvpn on the outside;
+  each technician's own login, remote-access only; the laptop connects and gets a pool address, its internet not through the tunnel; the
+  laptop reaches the file server; nothing else published (SSH to the firewall from the internet still refused); everyone still works; saved.
+- **Engine to build:** the firewall's remote-access commands and modes (`fwcli.js`: `ip local pool`, standard lists, `webvpn`, `group-policy`
+  and attributes, `tunnel-group` and its attributes, `username ... attributes`, the running configuration, `show vpn-sessiondb`, `show ip
+  local pool`, VPN clients' host routes in `show route` as V); a field laptop off-site (`rlap`, a Windows PC on a customer's guest Wi-Fi: its
+  own address and gateway, the internet direct); the secure client (a tab on the laptop: the gateway's address, the group, the user, Connect,
+  with the client's own errors: no answer, refused, login denied, no address); routing a VPN client's traffic into the firewall (allowed by
+  default, as `sysopt connection permit-vpn` does) and the replies back to it by its host route; `ipconfig` showing the client's virtual
+  adapter. Our own words for the client (no product names).
+- **Built (1 December 2026):** the work order EJ8 in `js/build/enterprise.js`, 10 lines, each an ordered list of causes: pub (the
+  edge router's static mapping for 443 to the firewall's outside, the desks' pool ending one short), pool, split, gp, tg (with webvpn on the
+  outside and the client enabled), users (each technician's own login with `service-type remote-access`), connect (the field laptop gets a
+  pool address), reach (the file server answers from the laptop and its internet stays on the customer's line), works, saved. Solved by SSH
+  from the service desk: the edge router at its end of the firewall's link, the firewall at its inside address.
+  - `js/net/fwcli.js`: standard access lists; `ip local pool` (its range and mask, refused if the mask doesn't fit); `webvpn` and its mode;
+    `group-policy NAME internal` and `group-policy NAME attributes`; `tunnel-group NAME type remote-access` with `general-attributes` and
+    `webvpn-attributes`; `username U attributes` (`service-type remote-access`); each with its `no` form and its prompt; all in the running
+    configuration as this kind of firewall prints it; `show vpn-sessiondb ssl-client` (each session: user, assigned address, public
+    address, protocol, duration) and `show vpn-sessiondb summary`, `show ip local pool`; a VPN client's host route
+    in `show route` as "V ... connected by VPN (advertised), outside".
+  - `js/net/sim.js`: the field laptop `rlap` (`remote`: on a customer's guest Wi-Fi, 192.168.20.57/24, its gateway .1, the customer's
+    public address 203.0.113.77; `vpn` when connected); `vpnconnect` and `vpndisconnect` (the client's own words: the gateway not
+    answering, the certificate refused, the group not offered, the login refused, no address left); `routeRemote` (the laptop's traffic:
+    through the tunnel into the firewall when the split list covers it, which skips the firewall's verdict as `sysopt connection
+    permit-vpn` does; otherwise straight out to the internet, reaching Rafiki's published addresses through `fromInternet`); `live("vpn")`
+    (the connected clients); the firewall routes to each client by its host route (`rtcli.js` `routes()` adds a V candidate); replies go
+    back through the tunnel (`routeBR`, `routeFromRouter`).
+- **Fixed 2 December 2026, found building Level 5's tickets (EN-13, the field technicians' VPN):**
+  - `no access-list NAME standard permit ...` took nothing out ("Invalid input"): only an extended line could be removed one at a time, so a
+    student who typed a wrong split-tunnel line couldn't take that one line back. It now takes a standard line out as typed (`stdAce`).
+  - `show access-list` printed a standard line as "extended"; it says "standard", as typed.
+  - A ping from the field laptop over the tunnel that got no reply (any fault that loses the replies: here the pool made on a desk network,
+    so HQ delivers the replies to that VLAN) crashed the page: it wrote an ARP entry on the laptop, which has no ARP table, and a
+    remote-access tunnel is point to point (no ARP on either side). Now it says "Request timed out."
+  - Each with a test shown to fail on the old code (the split line taken out and the right one kept; the pool on the service desk's network:
+    connects, times out, traces into the tunnel). EN-J6's and EN-J8's tests: 12 of 12, then EN-J8's 8 of 8 on the final tree.
+  - `js/net/cmd.js`: `ipconfig` shows the secure client's virtual adapter while connected; `tracert` from the off-site laptop.
+  - `js/net/pages.js`, `js/desk/window.js`: the laptop's **Secure client** tab (gateway, group, user, password, Connect or Disconnect,
+    with the client's messages); `js/build/engine.js` takes both actions as state.
+  - The drawings: the field laptop on the logical diagram above the campus (off-site), not on the floor plan; its device button
+    (`js/build/app.js` ORDER). The laptop reuses the existing laptop model: no new 3D model is needed.
+- **Checks:** 5 unit tests (`tests/enterprise-jobs.test.js`: the starting state for the real reason and the walk-through; the firewall's
+  and the laptop's views and the client's words; the tempting wrong ways; other right ways (the pool's mask left to its default, the
+  policy on each user too, the gateway typed as a web address); rungs, ladder, replay and no answers in the help); the drive section
+  (`RAn`, with a `vpnconnect` step that fills the Secure client form); 6 contrast states ("enterprise: EN-J8"); 36 Node plants and 8 page
+  plants. Four EN-J6 plants re-aimed where EN-J8 moved their lines (the build page's and the diagram's device lists, the published-website
+  cause, the firewall's verdict). Queued in the scratchpad's `q8.sh` after EN-J7's; results go here as they come in.
 
 ## Objectives
 

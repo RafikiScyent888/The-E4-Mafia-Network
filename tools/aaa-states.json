@@ -2883,5 +2883,26 @@
   "ticket": "EN-12",
   "seed": 14019,
   "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-12'); const v=c.T.v, P=v.plan, V=v.V; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt'); c.guess('right'); ['ssh '+P.user+'@'+v.brAddr,P.userPw,'enable',P.secret,'configure terminal','ip route '+V.hqPub+' 255.255.255.255 '+V.C.peer,'end','copy running-config startup-config','','show ip ospf neighbor','exit'].forEach(k); document.getElementById('board').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-13 the field laptop's ipconfig and trace to the file server, the remote access records",
+  "page": "index.html",
+  "ticket": "EN-13",
+  "seed": 6100,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-13'); const v=c.T.v, P=v.plan; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const dv=d=>document.querySelector('#devtabs [data-d='+d+']').click(); dv('rlap'); tab('Command Prompt'); k('ipconfig'); k('tracert -d '+v.fs); document.getElementById('tk').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-13 the firewall's split list and pool over SSH, Mason's third rung",
+  "page": "index.html",
+  "ticket": "EN-13",
+  "seed": 6101,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-13'); const v=c.T.v, P=v.plan; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const dv=d=>document.querySelector('#devtabs [data-d='+d+']').click(); dv('sd1'); tab('Command Prompt'); ['ssh '+P.user+'@'+v.W.ins.ip,P.userPw,'enable',P.secret,'show access-list '+v.R.split,'show running-config ip local pool'].forEach(k); const w=c.T.opts.filter(o=>!o.right).map(o=>o.id); w.slice(0,4).forEach(x=>c.guess(x)); c.resetBoard(); c.guess(w[4]); document.getElementById('board').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-13 solved, the summary; the secure client connected again",
+  "page": "index.html",
+  "ticket": "EN-13",
+  "seed": 14019,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-13'); const v=c.T.v, P=v.plan; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const dv=d=>document.querySelector('#devtabs [data-d='+d+']').click(); const R=v.R, L=v.kind==='split'?v.desks.map(n=>'no access-list '+R.split+' standard permit '+n+' 255.255.255.0').concat(['access-list '+R.split+' standard permit '+v.W.campus+' 255.255.0.0']):v.kind==='mask'?['no access-list '+R.split+' standard permit '+v.W.campus+' 255.255.255.0','access-list '+R.split+' standard permit '+v.W.campus+' 255.255.0.0']:['no ip local pool '+R.pool,'ip local pool '+R.pool+' '+R.start+'-'+R.end+' mask '+R.mask]; c.guess('right'); dv('sd1'); tab('Command Prompt'); ['ssh '+P.user+'@'+v.W.ins.ip,P.userPw,'enable',P.secret,'configure terminal'].concat(L,['end','write memory','exit']).forEach(k); dv('rlap'); tab('Secure client'); const off=document.querySelector('#vpnOff'); if(off) off.click(); const f=document.querySelector('#win form.devform'); f.server.value=R.pub; f.group.value=R.alias; f.user.value=v.tech.user; f.pass.value=v.tech.pw; f.requestSubmit(); tab('Command Prompt'); k('ping '+v.fs); document.getElementById('board').scrollIntoView();"
  }
 ]

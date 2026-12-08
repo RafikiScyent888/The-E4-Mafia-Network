@@ -1143,3 +1143,108 @@ test("EN-12: the brief and every hint never name the right answer, a password or
     }
   }
 });
+
+/* ------------------------------------------------------------------ EN-13 */
+const EN13 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-13");
+const esc13 = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/* the technician's secure client: disconnect, then connect again (it takes its settings as it connects) */
+const conn13 = (T) => { const R = T.v.R, t = T.v.tech; return [{ t: "vpndisconnect", dev: "rlap" }, { t: "vpnconnect", dev: "rlap", server: R.pub, group: R.alias, user: t.user, pass: t.pw }]; };
+const fixLines13 = (v) => v.kind === "split" ? v.desks.map((n) => "no access-list " + v.R.split + " standard permit " + n + " 255.255.255.0").concat(["access-list " + v.R.split + " standard permit " + v.W.campus + " 255.255.0.0"])
+  : v.kind === "mask" ? ["no access-list " + v.R.split + " standard permit " + v.W.campus + " 255.255.255.0", "access-list " + v.R.split + " standard permit " + v.W.campus + " 255.255.0.0"]
+  : ["no ip local pool " + v.R.pool, "ip local pool " + v.R.pool + " " + v.R.start + "-" + v.R.end + " mask " + v.R.mask];
+const fix13 = (T, save) => onFw(T, ["configure terminal"].concat(fixLines13(T.v), ["end"]), save !== false);
+const ping13 = (T) => [on("rlap")("ping " + T.v.fs)];
+
+test("EN-13: the fault shows: the secure client connected, the file server's address straight out to the internet or its replies lost; the firewall says why", () => {
+  for (const s of seedsOf(EN13)) {
+    const T = E.open(EN13, s), v = T.v, x = T.sim.d.rlap.vpn;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN13.exhibits(T.sim, v));
+    const ip = out(T, [on("rlap")("ipconfig")]); assert.match(ip, /Ethernet adapter Secure Client:/, s + " connected"); assert.match(ip, new RegExp("IPv4 Address[ .]+: " + esc13(x.ip)), s);
+    const tr = out(T, [on("rlap")("tracert -d " + v.fs)]);
+    if (v.kind === "pool") { assert.match(tr, new RegExp("^\\s+1\\s.*\\s" + esc13(v.W.out.ip) + "$", "m"), s + " into the tunnel: the firewall first"); assert.ok(x.ip.startsWith(v.svNet.replace(/0$/, "")), s + " an address on the service desk's network (" + x.ip + ")"); }
+    else { assert.match(tr, /^\s+1\s.*\s192\.168\.20\.1$/m, s + " straight out: the customer's router first"); assert.ok(x.ip.startsWith(v.R.net.replace(/0$/, "")), s + " an address from the VPN's own pool"); }
+    assert.doesNotMatch(out(T, ping13(T)), /Reply from \S+: bytes=/, s + " no replies");
+    assert.match(out(T, [on("sd1")("ping " + v.fs)]), /Reply from \S+: bytes=/, s + " HQ's desks reach the file server");
+    const fw = out(T, onFw(T, ["show access-list " + v.R.split, "show running-config ip local pool", "show vpn-sessiondb ssl-client"]));
+    assert.match(fw, new RegExp("Username     : " + esc13(v.tech.user)), s + " the firewall has the session");
+    if (v.kind === "split") for (const n of v.desks) assert.match(fw, new RegExp("standard permit " + esc13(n) + " 255\\.255\\.255\\.0"), s + " a line per desk network");
+    if (v.kind === "mask") assert.match(fw, new RegExp("standard permit " + esc13(v.W.campus) + " 255\\.255\\.255\\.0"), s + " the /24 mask");
+    if (v.kind === "pool") assert.match(fw, new RegExp("^ip local pool " + v.R.pool + " " + esc13(v.svNet.replace(/0$/, "")) + "200-", "m"), s + " the pool on the service desk's network");
+    if (v.kind !== "split") assert.doesNotMatch(fw, new RegExp("standard permit " + esc13(v.desks[0]) + " "), s);
+    const ev = T.evidence.map((e) => e.id); for (const id of ["lap", "trace", "fw"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-13: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN13)) {
+    const T = E.open(EN13, s), o = EN13.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-13: the firewall as the records have it, saved, and the laptop connecting again fixes it; a ping from the laptop to the file server proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN13)) {
+    const T = E.open(EN13, s), v = T.v;
+    out(T, ping13(T)); assert.equal(T.proven, false, s + " a ping before the fix proves nothing");
+    out(T, fix13(T)); assert.equal(T.fixed, false, s + " the firewall put right, the laptop still on its old settings (" + v.kind + ")");
+    out(T, conn13(T)); assert.equal(T.fixed, true, s + " fixed once the laptop connects again"); assert.equal(T.proven, false);
+    out(T, [on("rlap")("ipconfig")]); assert.equal(T.proven, false, s + " ipconfig proves nothing");
+    assert.match(out(T, [on("sd1")("ping " + v.fs)]), /Reply from \S+: bytes=/); assert.equal(T.proven, false, s + " a ping from an HQ desk proves nothing: it never touched the tunnel");
+    assert.match(out(T, ping13(T)), /Reply from \S+: bytes=/, s + " replies"); assert.equal(T.proven, true, s + " it proves it");
+    assert.match(out(T, [on("rlap")("tracert -d " + v.fs)]), new RegExp("^\\s+1\\s.*\\s" + esc13(v.W.out.ip) + "$", "m"), s + " through the tunnel");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN13.summary(v).cause.length > 60 && EN13.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-13: the tempting wrong fixes don't: the laptop reconnected, the firewall reloaded; everything sent through the tunnel, or the fix unsaved, works today and isn't the fix", () => {
+  for (const s of seedsOf(EN13)) {
+    const T = E.open(EN13, s), v = T.v;
+    out(T, conn13(T)); assert.equal(T.fixed, false, s + " only reconnected"); assert.ok(EN13.exhibits(T.sim, v));
+    out(T, onFw(T, ["reload", ""]).concat(conn13(T))); assert.equal(T.fixed, false, s + " reloaded"); assert.ok(EN13.exhibits(T.sim, v));
+    const U = E.open(EN13, s); out(U, fix13(U, false).concat(conn13(U))); assert.equal(U.fixed, false, s + " not saved"); out(U, ping13(U)); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    /* fixed and saved, then the whole tunnel tried on top without saving: the saved file is the records', what's running isn't */
+    const Z = E.open(EN13, s); out(Z, fix13(Z).concat(onFw(Z, ["configure terminal", "group-policy " + v.R.gp + " attributes", "split-tunnel-policy tunnelall", "exit", "end"], false), conn13(Z)));
+    assert.equal(Z.fixed, false, s + " saved right, then changed again and not saved"); out(Z, ping13(Z)); assert.equal(Z.proven, false); assert.match(Z.partial || "", /isn't as the records have it/, s + " Mason: as the records have it");
+    if (v.kind !== "pool") {   /* the whole tunnel: it works, and every customer's web traffic now goes the long way round through HQ */
+      const X = E.open(EN13, s); out(X, onFw(X, ["configure terminal", "group-policy " + v.R.gp + " attributes", "split-tunnel-policy tunnelall", "exit", "end"], true).concat(conn13(X)));
+      assert.equal(X.fixed, false, s + " everything through the tunnel"); out(X, ping13(X)); assert.equal(X.proven, false); assert.match(X.partial || "", /isn't as the records have it/, s + " Mason: as the records have it");
+    }
+    if (v.kind === "split") {   /* the servers' network added beside the desks': it works, and the list still isn't the campus's block */
+      const Y = E.open(EN13, s), sn = v.fs.replace(/\.\d+$/, ".0"); out(Y, onFw(Y, ["configure terminal", "access-list " + v.R.split + " standard permit " + sn + " 255.255.255.0", "end"], true).concat(conn13(Y)));
+      assert.equal(Y.fixed, false, s + " the servers' network added"); out(Y, ping13(Y)); assert.equal(Y.proven, false); assert.match(Y.partial || "", /isn't as the records have it/, s);
+    }
+  }
+});
+
+test("EN-13: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN13, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-13: a saved ticket replays exactly, the secure client's disconnect and connect with it", () => {
+  for (const s of seedsOf(EN13, 1)) {
+    const T = E.open(EN13, s);
+    for (const a of ping13(T).concat(fix13(T), conn13(T), ping13(T))) E.act(T, a);
+    assert.equal(T.fixed, true);
+    const R = E.restore(EN13, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net)); assert.equal(JSON.stringify(R.sim.d.rlap.vpn), JSON.stringify(T.sim.d.rlap.vpn));
+  }
+});
+
+test("EN-13: the brief and every hint never name the right answer, a password, or the fix's command", () => {
+  for (const s of seedsOf(EN13)) {
+    const T = E.open(EN13, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan, R = T.v.R;
+    const texts = [EN13.rung1(T.v, T.sim), EN13.rung2(T.v, T.sim), ...EN13.fixHints(T.v, T.sim), EN13.brief(T.v, T.sim).quote, EN13.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw].concat(R.techs.map((t) => t.pw)).map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password: " + x);
+      for (const cmd of ["standard permit", "255.255.0.0", "255.255.255.0", "ip local pool " + R.pool.toLowerCase() + " ", "split-tunnel-policy", R.start, T.v.W.campus + "/16"]) assert.ok(x.indexOf(cmd.toLowerCase()) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});

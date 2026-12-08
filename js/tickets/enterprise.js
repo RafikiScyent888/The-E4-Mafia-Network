@@ -957,5 +957,74 @@ const EN12 = {
   }
 };
 
-export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08, EN09, EN10, EN11, EN12];
+/* ---------------------------------------------------------------- EN-13 */
+/* The field technicians' VPN connects, but the file server's job sheets won't open. Remote access (EN-J8): the secure client gets an
+   address from the firewall's own pool and a split tunnel, the campus's block through the tunnel and everything else straight out; the
+   laptop takes the list as it connects. On Friday a contractor "tightened" it: the split list narrowed to the desks' networks only (the
+   servers' left out), or retyped with a /24 mask, so the file server's address goes straight out to the internet; or he made the pool
+   again on the service desk's network, where the campus delivers the replies to the service desk VLAN instead of back to the firewall.
+   On Monday the technicians connected at their customers. The fix: the firewall as the records have it, saved, the laptop connecting
+   again; then the file server reached over the tunnel. */
+const raKey = function (c, R) { const A = (c.acls || {})[R.split]; return JSON.stringify({ ra: c.ra || null, split: A ? A.lines.map(function (e) { return JSON.stringify(e); }).sort() : null }); };
+const EN13 = {
+  id: "EN-13", n: "13", level: 5, site: "hq", tier: "common", title: "The field technicians' VPN connects, and the job sheets won't open", priority: 2, due: "2 h",
+  kinds: ["split", "mask", "pool"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, R = p.ra, W = p.fw, r = rng(hash("EN-13:" + seed)), kind = r.pick(EN13.kinds), ra0 = raKey(sim.d.fw.sw, R);
+    const b2 = W.campus.split(".").slice(0, 2).join("."), V = p.vlans, desks = [V.svc, V.bench, V.office].map(function (x) { return x.net; });
+    const sv = V.svc.net.replace(/\.0$/, ""), lines = kind === "split" ? ["no access-list " + R.split + " standard permit " + W.campus + " 255.255.0.0"].concat(desks.map(function (n) { return "access-list " + R.split + " standard permit " + n + " 255.255.255.0"; }))
+      : kind === "mask" ? ["no access-list " + R.split + " standard permit " + W.campus + " 255.255.0.0", "access-list " + R.split + " standard permit " + W.campus + " 255.255.255.0"]
+      : ["no ip local pool " + R.pool, "ip local pool " + R.pool + " " + sv + ".200-" + sv + ".240 mask 255.255.255.0"];
+    const run = function (l) { exec(sim, "sd1", l); };
+    ["ssh " + p.user + "@" + W.ins.ip, p.userPw, "enable", p.secret, "configure terminal"].concat(lines, ["end", "write memory", "exit"]).forEach(run);
+    /* Monday morning: the technician connects at a customer's */
+    const t = R.techs[0]; sim.apply({ t: "vpndisconnect", dev: "rlap" }); sim.apply({ t: "vpnconnect", dev: "rlap", server: R.pub, group: R.alias, user: t.user, pass: t.pw });
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, R: R, W: W, fs: p.srv.fsrv.ip, ra0: ra0, desks: desks, svNet: V.svc.net, tech: t } };
+  },
+  brief(v) { return { quote: "Both field technicians say the same this morning: the VPN connects at the customer's, but the job sheets on the file server won't open, and email and the web work fine. On Friday our contractor tidied the firewall's remote access settings: he says he only made them tidier and safer." }; },
+  mason: "A remote client's traffic takes the tunnel only for the networks its list names, and comes back only if HQ knows the way to its address. Check both: where the laptop sends the file server's address, and where HQ sends the laptop's.",
+  affected: function () { return "rlap"; },
+  options(v) {
+    const all = {
+      split: { id: "split", text: "The split-tunnel list now names only the desks' networks, so the file server's address goes straight out to the internet, not through the tunnel" },
+      mask: { id: "mask", text: "The split-tunnel list's mask was typed as /24, so only one small network goes through the tunnel and the file server's doesn't" },
+      pool: { id: "pool", text: "The VPN's pool is on the service desk's network now, so HQ sends the replies to the laptop's address to the service desk VLAN, not back to the firewall" }
+    };
+    const why = {
+      split: "show access-list " + v.R.split + " on the firewall has one line for the campus's whole block, not one per desk network.",
+      mask: "show access-list " + v.R.split + " on the firewall: the campus's block with mask 255.255.0.0, as the records have it.",
+      pool: "ipconfig on the field laptop: its Secure Client address is in the VPN's own network (" + v.R.net + "/24), which nothing else at HQ uses."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN13.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "down", text: "The VPN isn't really up: the client only shows it connected", why: "show vpn-sessiondb anyconnect on the firewall lists the technician's session, with its address from the pool." },
+      { id: "files", text: "The file server's share is down", why: "The desks at HQ open the job sheets: the service desk PC reaches the file server." },
+      { id: "home", text: "The customer's network blocks the VPN", why: "The client connects, and the internet and email work through the customer's network: it's what's sent through the tunnel that's wrong." }
+    ]);
+  },
+  rung1(v) { return "On the field laptop: ipconfig (the Secure Client address), route print or tracert -d " + v.fs + " (does it take the tunnel?). On the firewall: show vpn-sessiondb anyconnect, show access-list " + v.R.split + ", show running-config ip local pool, against the records."; },
+  rung2() { return "With a split tunnel the client sends through the tunnel only what its list names, from the address the pool gave it; HQ gets the replies back to it only if that address is reached through the firewall, a network of its own."; },
+  fixHints(v) { return ["Where the laptop sends the file server's address: tracert -d from it.", "The records: the campus's whole block through the tunnel; the pool a network of its own.", "Put the firewall back as the records have it, save, then connect the laptop again: it takes its settings as it connects."]; },
+  reach(sim, v) { const x = sim.d.rlap.vpn, r = sim.route("rlap", v.fs); return !!x && x.up && !!r && !r.fail && (r.local || r.routed) && !r.internet; },
+  exhibits(sim, v) { return !!sim.d.rlap.vpn && sim.d.rlap.vpn.up && !EN13.reach(sim, v); },
+  fixed(sim, v) { const f = sim.d.fw.sw; return raKey(f, v.R) === v.ra0 && raKey(f.startup, v.R) === v.ra0 && EN13.reach(sim, v); },
+  partial(v, sim) {
+    const f = sim.d.fw.sw;
+    if (raKey(f, v.R) !== v.ra0) return "The laptop reaches the file server, but the firewall's remote access isn't as the records have it: the campus's whole block through the tunnel, from a pool of its own.";
+    return "It works, but the firewall's saved configuration still has Friday's change: after a reload the technicians are back where they were.";
+  },
+  proves(f, sim, v) { return (f.cmd === "ping" || f.cmd === "tracert") && f.dev === "rlap" && (f.replies > 0 || f.ok === true) && (f.ip === v.fs || f.target === v.fs) && EN13.reach(sim, v); },
+  proofText: "a ping or trace from the field laptop to the file server, over the tunnel",
+  evidence: [
+    { id: "lap", test: function (f, v) { return f.cmd === "ipconfig" && f.dev === "rlap"; }, text: function (f, v) { return v.kind === "pool" ? "ipconfig on the field laptop: its Secure Client address on the service desk's network" : "ipconfig on the field laptop: its Secure Client address from the VPN's pool"; } },
+    { id: "trace", test: function (f, v, sim) { return f.cmd === "tracert" && f.dev === "rlap" && f.target === v.fs && !EN13.reach(sim, v); }, text: function (f, v) { return v.kind === "pool" ? "tracert from the field laptop to the file server: into the tunnel, and no replies" : "tracert from the field laptop to the file server: straight out to the internet, not into the tunnel"; } },
+    { id: "fw", test: function (f, v) { const o = f.on === "fw" ? devOut(f) : ""; return v.kind === "pool" ? o.indexOf(v.svNet.replace(/\.0$/, ".200")) >= 0 : new RegExp("access-list " + v.R.split + "\\b.*permit \\S+ 255\\.255\\.255\\.0").test(o); }, text: function (f, v) { return { split: "the firewall's split list: a line per desk network, none for the servers'", mask: "the firewall's split list: the campus's block with mask 255.255.255.0", pool: "the firewall's pool: on the service desk's network" }[v.kind]; } }
+  ],
+  summary(v) {
+    const how = { split: "replaced the split-tunnel list's one line for the campus's block with a line for each desk network: the file server's network wasn't among them, so the laptop sent its address straight out to the internet", mask: "retyped the split-tunnel list's line with mask 255.255.255.0: only " + v.W.campus + "/24 went through the tunnel", pool: "made the VPN's pool again on the service desk's network: HQ delivered the replies to the laptop's address to the service desk VLAN, where nobody has it, instead of back to the firewall" };
+    return { cause: "On Friday the contractor " + how[v.kind] + ". He saved it. The client takes its settings as it connects, so on Monday both technicians got them.", fix: { split: "On the firewall: the desks' lines out of " + v.R.split + ", access-list " + v.R.split + " standard permit " + v.W.campus + " 255.255.0.0", mask: "On the firewall: no access-list " + v.R.split + " standard permit " + v.W.campus + " 255.255.255.0, access-list " + v.R.split + " standard permit " + v.W.campus + " 255.255.0.0", pool: "On the firewall: no ip local pool " + v.R.pool + ", ip local pool " + v.R.pool + " " + v.R.start + "-" + v.R.end + " mask " + v.R.mask }[v.kind] + "; write memory. Then the laptop disconnected and connected again: tracert to the file server goes through the tunnel." };
+  }
+};
+
+export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08, EN09, EN10, EN11, EN12, EN13];
 export const ENTERPRISE_COMING = [];

@@ -1523,7 +1523,34 @@ Object.assign(PLAN, {
       await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.brAddr, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal"].concat(lines, ["end", "copy running-config startup-config", "", "exit"])) await type(p, l);
     },
     proof: async (p) => { const v = await T(p, () => window.__e4.T.v), ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.brAddr, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show ip ospf neighbor", "exit"]) await type(p, l); }
-  }
+  },
+  /* EN-13: the field technicians' VPN; the firewall by SSH at its inside address, the laptop's Secure client tab, everything off the card */
+  "EN-13": (function () {
+    const ra = async (p) => { const r = await rec(p, "Remote access (the field laptops)"), m = r.match(/^the secure client to (\S+), group (\S+) · technicians (\S+) \(password (\S+)\)/), b = r.match(/only the campus's block \((\d+\.\d+\.\d+\.\d+)\/16, the list (\S+)\)/), pl = r.match(/the pool (\S+), (\d+\.\d+\.\d+\.\d+) to (\d+\.\d+\.\d+\.\d+)/);
+      check(!!m && !!b && !!pl, "EN-13: Rafiki's records give the secure client's gateway, group and login, the split list and the pool (" + r.slice(0, 90) + ")"); return { pub: m && m[1], group: m && m[2], user: m && m[3], pw: m && m[4], campus: b && b[1], list: b && b[2], pool: pl && pl[1], start: pl && pl[2], end: pl && pl[3] }; };
+    const fwIn = async (p, lines) => { const fw = await rec(p, "The firewall"), fip = (fw.match(/inside address (\d+\.\d+\.\d+\.\d+)/) || [])[1], ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + fip, m[2], "enable", (sec.match(/^(\S+)/) || [])[1]].concat(lines, ["exit"])) await type(p, l); };
+    const reconnect = async (p, R) => { await dev(p, "rlap"); await tab(p, "Secure client"); if (await p.$("#vpnOff")) { await p.click("#vpnOff"); await p.waitForTimeout(60); }
+      for (const k of [["server", R.pub], ["group", R.group], ["user", R.user], ["pass", R.pw]]) await p.fill('#win form.devform input[name="' + k[0] + '"]', k[1]);
+      await p.click('#win form.devform button[type="submit"]'); await p.waitForTimeout(80); check(/Connected/.test(await p.$eval("#win", (n) => n.textContent)), "EN-13: the Secure client tab says Connected"); };
+    return {
+      look: async (p, v) => {
+        const R = await ra(p); check(R.campus === v.W.campus && R.list === v.R.split, "EN-13: the card's split list is the records' (" + R.campus + ")");
+        await dev(p, "rlap"); await tab(p, "Command Prompt"); await type(p, "ipconfig"); await type(p, "tracert -d " + v.fs); const o = (await term(p)).split("ipconfig").pop();
+        check(/Ethernet adapter Secure Client:/.test(o) && (v.kind === "pool" ? o.indexOf(v.W.out.ip) >= 0 : /192\.168\.20\.1/.test(o)), "EN-13 " + v.kind + ": the laptop connected; its trace to the file server " + (v.kind === "pool" ? "into the tunnel" : "straight out"));
+        await fwIn(p, ["show access-list " + R.list, "show running-config ip local pool"]);
+        const f = (await term(p)).split("show access-list").pop(); check(v.kind === "pool" ? f.indexOf(v.svNet.replace(/0$/, "200")) >= 0 : /255\.255\.255\.0/.test(f), "EN-13 " + v.kind + ": the firewall's list and pool, read over SSH");
+      },
+      wrong: async (p, v) => { await reconnect(p, await ra(p)); },
+      fix: async (p, v) => {
+        const R = await ra(p), lines = v.kind === "split" ? v.desks.map((n) => "no access-list " + R.list + " standard permit " + n + " 255.255.255.0").concat(["access-list " + R.list + " standard permit " + R.campus + " 255.255.0.0"])
+          : v.kind === "mask" ? ["no access-list " + R.list + " standard permit " + R.campus + " 255.255.255.0", "access-list " + R.list + " standard permit " + R.campus + " 255.255.0.0"]
+          : ["no ip local pool " + R.pool, "ip local pool " + R.pool + " " + R.start + "-" + R.end + " mask 255.255.255.0"];
+        await fwIn(p, ["configure terminal"].concat(lines, ["end", "write memory"])); await reconnect(p, R);
+      },
+      proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, "rlap"); await tab(p, "Command Prompt"); await type(p, "ping " + v.fs); }
+    };
+  })()
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {
   if (!HOME_TICKETS.concat(OFFICE_TICKETS, BUSINESS_TICKETS, CAMPUS_TICKETS, ENTERPRISE_TICKETS).some((d) => d.id === id)) { check(false, id + ": isn't among the built tickets"); continue; }

@@ -708,6 +708,18 @@ test("EN-J6: the screened subnet raised to the inside's level, same-level traffi
   assert.equal(a.fail, "blocked"); assert.equal(a.fw, "same-level", "the service desk can't reach the web server"); assert.equal(b.fail, "blocked"); assert.equal(b.fw, "same-level", "nor the web server the file server");
 });
 
+test("EN-J6: an unnamed outside carries no address (no route on it, the way out unreachable); traffic in on the list counts its hits", () => {
+  /* two more causes EN-J6's Node plants could switch off unnoticed (8 December 2026) */
+  const s = seeds[0];
+  { const J = B.open(EJ6, s), p = J.v.plan, W = p.fw; run(J, solve6(J, conSwap(0, "nameif outside", null)));
+    const [rt] = sshOn(J, W.ins.ip, ["show route"]); assert.ok(rt.indexOf(W.out.net) < 0, "no route on the unnamed outside: " + rt);
+    const r = J.sim.route("sd1", "8.8.8.8", { proto: "tcp", port: 443, sport: 50443 }); assert.equal(r.fail, "net-unreachable"); assert.equal(r.why, "no-route"); }
+  { const J = B.open(EJ6, s), p = J.v.plan, W = p.fw; run(J, EJ6.solve(J.v)); const esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    B.act(J, { t: "cmd", dev: "bpc1", line: "ping -n 2 " + p.srv.fsrv.ip });
+    const [acl] = sshOn(J, W.ins.ip, ["show access-list"]);
+    assert.match(acl, new RegExp("extended permit ip " + esc(W.campus) + " 255\\.255\\.0\\.0 any \\(hitcnt=[1-9]\\d*\\)"), "the branch's pings counted on the campus's line: " + acl); }
+});
+
 test("EN-J6: other right ways pass: each site's own networks in the list, port numbers for names, the website mapped one to one, a static default as well as OSPF, more inspected", () => {
   const s = seeds[0], o = () => B.open(EJ6, s), p = o().v.plan, W = p.fw, S = p.shop, Br = p.branch;
   const A1 = "access-list " + W.acl + " extended permit tcp any host " + W.web.ip + " eq https", A2 = "access-list " + W.acl + " extended permit ip " + W.campus + " 255.255.0.0 any";

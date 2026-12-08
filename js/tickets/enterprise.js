@@ -1026,5 +1026,75 @@ const EN13 = {
   }
 };
 
-export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08, EN09, EN10, EN11, EN12, EN13];
+/* ---------------------------------------------------------------- EN-14 */
+/* The network team can't get into the cloud database since Friday. EN-J9's VPC: a public subnet for the web front, a private one for the
+   database, each subnet's route table sending the campus back through the VPN gateway, each group letting SSH in from the campus. On Friday
+   the agency that built the servers "tidied up the cloud" before handing it over: the private subnet's table lost its route to the campus,
+   or had it pointed at the internet gateway ("one gateway is simpler"), or the database's group was changed to let SSH in only from the web
+   front's group ("use the web front as a jump host"). The site still works and the web front still answers SSH through the same tunnel;
+   the database times out. The fix: the cloud as the records have it (cloudctl changes take effect at once: nothing to save), then SSH. */
+const cloudKey = function (C) {
+  const rt = cVals14(C.rtbs).map(function (t) { return [t.name, t.vpc, !!t.main, (t.assoc || []).slice().sort(), t.routes.map(function (r) { return r.dest + ">" + r.target; }).sort()]; }).sort();
+  const sg = cVals14(C.sgs).map(function (g) { return [g.name, g.vpc, g.rules.map(function (r) { return JSON.stringify([r.proto, r.from == null ? null : r.from, r.to == null ? null : r.to, r.source || null, r.sg || null]); }).sort()]; }).sort();
+  const sn = cVals14(C.subnets).map(function (x) { return [x.name, x.vpc, x.cidr]; }).sort();
+  return JSON.stringify({ rt: rt, sg: sg, sn: sn });
+};
+const EN14 = {
+  id: "EN-14", n: "14", level: 5, site: "cloud", tier: "common", title: "The network team can't get into the cloud database since the agency's handover", priority: 2, due: "4 h",
+  kinds: ["route", "target", "sg"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, P = p.cloud, r = rng(hash("EN-14:" + seed)), kind = r.pick(EN14.kinds), C = sim.net.cloud, c0 = cloudKey(C);
+    const G = C.sgs[P.sgDb], k = G.rules.findIndex(function (q) { return q.proto === "tcp" && q.from === 22 && q.source === P.campus; }) + 1;
+    const lines = kind === "route" ? ["rtb route del " + P.rtPriv + " --dest " + P.campus]
+      : kind === "target" ? ["rtb route del " + P.rtPriv + " --dest " + P.campus, "rtb route add " + P.rtPriv + " --dest " + P.campus + " --target " + P.igw]
+      : ["sg rule del " + P.sgDb + " " + k, "sg rule add " + P.sgDb + " --proto tcp --port 22 --source " + P.sgWeb];
+    const root = { via: "ssh", mode: "shell", user: p.srv.user, root: false, tries: 0, sudoOk: true };
+    lines.forEach(function (l) { lxExec(sim, "fsrv", root, "cloudctl " + l); });
+    sim.bump(); freeze(sim);
+    const w = inst14(sim, P.web), d = inst14(sim, P.db);
+    return { sim: sim, v: { kind: kind, plan: p, P: P, c0: c0, fs: p.srv.fsrv.ip, webIp: w.ip, webPub: w.pub, dbIp: d.ip } };
+  },
+  brief(v) { return { quote: "My network team can't get into the ticket system's database server since Friday: SSH just times out. The site's fine, customers are booking jobs, and they can still get into the web front. The agency that built the servers was in on Friday, tidying up the cloud before they handed it over to us." }; },
+  mason: "Two servers, one tunnel, one answers and one doesn't. Whatever's wrong is something the two don't share: the database's subnet, its route table, its security group.",
+  affected: function () { return "sd1"; },
+  tc(sim, ip, port, dev) { return sim.route(dev || "sd1", ip, { proto: "tcp", port: port, sport: 50000 + port }); },
+  reach(sim, v) { const r = EN14.tc(sim, v.dbIp, 22); return !r.fail && !!r.cloudDev; },
+  rest(sim, v) { const a = EN14.tc(sim, v.webPub, 443), b = EN14.tc(sim, v.webIp, 22); return !a.fail && !!a.cloudDev && !b.fail && !!b.cloudDev; },
+  exhibits(sim, v) { return !EN14.reach(sim, v) && EN14.rest(sim, v); },
+  fixed(sim, v) { return cloudKey(sim.net.cloud) === v.c0 && EN14.reach(sim, v) && EN14.rest(sim, v); },
+  partial(v, sim) { return "The network team gets in, but the cloud isn't as the records have it: each subnet's own route table sending the campus back through the VPN gateway (the private one with no way to the internet), and each group letting in only what the records name."; },
+  options(v) {
+    const P = v.P, all = {
+      route: { id: "route", text: "The private subnet's route table lost its route to the campus: the database's replies have no way back through the VPN gateway" },
+      target: { id: "target", text: "The private subnet's route table sends the campus to the internet gateway, not the VPN gateway: the database's replies go the wrong way" },
+      sg: { id: "sg", text: "The database's security group lets SSH in only from the web front's group now, not from the campus" }
+    };
+    const why = {
+      route: "cloudctl rtb show " + P.rtPriv + " on the file server: there's a route for the campus's block in it.",
+      target: "cloudctl rtb show " + P.rtPriv + " on the file server: nothing in it goes to the internet gateway.",
+      sg: "cloudctl sg show " + P.sgDb + " on the file server: SSH from the campus's block is still let in."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN14.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "tunnel", text: "The edge router's tunnel to the cloud is down", why: "SSH to the web front's private address answers through the same tunnel (Permission denied (publickey)), and show crypto isakmp sa on the edge router says QM_IDLE." },
+      { id: "stopped", text: "The agency stopped the database server when they handed over", why: "cloudctl instance list on the file server: the database is running, and the site, which reads from it, works." },
+      { id: "key", text: "The network team's SSH key was taken off the database server", why: "A server that wants another key still answers: Permission denied (publickey). This one doesn't answer at all: Connection timed out." }
+    ]);
+  },
+  rung1(v) { return "From the service desk PC: ssh to each server's private address (which one answers?). On the file server: cloudctl rtb show " + v.P.rtPriv + " and cloudctl sg show " + v.P.sgDb + ", against the records and against the web front's."; },
+  rung2() { return "A cloud server is reached only if its security group lets the traffic in, and answered only if the route table of its own subnet sends the reply back the way it came: for the campus, by way of the VPN gateway."; },
+  fixHints(v) { return ["The web front answers through the same tunnel: what's different about the database's subnet and group?", "The records: each subnet's route table, each group's rules.", "Put the cloud back as the records have it. cloudctl's changes take effect at once: there's nothing to save. Then try SSH again."]; },
+  proves(f, sim, v) { return f.cmd === "ssh" && f.answered === true && f.cloud === v.P.db && f.host === v.dbIp && !!sim.d[f.dev] && sim.d[f.dev].kind !== "server" && EN14.reach(sim, v); },
+  proofText: "SSH from a campus PC to the database's private address answering (Permission denied (publickey))",
+  evidence: [
+    { id: "db", test: function (f, v) { return f.cmd === "ssh" && f.host === v.dbIp && f.why === "timeout"; }, text: function () { return "ssh to the database's private address: Connection timed out"; } },
+    { id: "web", test: function (f, v) { return f.cmd === "ssh" && f.host === v.webIp && f.answered === true; }, text: function () { return "ssh to the web front's private address: it answers (Permission denied (publickey)), through the same tunnel"; } },
+    { id: "cloud", test: function (f, v) { const o = srvOut(f); return v.kind === "sg" ? o.indexOf("Security group " + v.P.sgDb) >= 0 : o.indexOf("Route table " + v.P.rtPriv) >= 0; }, text: function (f, v) { return { route: "cloudctl rtb show " + v.P.rtPriv + ": only the VPC's own block, no route for the campus", target: "cloudctl rtb show " + v.P.rtPriv + ": the campus sent to the internet gateway", sg: "cloudctl sg show " + v.P.sgDb + ": SSH from the web front's group only" }[v.kind]; } }
+  ],
+  summary(v) {
+    const P = v.P, how = { route: "deleted the private subnet's route for the campus (" + P.campus + ") from " + P.rtPriv + ": the database got the network team's SSH through the tunnel, and its reply had no way back", target: "pointed " + P.rtPriv + "'s route for the campus at the internet gateway (\"one gateway is simpler\"): the database's replies to the campus went out to the internet, where a private address goes nowhere", sg: "changed " + P.sgDb + " to let SSH in only from " + P.sgWeb + " (\"use the web front as a jump host\"): the campus's SSH was dropped at the database's door" };
+    return { cause: "On Friday the agency " + how[v.kind] + ". The web front's subnet and group were untouched, so it and the site carried on.", fix: { route: "cloudctl rtb route add " + P.rtPriv + " --dest " + P.campus + " --target " + P.vgw, target: "cloudctl rtb route del " + P.rtPriv + " --dest " + P.campus + ", then cloudctl rtb route add " + P.rtPriv + " --dest " + P.campus + " --target " + P.vgw, sg: "cloudctl sg rule del " + P.sgDb + " <the web front's rule's number>, then cloudctl sg rule add " + P.sgDb + " --proto tcp --port 22 --source " + P.campus }[v.kind] + ", on the file server. Then ssh from the service desk PC to the database's private address: Permission denied (publickey), it answers." };
+  }
+};
+
+export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08, EN09, EN10, EN11, EN12, EN13, EN14];
 export const ENTERPRISE_COMING = [];

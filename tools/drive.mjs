@@ -1550,7 +1550,32 @@ Object.assign(PLAN, {
       },
       proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, "rlap"); await tab(p, "Command Prompt"); await type(p, "ping " + v.fs); }
     };
-  })()
+  })(),
+  /* EN-14: the cloud database; cloudctl on the file server, SSH from the service desk PC, everything off the card */
+  "EN-14": (function () {
+    const cl = async (p) => { const r = await rec(p, "The cloud (the ticket system)"), g = (re) => (r.match(re) || [])[1];
+      const C = { campus: g(/the campus, (\d+\.\d+\.\d+\.\d+\/16), to the VPN gateway/), vgw: g(/to the VPN gateway (\S+)\)/), rtPriv: g(/\) and (\S+) for \S+ \(the campus to/), rtPub: g(/route tables: (\S+) for/), privSub: g(/\) and \S+ for (\S+) \(the campus to/), sgDb: g(/\) and (\S+) \(the database's port/), sgWeb: g(/security groups: (\S+) \(HTTPS/), web: g(/the servers \S+ \((\d+\.\d+\.\d+\.\d+), public/), db: g(/\) and \S+ \((\d+\.\d+\.\d+\.\d+), no public address/) };
+      check(Object.values(C).every(Boolean), "EN-14: Rafiki's records give the cloud's tables, groups, gateway and the servers' addresses (" + JSON.stringify(C).slice(0, 120) + ")"); return C; };
+    return {
+      look: async (p, v) => {
+        const C = await cl(p); check(C.db === v.dbIp && C.vgw === v.P.vgw, "EN-14: the card's database address and VPN gateway are the cloud's");
+        await dev(p, "sd1"); await tab(p, "Command Prompt"); await type(p, "ssh ubuntu@" + C.db); await type(p, "ssh ubuntu@" + C.web);
+        const o = (await term(p)).split("ssh ubuntu@" + C.db).pop(); check(/Connection timed out/.test(o) && /Permission denied \(publickey\)/.test(o), "EN-14 " + v.kind + ": the database times out, the web front answers");
+        await entSrvLogin(p); await type(p, "cloudctl rtb show " + C.rtPriv); await type(p, "cloudctl sg show " + C.sgDb); await type(p, "exit");
+        const c = (await term(p)).split("cloudctl rtb show").pop(); check(v.kind === "sg" ? new RegExp("tcp\\s+22\\s+" + C.sgWeb).test(c) : v.kind === "target" ? new RegExp(v.P.igw).test(c) : !new RegExp(C.campus.replace(/\./g, "\\.") + "\\s").test(c.split("Security group")[0]), "EN-14 " + v.kind + ": cloudctl shows it");
+      },
+      wrong: async (p, v) => { const C = await cl(p); await entSrvLogin(p);
+        await type(p, v.kind === "sg" ? "cloudctl sg rule add " + C.sgDb + " --proto tcp --port 22 --source 0.0.0.0/0" : "cloudctl rtb associate " + C.rtPub + " --subnet " + C.privSub); await type(p, "exit"); },
+      afterWrong: async (p) => { check(/isn't as the records have it/.test(await p.$eval("#board", (n) => n.textContent)), "EN-14: Mason says the cloud isn't as the records have it"); },
+      fix: async (p, v) => {
+        const C = await cl(p); await entSrvLogin(p);
+        if (v.kind === "sg") { await type(p, "cloudctl sg show " + C.sgDb); const n = ((await term(p)).split("cloudctl sg show").pop().match(new RegExp("^(\\d+)\\s+tcp\\s+22\\s+" + C.sgWeb + "$", "m")) || [])[1]; check(!!n, "EN-14: the web front's SSH rule's number read off cloudctl"); await type(p, "cloudctl sg rule del " + C.sgDb + " " + n); await type(p, "cloudctl sg rule add " + C.sgDb + " --proto tcp --port 22 --source " + C.campus); }
+        else { if (v.kind === "target") await type(p, "cloudctl rtb route del " + C.rtPriv + " --dest " + C.campus); await type(p, "cloudctl rtb route add " + C.rtPriv + " --dest " + C.campus + " --target " + C.vgw); }
+        await type(p, "exit");
+      },
+      proof: async (p) => { const v = await T(p, () => window.__e4.T.v); await dev(p, "sd1"); await tab(p, "Command Prompt"); await type(p, "ssh ubuntu@" + v.dbIp); }
+    };
+  })(),
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {
   if (!HOME_TICKETS.concat(OFFICE_TICKETS, BUSINESS_TICKETS, CAMPUS_TICKETS, ENTERPRISE_TICKETS).some((d) => d.id === id)) { check(false, id + ": isn't among the built tickets"); continue; }

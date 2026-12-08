@@ -1248,3 +1248,96 @@ test("EN-13: the brief and every hint never name the right answer, a password, o
     }
   }
 });
+
+/* ------------------------------------------------------------------ EN-14 */
+const EN14 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-14");
+const dbSsh = (T) => [on("sd1")("ssh ubuntu@" + T.v.dbIp)];
+const fix14 = (T) => { const P = T.v.P, f = on("sd1");
+  if (T.v.kind === "route") return srv(T, ["cloudctl rtb route add " + P.rtPriv + " --dest " + P.campus + " --target " + P.vgw]);
+  if (T.v.kind === "target") return srv(T, ["cloudctl rtb route del " + P.rtPriv + " --dest " + P.campus, "cloudctl rtb route add " + P.rtPriv + " --dest " + P.campus + " --target " + P.vgw]);
+  const n = T.sim.net.cloud.sgs[P.sgDb].rules.findIndex((r) => r.from === 22) + 1; return srv(T, ["cloudctl sg rule del " + P.sgDb + " " + n, "cloudctl sg rule add " + P.sgDb + " --proto tcp --port 22 --source " + P.campus]); };
+
+test("EN-14: the fault shows: the database times out over SSH while the web front answers through the same tunnel and the site works; cloudctl says why", () => {
+  for (const s of seedsOf(EN14)) {
+    const T = E.open(EN14, s), v = T.v, P = v.P;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN14.exhibits(T.sim, v));
+    assert.match(out(T, dbSsh(T)), /port 22: Connection timed out/, s + " the database times out");
+    assert.match(out(T, [on("sd1")("ssh ubuntu@" + v.webIp)]), /Permission denied \(publickey\)/, s + " the web front answers");
+    assert.match(out(T, [on("sd1")("curl -kI https://" + v.webPub)]), /HTTP\/\S+ 200/, s + " the site works");
+    const o = out(T, srv(T, ["cloudctl rtb show " + P.rtPriv, "cloudctl sg show " + P.sgDb, "cloudctl instance list"]));
+    assert.match(o, new RegExp("^" + esc13(P.db) + "\\s.*running", "m"), s + " the database is running");
+    if (v.kind === "route") assert.doesNotMatch(o, new RegExp("^" + esc13(P.campus) + "\\s", "m"), s + " no route for the campus");
+    if (v.kind === "target") assert.match(o, new RegExp("^" + esc13(P.campus) + "\\s+" + esc13(P.igw) + "\\s+active", "m"), s + " the campus to the internet gateway");
+    if (v.kind === "sg") { assert.match(o, new RegExp("^\\d+\\s+tcp\\s+22\\s+" + esc13(P.sgWeb) + "$", "m"), s + " SSH from the web front's group"); assert.match(o, new RegExp("^" + esc13(P.campus) + "\\s+" + esc13(P.vgw) + "\\s+active", "m"), s + " the table is right"); }
+    const ev = T.evidence.map((e) => e.id); for (const id of ["db", "web", "cloud"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+    const rec = enterpriseRecords(v, T.sim).find((r) => r[0] === "The cloud (the ticket system)"); assert.ok(rec, s + " the card has the cloud's row");
+    for (const x of [P.vgw, P.rtPriv, P.sgDb, P.campus, v.dbIp, v.webIp]) assert.ok(rec[1].indexOf(x) >= 0, s + " the cloud's row names " + x);
+  }
+});
+
+test("EN-14: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN14)) {
+    const T = E.open(EN14, s), o = EN14.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-14: the cloud as the records have it fixes it, at once; SSH from the service desk to the database answering proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN14)) {
+    const T = E.open(EN14, s), v = T.v;
+    out(T, dbSsh(T)); assert.equal(T.proven, false, s + " a timeout proves nothing");
+    out(T, [on("sd1")("ssh ubuntu@" + v.webIp)]); assert.equal(T.proven, false, s + " the web front proves nothing");
+    out(T, fix14(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false);
+    out(T, [on("sd1")("ssh ubuntu@" + v.webIp)]); assert.equal(T.proven, false, s + " the web front answering proves nothing, even once it's fixed");
+    assert.match(out(T, dbSsh(T)), /Permission denied \(publickey\)/, s + " it answers"); assert.equal(T.proven, true, s + " it proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN14.summary(v).cause.length > 60 && EN14.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-14: the tempting wrong fixes don't: the database restarted, the tunnel cleared; SSH let in from anywhere, or the private subnet put on the public table, works and isn't the fix", () => {
+  for (const s of seedsOf(EN14)) {
+    const T = E.open(EN14, s), v = T.v, P = v.P, p = v.plan;
+    out(T, srv(T, ["cloudctl instance list"])); out(T, ["ssh " + p.user + "@" + p.fw.out.edgeIp, p.userPw, "enable", p.secret, "clear crypto isakmp", "exit"].map(on("sd1")));
+    assert.equal(T.fixed, false, s + " the tunnel cleared"); assert.ok(EN14.exhibits(T.sim, v));
+    if (v.kind === "sg") {   /* SSH from anywhere: the campus gets in, and so would anything else that ever reached the database */
+      const X = E.open(EN14, s); out(X, srv(X, ["cloudctl sg rule add " + P.sgDb + " --proto tcp --port 22 --source 0.0.0.0/0"]));
+      assert.equal(X.fixed, false, s + " SSH from anywhere"); out(X, dbSsh(X)); assert.equal(X.proven, false); assert.match(X.partial || "", /isn't as the records have it/, s + " Mason: as the records have it");
+    } else {   /* the private subnet moved onto the public table: the campus route is there, and so is the internet */
+      const Y = E.open(EN14, s); out(Y, srv(Y, ["cloudctl rtb disassociate " + P.rtPriv + " --subnet " + P.priv.name, "cloudctl rtb associate " + P.rtPub + " --subnet " + P.priv.name]));
+      assert.equal(Y.fixed, false, s + " the private subnet on the public table"); out(Y, dbSsh(Y)); assert.equal(Y.proven, false); assert.match(Y.partial || "", /isn't as the records have it/, s);
+    }
+  }
+});
+
+test("EN-14: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN14, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-14: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN14, 1)) {
+    const T = E.open(EN14, s);
+    for (const a of dbSsh(T).concat(fix14(T), dbSsh(T))) E.act(T, a);
+    assert.equal(T.fixed, true);
+    const R = E.restore(EN14, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-14: the brief and every hint never name the right answer, a password, or the fix's command", () => {
+  for (const s of seedsOf(EN14)) {
+    const T = E.open(EN14, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan, P = T.v.P;
+    const texts = [EN14.rung1(T.v, T.sim), EN14.rung2(T.v, T.sim), ...EN14.fixHints(T.v, T.sim), EN14.brief(T.v, T.sim).quote, EN14.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password: " + x);
+      for (const cmd of ["route add", "route del", "rule add", "rule del", "--target", "--source", P.vgw, P.igw, P.campus]) assert.ok(x.indexOf(cmd.toLowerCase()) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});

@@ -1,0 +1,167 @@
+/* Tier 5 tickets: the enterprise (level 5), Rafiki's HQ grown past one campus: the branch across town and the repair shop beside it, two
+   providers on BGP, the firewall and the website's screened subnet, the VPNs, the ticket system in the cloud, the data hall. Each ticket
+   starts from the enterprise as the work orders left it (EN-J1 to EN-J10), on a day like any other: nobody logged in, your laptop back in
+   the data room. Then the fault is planted the way it really got there: typed at the gear and saved, as the person who did it would have.
+   As on every level's tickets: exhibits proves the fault shows; six options, one right and five near misses, each wrong one with its
+   reason; the fix must be at the source (a fix that only treats the symptom, or one that weakens what the records set, works today and
+   Mason says so); the proof is something a student runs. Rafiki's records are on every ticket card: what a technician is given to log in.
+   The plan approved 24 November 2026 (the owner: "Yes to the Level 5 plan, build it out"): fifteen tickets, faults in each work order's
+   area, smallest first. */
+import { ENTERPRISE_JOBS, GEAR, gearAddr } from "../build/enterprise.js";
+import { campusRecords } from "./campus.js";
+import { coreLinks } from "../net/campus.js";
+import { online } from "../build/jobs.js";
+import { rng, hash } from "../net/util.js";
+import { exec } from "../net/cmd.js";
+import { Sim } from "../net/sim.js";
+import * as SV from "../net/svc.js";
+import { lxExec } from "../net/linux.js";
+import * as DH from "../net/dhcpd.js";
+import * as RT from "../net/rtcli.js";
+import * as MON from "../net/mon.js";
+import { snmpKey, l3Route } from "../net/swcli.js";
+
+const EJ10 = ENTERPRISE_JOBS.find(function (d) { return d.id === "EN-J10"; });
+/* the enterprise as EN-J10 left it. It takes the ten work orders replayed (about ten seconds), and depends only on the campus number, so
+   it is kept, for this page or this test run, and every ticket on that campus starts from a copy: the network and the simulation's own
+   counts (its action count, whose turn two devices on one address take, what each device's ARP table holds), so a copy behaves exactly
+   as the first did. A test holds a ticket built from the copy identical to one built fresh */
+const KEPT = new Map();
+export function settled(seed, fresh) {
+  let k = !fresh && KEPT.get(seed);
+  if (!k) {
+    const b = EJ10.start(seed), sim = b.sim;
+    for (const a of EJ10.solve(b.v, sim)) { if (a.t === "cmd") exec(sim, a.dev, a.line, a.win, a.text); else sim.apply(a); }
+    freeze(sim);
+    k = { net: JSON.stringify(sim.net), n: sim.n, ver: sim.ver, turns: JSON.stringify(sim.turns || {}), arp: JSON.stringify(sim.arp), plan: JSON.stringify(b.v.plan) };
+    if (fresh) return { sim: sim, plan: b.v.plan };
+    if (KEPT.size > 6) KEPT.delete(KEPT.keys().next().value);
+    KEPT.set(seed, k);
+  }
+  const sim = new Sim(JSON.parse(k.net));
+  sim.n = k.n; sim.ver = k.ver; sim.turns = JSON.parse(k.turns); sim.arp = JSON.parse(k.arp);
+  freeze(sim);
+  return { sim: sim, plan: JSON.parse(k.plan) };
+}
+function freeze(sim) { sim.cli = {}; sim.lastTrace = null; sim.net.extra.build = false; }   /* a ticket keeps its moment frozen */
+/* what a server printed, on its own console or over SSH from a desk PC: the fact carries the server's own command (grep, tail) and the
+   line typed there */
+const srvOut = function (f, id) { return f.on === (id || "fsrv") && typeof f.out === "string" && typeof f.line === "string" ? f.out : ""; };
+/* what a switch or router printed, whichever terminal typed it */
+const devOut = function (f) { return (f.cmd === "serial" || f.cmd === "ssh" || f.cmd === "telnet") && typeof f.out === "string" ? f.out : ""; };
+const name = function (sim, id) { return String(sim.d[id].label).replace(/^[A-Z](?=[a-z])/, function (m) { return m.toLowerCase(); }); };
+/* where the enterprise's gear is reached by SSH: as the campus's, except core switch 2, whose link to the edge router was retired when the
+   firewall came (EN-J6): it's reached at its end of its link to core switch 1 */
+export function entAddr(p, id) {
+  if (id === "core2" && p.fw) { const L = coreLinks(p).find(function (l) { return l.a === "core1" && l.b === "core2"; }); if (L) return L.ib; }
+  return gearAddr(p, id);
+}
+/* lines typed at a switch or router over SSH from the service desk PC, logged in and enabled, as the person who made the change did */
+function onGear(sim, id, lines) {
+  const p = sim.net.plan, run = function (l) { exec(sim, "sd1", l); };
+  ["ssh " + p.user + "@" + entAddr(p, id), p.userPw, "enable", p.secret].concat(lines, ["exit"]).forEach(run);
+}
+
+/* Rafiki's records for the enterprise: the campus's, with the gear reached as the enterprise reaches it (the edge router behind the
+   firewall since EN-J6), and what the enterprise's work orders added */
+/* shared by the records and the tickets that need them: the cloud's servers (EN-14), the data hall's switches' addresses (EN-15) */
+const cVals14 = function (o) { return Object.keys(o || {}).map(function (k) { return o[k]; }); };
+const inst14 = function (sim, name) { return cVals14((sim.net.cloud || {}).insts).find(function (i) { return i.name === name && i.state === "running"; }) || null; };
+const dcAddr = function (p, id) { const P = p.dc; if (/^leaf/.test(id)) return P.srv.find(function (S) { return S.leaf === id; }).gw; return P.links.find(function (L) { return L.a === id && L.b === "leaf1"; }).ia; };
+export function enterpriseRecords(v, sim) {
+  const p = v.plan, R = campusRecords(v, sim), fs = p.srv.fsrv.ip, W = p.fw;
+  const swAt = GEAR.filter(function (id) { return id !== "edge"; }).map(function (id) { const s = id === "anxc" ? p.annex.core : id === "anxa" ? p.annex.acc : p.sw[id]; return s.host + " " + entAddr(p, id); });
+  return R.map(function (row) {
+    if (row[0] === "The switches") return ["The switches", "by SSH from a desk PC: " + swAt.join(" · ")];
+    if (row[0] === "The edge router") return ["The edge router", p.edge.host + " · by SSH at " + (W ? W.out.edgeIp : gearAddr(p, "edge")) + ", its end of its link to the firewall · its console in the data room"];
+    return row;
+  }).concat([
+    W ? ["The firewall", W.host + " · by SSH from a desk PC at its inside address " + W.ins.ip + " (the same login; enable password the enable secret) · outside " + W.out.ip + ", inside " + W.ins.ip + ", the screened subnet (dmz) " + W.dmz.ip + " · the outside list " + W.acl + ": HTTPS to the web server, and the branch's and the shop's networks · the global policy inspects ICMP (pings' replies let back in) · no list on the inside or dmz interfaces"] : null,
+    W ? ["The website", W.web.site + " · the web server " + W.web.host + " at " + W.web.ip + " in the screened subnet · published at " + W.web.pub + " (HTTPS, port 443) by a static mapping on the edge router · from the internet: try it from the field laptop, out at a customer's site (curl -k by address: the certificate is for the site's name)"] : null,
+    ["Time and logs", "every switch and router keeps its time from the file server (ntp server " + fs + ") and logs to it (logging host " + fs + ", at the default level, informational): the server writes each line into /var/log/syslog with the time it got it and the address it came from"],
+    p.branch ? ["The branch (" + p.branch.name + ")", p.branch.host + " · by SSH at " + p.branch.lan.gw + " from a branch desk, or at " + p.branch.link.br + " · the leased line: HQ's edge router " + p.branch.hqPort + " " + p.branch.link.hq + ", the branch " + p.branch.brPort + " " + p.branch.link.br + ", mask " + p.branch.link.mask + " · the VPN to the edge router over the branch's internet fibre, the backup · OSPF, process 1, area 0, across both, the line preferred · branch PCs 1 and 2 on the branch switch, " + p.branch.lan.net + "/24, gateway " + p.branch.lan.gw] : null,
+    p.cloud && sim && sim.net.cloud && sim.net.cloud.vpcs[p.cloud.vpc] ? (function (P) { const ip = function (n) { const i = inst14(sim, n); return i ? i : { ip: "?", pub: null }; }, w = ip(P.web), d = ip(P.db);
+      return ["The cloud (the ticket system)", "Rafiki's account with " + P.provider + " (" + P.region + "), driven with cloudctl on the file server (SSH as " + p.srv.user + ") · the VPC " + P.vpc + " on " + P.cidr + ": " + P.pub.name + " " + P.pub.cidr + " (the web front's) and " + P.priv.name + " " + P.priv.cidr + " (the database's) · route tables: " + P.rtPub + " for " + P.pub.name + " (the internet, 0.0.0.0/0, to the internet gateway " + P.igw + "; the campus, " + P.campus + ", to the VPN gateway " + P.vgw + ") and " + P.rtPriv + " for " + P.priv.name + " (the campus to " + P.vgw + " only: no way to the internet) · security groups: " + P.sgWeb + " (HTTPS from anywhere; SSH from the campus) and " + P.sgDb + " (the database's port, " + P.dbPort + ", from " + P.sgWeb + " only; SSH from the campus) · the servers " + P.web + " (" + w.ip + ", public " + (w.pub || "none") + ") and " + P.db + " (" + d.ip + ", no public address): SSH with the network team's key only, never a password · the VPN " + P.vpn + " to the edge router's Tunnel1"]; })(p.cloud) : null,
+    p.dc && sim && sim.d.spine1 && !sim.d.spine1.boxed ? (function (P) { const sw = ["spine1", "spine2", "leaf1", "leaf2", "leaf3"];
+      return ["The data hall (spine and leaf)", "in HQ's basement · by SSH from a desk PC: " + sw.map(function (id) { return P.sw[id].host + " " + dcAddr(p, id); }).join(" · ") + " (each leaf at its servers' gateway, each spine at its end of its link to leaf switch 1) · each leaf's port " + P.up[0] + " to spine switch 1 and port " + P.up[1] + " to spine switch 2; each spine's ports 1, 2 and 3 to leaf switches 1, 2 and 3 · every fabric link routed on a /30 of " + P.fabric.block + "/24, in OSPF area " + P.area + ", at the default MTU (1500) at both ends and OSPF's own cost: two equal paths from every leaf, so either spine can be taken out · the border: leaf switch 1's port " + P.border.bp + " to core switch 1's port " + P.border.ap + " · the VM hosts: " + P.srv.map(function (S) { return S.name + " " + S.ip + " on leaf switch " + S.leaf.slice(4) + " (gateway " + S.gw + ")"; }).join(", ")]; })(p.dc) : null,
+    p.ra ? ["Remote access (the field laptops)", "the secure client to " + p.ra.pub + ", group " + p.ra.alias + " · technicians " + p.ra.techs.map(function (t) { return t.user + " (password " + t.pw + ")"; }).join(", ") + " · on the firewall: the pool " + p.ra.pool + ", " + p.ra.start + " to " + p.ra.end + " (" + p.ra.net + "/24, a network of its own) · group policy " + p.ra.gp + ": split tunnel, only the campus's block (" + p.fw.campus + "/16, the list " + p.ra.split + ") through the tunnel, everything else straight out · tunnel group " + p.ra.tg] : null,
+    p.vpn ? ["The branch's VPN", "IPsec between the edge router (" + p.vpn.hqSrc + ", " + p.vpn.hqPub + ") and the branch router (" + p.vpn.C.port + ", " + p.vpn.C.ours + " on the branch's own fibre) · " + p.vpn.tunIf + ": " + p.vpn.tun.hq + " at HQ, " + p.vpn.tun.br + " at the branch, mask " + p.vpn.tun.mask + ", in OSPF as the leased line's backup · IKE policy " + p.vpn.policy + ": AES 256, SHA-256, pre-shared key " + p.vpn.key + ", group " + p.vpn.group + " · transform set " + p.vpn.ts + ": esp-aes 256, esp-sha256-hmac, in profile " + p.vpn.prof + " · the branch reaches HQ's public address by a host route out its fibre, so the tunnel never rides the leased line"] : null,
+    p.shop ? ["The repair shop (" + p.shop.name + ")", p.shop.host + " · by SSH at " + p.shop.lan.gw + " from the shop's counter PC, or at " + p.shop.link.shop + " · its own logins, from its old contractor's handover sheet: user " + p.shop.user + ", password " + p.shop.userPw + ", enable secret " + p.shop.secret + ", console password " + p.shop.console + " · EIGRP, autonomous system " + p.shop.as + ", joined to OSPF at the branch router, which redistributes each into the other (into EIGRP at the network team's seed metric) · the run through the wall: the branch " + p.shop.brPort + " " + p.shop.link.br + ", the shop " + p.shop.shopPort + " " + p.shop.link.shop + " · the counter PC on the shop's network " + p.shop.lan.net + "/24, its address from the shop router · the old VPN box (" + p.shop.lan.vpn + ") went back with the cancelled line"] : null,
+    p.bgp ? ["The internet edge (BGP)", "the edge router in AS " + p.bgp.as + " · Provider A, " + p.bgp.A.name + ": AS " + p.bgp.A.as + ", its end " + p.bgp.A.peer + ", ours " + p.bgp.A.ours + " on " + p.bgp.A.port + ", preferred (weight " + p.bgp.weight + ") · Provider B, " + p.bgp.B.name + ": AS " + p.bgp.B.as + ", its end " + p.bgp.B.peer + ", ours " + p.bgp.B.ours + " on " + p.bgp.B.port + ", the backup · our public block " + p.bgp.block.net + "/29 advertised to both · each provider sends a default route"] : null,
+    p.mon ? ["Monitoring (SNMPv3)", "user " + p.mon.user + " in group " + p.mon.group + " (v3, encryption required) on every switch and router · authentication SHA, passphrase " + p.mon.authPw + " · privacy AES 128, passphrase " + p.mon.privPw + " · polled from the file server (snmpget, snmpwalk at authPriv); informs to the file server"] : null
+  ].filter(Boolean));
+}
+
+/* ---------------------------------------------------------------- EN-01 */
+/* Friday afternoon a contractor "tidied" one switch's configuration from the installer's 2019 template, and saved it. Either the template's
+   log host came back with it, the old log server's address (retired last year: nothing has answered there since), in place of the file
+   server's; or the contractor turned the logging down to warnings to "cut the noise", and a configuration change is only a notification, so
+   nothing the switch logs reaches the file server now. Every other device still logs. The fix: logging host the file server's address alone,
+   at the default level (informational) or finer, saved; then a line from the switch arriving at the file server. */
+const LOG_SW = ["acc1", "acc2", "acc3", "acc4", "anxa"];   /* the switches whose log lines come from the address the records give them (their management address): a distribution or core switch sends from whichever of its addresses faces the server */
+const SEVN = ["emergencies", "alerts", "critical", "errors", "warnings", "notifications", "informational", "debugging"];
+const swHost = function (p, id) { return id === "anxc" ? p.annex.core.host : id === "anxa" ? p.annex.acc.host : p.sw[id].host; };
+const logLines = function (sim, src) { return ((sim.d.fsrv.lx && sim.d.fsrv.lx.syslog) || []).filter(function (l) { return l.split(" ")[3] === src; }); };
+const trapLv = function (c) { return c.logTrap == null ? 6 : c.logTrap; };
+const EN01 = {
+  id: "EN-01", n: "01", level: 5, site: "hq", tier: "common", title: "One switch silent in the network's log since Friday", priority: 3, due: "4 h",
+  kinds: ["host", "trap"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, r = rng(hash("EN-01:" + seed)), kind = r.pick(EN01.kinds), dev = r.pick(LOG_SW), fs = p.srv.fsrv.ip;
+    const old = p.srv.fsrv.ip.replace(/\.\d+$/, ".9"), src = SV.pathFrom(sim, dev, fs).src;
+    onGear(sim, dev, ["configure terminal"].concat(kind === "host" ? ["no logging host " + fs, "logging host " + old] : ["logging trap warnings"], ["end", "copy running-config startup-config", ""]));
+    freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, dev: dev, swName: name(sim, dev), host: swHost(p, dev), addr: entAddr(p, dev), src: src, old: old, fs: fs, seen: logLines(sim, src) } };
+  },
+  brief(v) {
+    return { quote: v.kind === "host"
+      ? "Since Friday afternoon the file server's log has had nothing from " + v.swName + ". Every other switch and the router still log there. On Friday a contractor tidied that switch's configuration from the installer's old template, and he says nothing he changed touches the network: everybody behind it has worked all weekend."
+      : "Since Friday afternoon the file server's log has had nothing from " + v.swName + ". Every other switch and the router still log there. On Friday a contractor tidied that switch's configuration; he says it was logging far too much, and he cut the noise. Everybody behind it has worked all weekend." };
+  },
+  mason: "A log line has two ends: the device that sends it and the server that keeps it. Find out which end stopped, then ask that end what it was told.",
+  affected: function () { return "fsrv"; },
+  options(v) {
+    const s = v.swName, host = { id: "host", text: "The tidy-up sent " + s + "'s log lines to the old log server's address, where nothing has listened since it was retired" }, trap = { id: "trap", text: "The tidy-up turned " + s + "'s logging down to warnings and worse, and a configuration change is only a notification, so nothing it logs now is sent" };
+    return [
+      Object.assign({}, v.kind === "host" ? host : trap, { id: "right", right: true }),
+      v.kind === "host" ? Object.assign({ why: "show logging on " + s + " says its trap logging level is informational, the default: notifications are sent. It's where they're sent that's changed: Logging to " + v.old + "." }, trap)
+        : Object.assign({ why: "show logging on " + s + " still says Logging to " + v.fs + ", the file server. It's the trap logging level, warnings, that stops a notification going." }, host),
+      { id: "rsyslog", text: "rsyslog on the file server stopped taking log lines from the network", why: "Every other switch's lines and the router's still arrive: grep the file server's log for another device's address." },
+      { id: "clock", text: s.charAt(0).toUpperCase() + s.slice(1) + " lost its time from the file server, so its lines are filed under 1993 where nobody looks", why: "The file server writes each line under the time it got it, and grep by the switch's address finds nothing new at all. show ntp status on " + s + " is synchronized to the file server." },
+      { id: "reach", text: s.charAt(0).toUpperCase() + s.slice(1) + " can no longer reach the file server", why: "Its SNMP informs still reach the file server (snmptrapd writes each into the same log, with the switch's address in it), and it keeps its time from the file server: the way between them is there." },
+      { id: "buffer", text: s.charAt(0).toUpperCase() + s.slice(1) + "'s log buffer filled up, so it stopped logging", why: "show logging on " + s + " lists the newest lines in its buffer: the buffer keeps the latest and drops the oldest, and sending a line to a log host doesn't depend on it." }
+    ];
+  },
+  rung1(v) { return "Compare the two ends: on the file server, grep /var/log/syslog for " + v.swName + "'s address (the records have it), and for another switch's. Then SSH to " + v.swName + ": show logging."; },
+  rung2() { return "A device sends a log line to each log host it's given, and only lines as severe as its trap level or more: both are in its own configuration, and show logging says them. The line logged for a change to the configuration is at level 5, notifications."; },
+  fixHints(v) { return ["show logging on " + v.swName + ": where it sends its lines, and from what level.", "The records: every device logs to the file server, at the default level, informational.", "Leaving configuration mode is a line logged: once it's right, look for that line on the file server. Then save."]; },
+  /* the fault shows: the switch sends nothing to the file server, everything else still does */
+  exhibits(sim, v) { const sw = sim.d[v.dev].sw; return (v.kind === "host" ? (sw.logHosts || []).indexOf(v.fs) < 0 : trapLv(sw) < 5) && !!v.src && online(sim, "sd1"); },
+  /* as the records have it, running and saved: the file server its one log host, notifications sent */
+  logRight(c, v) { return !!c && (c.logHosts || []).length === 1 && c.logHosts[0] === v.fs && trapLv(c) >= 5; },
+  arrived(sim, v) { return logLines(sim, v.src).some(function (l) { return v.seen.indexOf(l) < 0; }); },
+  fixed(sim, v) { const sw = sim.d[v.dev].sw; return EN01.logRight(sw, v) && EN01.logRight(sw.startup, v) && EN01.arrived(sim, v); },
+  partial(v, sim) {
+    const sw = sim.d[v.dev].sw;
+    if ((sw.logHosts || []).indexOf(v.old) >= 0) return "Its lines reach the file server again, but " + v.swName + " still sends every one to the old log server's address as well, where nothing listens: the records have one log host, the file server.";
+    if (!EN01.logRight(sw.startup, v)) return "Its lines reach the file server again, but " + v.swName + "'s saved configuration still has the tidy-up's logging: after a reload it goes silent again.";
+    return "It works, but not the way the records have it.";
+  },
+  /* a line from the switch on the file server that wasn't there when the ticket opened: the student's own look at the log */
+  proves(f, sim, v) { const o = srvOut(f); return !!o && o.split("\n").some(function (l) { return l.split(" ")[3] === v.src && v.seen.indexOf(l) < 0; }); },
+  proofText: "a new line from the switch, seen in the file server's log",
+  evidence: [
+    { id: "srv", test: function (f, v) { const o = srvOut(f); return !!o && /syslog/.test(f.line || "") && (f.line || "").indexOf(v.src) >= 0 && !o.split("\n").some(function (l) { return l.split(" ")[3] === v.src && v.seen.indexOf(l) < 0; }); }, text: function (f, v) { return "grep on the file server: nothing new logged by " + v.swName + " (" + v.src + ") since Friday" + (srvOut(f).indexOf("snmptrapd") >= 0 ? ", though its SNMP informs still arrive" : ""); } },
+    { id: "others", test: function (f, v) { const o = srvOut(f); return !!o && /syslog/.test(f.line || "") && o.split("\n").some(function (l) { const a = l.split(" ")[3]; return a && a !== v.src && /^\d+\./.test(a); }); }, text: function () { return "the file server's log: lines from the other devices still arriving"; } },
+    { id: "show", test: function (f, v) { const o = devOut(f); return f.on === v.dev && /Trap logging: level/.test(o); }, text: function (f, v) { return v.kind === "host" ? "show logging on " + v.swName + ": Logging to " + v.old + ", not the file server" : "show logging on " + v.swName + ": Trap logging: level warnings"; } },
+    { id: "run", test: function (f, v) { const o = devOut(f); return f.on === v.dev && (v.kind === "host" ? o.indexOf("logging host " + v.old) >= 0 : /logging trap warnings/.test(o)); }, text: function (f, v) { return v.kind === "host" ? "show running-config on " + v.swName + ": logging host " + v.old : "show running-config on " + v.swName + ": logging trap warnings"; } }
+  ],
+  summary(v) {
+    return v.kind === "host"
+      ? { cause: "The installer's 2019 template sent logs to the old log server, " + v.old + ", retired last year. The contractor's tidy-up put that line back on " + v.swName + " in place of the file server's, and saved it: every line the switch logged went to an address where nothing listens.", fix: "On " + v.swName + ": no logging host " + v.old + ", logging host " + v.fs + ". Leaving configuration mode logged a line, and it arrived in the file server's log. Saved." }
+      : { cause: "The contractor set " + v.swName + "'s logging trap to warnings, to cut the noise, and saved it. A log host gets only lines as severe as the trap level or more, and a configuration change is a notification (level 5), less severe than a warning (4): nothing the switch logged was sent.", fix: "On " + v.swName + ": logging trap informational (or no logging trap: informational is the default). Leaving configuration mode logged a line, and it arrived in the file server's log. Saved." };
+  }
+};
+
+export const ENTERPRISE_TICKETS = [EN01];
+export const ENTERPRISE_COMING = [];

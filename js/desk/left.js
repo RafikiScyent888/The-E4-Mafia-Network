@@ -80,6 +80,10 @@ export function renderShelves(host, ctx) {
       if (isOpen(3)) ctx.list.filter(function (t) { return t.level === 3; }).forEach(function (t) { ol.appendChild(el("li", null, ticketButton(ctx, t))); });
       ol.appendChild(el("li", { class: "tier" }, "Campus" + (isOpen(4) ? "" : " · locked until the small business is finished")));
       if (isOpen(4)) ctx.list.filter(function (t) { return t.level === 4; }).forEach(function (t) { ol.appendChild(el("li", null, ticketButton(ctx, t))); });
+      if (ctx.list.some(function (t) { return t.level === 5; })) {   /* the enterprise's shelf, once its first ticket is built */
+        ol.appendChild(el("li", { class: "tier" }, "Enterprise" + (isOpen(5) ? "" : " · locked until the campus is finished")));
+        if (isOpen(5)) ctx.list.filter(function (t) { return t.level === 5; }).forEach(function (t) { ol.appendChild(el("li", null, ticketButton(ctx, t))); });
+      }
       ol.appendChild(el("li", { class: "tier" }, "From the Network-Sims"));
       ["Network Troubleshooting", "Routing Table Troubleshooting", "STP Troubleshooting", "Switch CLI Output Analysis"].forEach(function (n) { ol.appendChild(el("li", null, el("button", { type: "button", "aria-disabled": "true" }, el("span", { class: "num" }, "·"), el("span", { class: "what" }, n), el("span", { class: "st" }, "Network-Sims · at a later level")))); });
     } else {
@@ -90,6 +94,7 @@ export function renderShelves(host, ctx) {
   });
 }
 
+const ENT_AT = { shop: "branch" };   /* the repair shop sits under the branches on the map */
 const SITES = [
   { id: "ispA", icon: "cloud", name: "Provider A", sub: "BGP", level: "Level 5 · Enterprise", topo: "The internet edge", obj: ["BGP to two providers", "Public vs private addressing", "Anycast DNS"], links: "BGP with HQ, and the internet for the client homes." },
   { id: "homes", icon: "router", name: "Client homes", sub: "Maple Street", level: "Level 1 · Home", topo: "Star round the home router, plus wireless mesh", obj: ["SOHO addressing: DHCP, APIPA, private ranges", "Wi-Fi: channels, bands, security", "Cabling and connectors; the cable tester", "Troubleshooting method, ping, ipconfig"], links: "The provider only. Nothing else on the map needs to reach a client's home.", open: true },
@@ -138,13 +143,21 @@ export function renderMap(host, ctx) {
   dl.appendChild(el("dt", null, "Teaches")); const ul = el("ul"); s.obj.forEach(function (o) { ul.appendChild(el("li", null, o)); }); dl.appendChild(el("dd", null, ul));
   dl.appendChild(el("dt", null, "Connects to")); dl.appendChild(el("dd", null, s.links));
   card.appendChild(dl);
+  /* the enterprise's tickets at this site: each carries where it happens (HQ's at Rafiki HQ, the branch's and the shop's at the branches) */
+  const entHere = isOpen(5) ? ctx.list.filter(function (t) { return t.level === 5 && (ENT_AT[t.site] || t.site) === s.id; }) : [];
   if (s.open || (s.id === "dental" && isOpen(2)) || (s.id === "bakery" && isOpen(3)) || ((s.id === "hq" || s.id === "annex") && isOpen(4))) {
     const lv = s.open ? 1 : s.id === "dental" ? 2 : s.id === "bakery" ? 3 : 4;
     card.appendChild(el("p", { class: "lvl", style: "margin-top:10px" }, ["Tickets at the client homes", "Tickets at the small office", "Tickets at the small business", "Tickets at Rafiki HQ and the Training Annex"][lv - 1]));
     const tl = el("ul", { class: "tickets" });
     ctx.list.filter(function (t) { return t.level === lv; }).forEach(function (t) { tl.appendChild(el("li", null, ticketButton(ctx, t))); });
     card.appendChild(tl);
-  } else card.appendChild(el("p", { class: "later" }, "Opens at " + s.level.split(" · ")[0] + "."));
+  } else if (!entHere.length) card.appendChild(el("p", { class: "later" }, s.level.indexOf("Level 5") === 0 && isOpen(5) ? "No enterprise tickets here yet." : "Opens at " + s.level.split(" · ")[0] + "."));
+  if (entHere.length) {
+    card.appendChild(el("p", { class: "lvl", style: "margin-top:10px" }, "Enterprise tickets here"));
+    const tl = el("ul", { class: "tickets" });
+    entHere.forEach(function (t) { tl.appendChild(el("li", null, ticketButton(ctx, t))); });
+    card.appendChild(tl);
+  }
   host.appendChild(card);
   const fix = function () { const lb = svg.querySelectorAll(".pl1, .pl2"); svg.querySelectorAll(".lpbg").forEach(function (r) { r.remove(); }); lb.forEach(function (t) { let b; try { b = t.getBBox(); } catch (e) { return; } const r = document.createElementNS(NSV, "rect"); r.setAttribute("x", b.x - 4); r.setAttribute("y", b.y - 2); r.setAttribute("width", b.width + 8); r.setAttribute("height", b.height + 4); r.setAttribute("rx", 3); r.setAttribute("class", "lpbg"); t.parentNode.insertBefore(r, t); }); };
   fix(); ctx.onReplate(fix);

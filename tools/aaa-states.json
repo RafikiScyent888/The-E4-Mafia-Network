@@ -2597,5 +2597,53 @@
   "page": "build.html",
   "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J10',true,4242); const J=c.T, p=J.v.plan, P=p.dc, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); const L2=P.links.find(l=>l.a==='spine1'&&l.b==='leaf2'), S2=P.links.find(l=>l.a==='spine2'&&l.b==='leaf2'); A.forEach(a=>c.act(a)); c.check(); document.querySelector('#vPhy').click(); on('spine1','Physical');",
   "wait": "document.fonts.status === 'loaded'"
+ },
+ {
+  "name": "enterprise tickets: EN-01 the card with Rafiki's records (the firewall, time and logs), the logical diagram",
+  "page": "index.html",
+  "ticket": "EN-01",
+  "seed": 11,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-01'); const v=c.T.v, P=v.plan, F=P.srv; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); document.getElementById('tk').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-01 over SSH to the file server: grep and tail of its log",
+  "page": "index.html",
+  "ticket": "EN-01",
+  "seed": 2025,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-01'); const v=c.T.v, P=v.plan, F=P.srv; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt'); ['ssh '+F.user+'@'+F.fsrv.ip,F.pw,'grep '+v.src+' /var/log/syslog','tail -n 12 /var/log/syslog'].forEach(k); document.querySelector('.side').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-01 show logging on the switch over SSH, the floor plan, Mason's third rung",
+  "page": "index.html",
+  "ticket": "EN-01",
+  "seed": 1,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-01'); const v=c.T.v, P=v.plan, F=P.srv; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); document.getElementById('vPhy').click(); document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt'); ['ssh '+P.user+'@'+v.addr,P.userPw,'enable',P.secret,'show logging'].forEach(k); const w=c.T.opts.filter(o=>!o.right).map(o=>o.id); w.slice(0,4).forEach(x=>c.guess(x)); c.resetBoard(); c.guess(w[4]); document.getElementById('board').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-01 solved, the summary",
+  "page": "index.html",
+  "ticket": "EN-01",
+  "seed": 3,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-01'); const v=c.T.v, P=v.plan, F=P.srv; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); c.guess('right'); document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt'); ['ssh '+P.user+'@'+v.addr,P.userPw,'enable',P.secret,'configure terminal'].concat(v.kind==='host'?['no logging host '+v.old,'logging host '+v.fs]:['logging trap informational'],['end','copy running-config startup-config','','exit','ssh '+F.user+'@'+F.fsrv.ip,F.pw,'grep '+v.src+' /var/log/syslog','exit']).forEach(k); document.getElementById('board').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-01 on the service map, Rafiki HQ's card with the campus's tickets and the enterprise's",
+  "page": "service-map.html",
+  "ticket": "EN-01",
+  "seed": 6,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); window.__e4.go('EN-01'); document.querySelector('[data-site=hq]').dispatchEvent(new MouseEvent('click',{bubbles:true})); document.getElementById('card').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-01 on the lab bench, the troubleshooting shelf with Enterprise",
+  "page": "lab-bench.html",
+  "ticket": "EN-01",
+  "seed": 6,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); window.__e4.go('EN-01'); const t=document.querySelector('#left [data-t=\"EN-01\"]'); if (t) t.scrollIntoView();"
+ },
+ {
+  "name": "levels: desk, the campus finished, the enterprise's queue (EN-01, more tickets on the way, its work orders)",
+  "page": "index.html",
+  "setup": "(async()=>{const L=await import('./js/desk/levels.js'); localStorage.setItem('e4-network-v1', JSON.stringify({t:{}, solved:Object.fromEntries(L.LEVELS.slice(0,4).flatMap(x=>x.tickets).map(id=>[id,1]))})); localStorage.setItem('e4-build-v1', JSON.stringify({j:{}, done:Object.fromEntries(L.LEVELS.slice(0,4).flatMap(x=>x.jobs).map(id=>[id,1]))})); window.__e4.go('HOME-01');})()",
+  "after": "document.querySelector('#left [data-level=\"5\"]').click()"
  }
 ]

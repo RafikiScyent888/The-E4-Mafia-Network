@@ -693,5 +693,69 @@ const EN08 = {
   }
 };
 
-export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08];
+/* ---------------------------------------------------------------- EN-09 */
+/* Provider B's bill: all our traffic has left through the backup since Friday. The edge router prefers Provider A by weight (200 on A's
+   neighbour, EN-J5); with equal weights the tie goes on down BGP's list to the lower router ID, Provider B's. On Friday a contractor
+   "tested the failover": he took A's weight off and never put it back, or moved it to B's neighbour, or gave B a weight above A's (300).
+   Saved each time. The internet works, through the provider that bills by the gigabyte. The fix: the weights as the records have them,
+   saved; then a trace out through Provider A. */
+const EN09 = {
+  id: "EN-09", n: "09", level: 5, site: "ispA", tier: "common", title: "Provider B's bill tripled: everything leaves through the backup", priority: 2, due: "1 day",
+  kinds: ["removed", "moved", "higher"],
+  build(seed) {
+    const B = settled(seed), sim = B.sim, p = B.plan, G = p.bgp, r = rng(hash("EN-09:" + seed)), kind = r.pick(EN09.kinds), at = p.fw.out.edgeIp, bgp0 = JSON.stringify(sim.d.edge.sw.bgp);
+    const lines = ["router bgp " + G.as].concat(kind === "removed" ? ["no neighbor " + G.A.peer + " weight " + G.weight] : kind === "moved" ? ["no neighbor " + G.A.peer + " weight " + G.weight, "neighbor " + G.B.peer + " weight " + G.weight] : ["neighbor " + G.B.peer + " weight 300"]);
+    const run = function (l) { exec(sim, "sd1", l); };
+    ["ssh " + p.user + "@" + at, p.userPw, "enable", p.secret, "configure terminal"].concat(lines, ["end", "clear ip bgp *", "copy running-config startup-config", "", "exit"]).forEach(run);
+    sim.bump(); freeze(sim);
+    return { sim: sim, v: { kind: kind, plan: p, G: G, at: at, bgp0: bgp0 } };
+  },
+  brief(v) { return { quote: "Provider B's (" + v.G.B.name + ") bill for November is three times last month's, and they say all our traffic has gone through them since Friday evening. B is our backup, paid by the gigabyte; A carries us at a flat rate. Nothing's down. On Friday our contractor tested that we'd fail over to B, and says he put everything back afterwards." }; },
+  mason: "Two providers, two default routes, and the router keeps one. Find out which it keeps now, then why: BGP goes down its list in order until something differs.",
+  affected: function () { return "sd1"; },
+  options(v) {
+    const all = {
+      removed: { id: "removed", text: "Provider A's weight was taken off, so the two routes tie on weight and the tie goes to Provider B" },
+      moved: { id: "moved", text: "The weight that makes Provider A preferred was moved to Provider B's neighbour" },
+      higher: { id: "higher", text: "Provider B's neighbour was given a weight higher than Provider A's" }
+    };
+    const why = {
+      removed: "show ip bgp on the edge router still lists a weight on one of the two default routes: they don't tie on weight.",
+      moved: v.kind === "removed" ? "Neither provider's route carries the weight now: show ip bgp lists both default routes at weight 0." : "show ip bgp: Provider A's route still carries its weight of " + v.G.weight + "; B's carries a higher one.",
+      higher: v.kind === "removed" ? "Neither provider's route carries a weight: show ip bgp lists both default routes at weight 0." : "Provider A's route carries no weight at all now: show ip bgp lists it at 0, and B's at " + v.G.weight + ", the weight A used to have."
+    };
+    return [Object.assign({}, all[v.kind], { id: "right", right: true })].concat(EN09.kinds.filter(function (k) { return k !== v.kind; }).map(function (k) { return Object.assign({ why: why[k] }, all[k]); }), [
+      { id: "adown", text: "Provider A's session went down, so the edge router fell back to B", why: "show ip bgp summary on the edge router: Provider A's session is established and sends its default route." },
+      { id: "ospf", text: "The edge router's default route into OSPF now comes from Provider B's line", why: "OSPF hands on whatever default the edge router itself uses: the choice between the providers is made in the edge router's BGP, not in OSPF." },
+      { id: "nat", text: "The edge router's translation sends everything out of Provider B's port", why: "Translation follows the route: show ip route on the edge router sends the default to Provider B before anything is translated." }
+    ]);
+  },
+  rung1(v) { return "From a desk: tracert -d to an internet address, and which provider's address comes after the edge router. Then SSH to the edge router: show ip bgp (the Weight column), and show running-config | section bgp, against the records."; },
+  rung2() { return "BGP keeps one best path, chosen in order: the highest weight, then the highest local preference, the shortest AS path, and on down the list, the last tie going to the lower router ID. Weight is local to the router and set per neighbour."; },
+  fixHints(v) { return ["show ip bgp on the edge router: which default route is best (>), and the weights.", "The records: Provider A preferred by its weight; Provider B the backup.", "Put the weights back as the records have them, and save."]; },
+  nbrRight(c, v) { return EN08.nbrRight(c, v); },
+  viaA(sim, v, dev, ip) { const r = sim.route(dev || "sd1", ip || "8.8.8.8"); return !!r && !r.fail && (r.hops || []).indexOf(v.G.A.peer) >= 0; },
+  exhibits(sim, v) { return !EN09.viaA(sim, v) && EN08.established(sim, Object.assign({}, v, { G: v.G })); },
+  fixed(sim, v) { const sw = sim.d.edge.sw; return EN09.nbrRight(sw, v) && EN09.nbrRight(sw.startup, v) && EN09.viaA(sim, v); },
+  partial(v, sim) {
+    const sw = sim.d.edge.sw;
+    if (!EN09.nbrRight(sw, v)) return "Traffic leaves through Provider A again, but the edge router's weights aren't as the records have them: " + v.G.weight + " on A's neighbour, none on B's.";
+    if (!EN09.nbrRight(sw.startup, v)) return "Traffic leaves through Provider A again, but the edge router's saved configuration still has Friday's weights: after a reload it's all back on B.";
+    return "It works, but not the way the records have it.";
+  },
+  /* a trace from a desk to the internet out through Provider A */
+  proves(f, sim, v) { return f.cmd === "tracert" && f.ok === true && sim.d[f.dev] && sim.d[f.dev].kind !== "server" && EN09.viaA(sim, v, f.dev, f.target); },
+  proofText: "a trace from a desk to the internet, out through Provider A",
+  evidence: [
+    { id: "trace", test: function (f, v, sim) { return f.cmd === "tracert" && f.ok === true && !EN09.viaA(sim, v, f.dev, f.target); }, text: function (f, v) { return "tracert from a desk to the internet: out through Provider B (" + v.G.B.peer + ")"; } },
+    { id: "best", test: function (f, v) { return f.on === "edge" && /Network\s+Next Hop/.test(devOut(f)); }, text: function (f, v) { return { removed: "show ip bgp on the edge router: both default routes at weight 0, B's best", moved: "show ip bgp on the edge router: B's default route at weight " + v.G.weight + ", best; A's at 0", higher: "show ip bgp on the edge router: B's default route at weight 300, best; A's at " + v.G.weight }[v.kind]; } },
+    { id: "cfg", test: function (f, v) { return f.on === "edge" && /router bgp/.test(devOut(f)); }, text: function (f, v) { return { removed: "the edge router's BGP: no weight on either neighbour", moved: "the edge router's BGP: neighbor " + v.G.B.peer + " weight " + v.G.weight, higher: "the edge router's BGP: neighbor " + v.G.B.peer + " weight 300" }[v.kind]; } }
+  ],
+  summary(v) {
+    const how = { removed: "took Provider A's weight off (no neighbor " + v.G.A.peer + " weight " + v.G.weight + ") and never put it back: with the weights tied, BGP went on down its list to the lower router ID, Provider B's", moved: "moved the weight to Provider B's neighbour", higher: "gave Provider B's neighbour weight 300, above A's " + v.G.weight };
+    return { cause: "On Friday our contractor, testing the failover, " + how[v.kind] + ", and saved it. BGP kept B's default route as the best, so everything left through the provider that bills by the gigabyte.", fix: "On the edge router: router bgp " + v.G.as + ", " + { removed: "neighbor " + v.G.A.peer + " weight " + v.G.weight, moved: "no neighbor " + v.G.B.peer + " weight " + v.G.weight + ", neighbor " + v.G.A.peer + " weight " + v.G.weight, higher: "no neighbor " + v.G.B.peer + " weight 300" }[v.kind] + ", saved (and clear ip bgp * so the new weights are used). tracert from a desk: out through Provider A." };
+  }
+};
+
+export const ENTERPRISE_TICKETS = [EN01, EN02, EN03, EN04, EN05, EN06, EN07, EN08, EN09];
 export const ENTERPRISE_COMING = [];

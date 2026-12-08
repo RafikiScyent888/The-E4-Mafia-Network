@@ -2799,5 +2799,26 @@
   "ticket": "EN-08",
   "seed": 6100,
   "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-08'); const v=c.T.v, P=v.plan, G=v.G; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt'); c.guess('right'); ['ssh '+P.user+'@'+v.at,P.userPw,'enable',P.secret,'configure terminal','router bgp '+G.as,'no neighbor '+G.B.peer+' shutdown','end','copy running-config startup-config','','show ip bgp summary','exit'].forEach(k); document.getElementById('board').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-09 a desk's trace out through Provider B, show ip bgp on the edge router",
+  "page": "index.html",
+  "ticket": "EN-09",
+  "seed": 6100,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-09'); const v=c.T.v, P=v.plan, G=v.G; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt'); ['tracert -d 8.8.8.8','ssh '+P.user+'@'+v.at,P.userPw,'enable',P.secret,'show ip bgp'].forEach(k); document.querySelector('.side').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-09 Mason's third rung, the map's Provider A",
+  "page": "service-map.html",
+  "ticket": "EN-09",
+  "seed": 14019,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-09'); const v=c.T.v, P=v.plan, G=v.G; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt'); const w=c.T.opts.filter(o=>!o.right).map(o=>o.id); w.slice(0,4).forEach(x=>c.guess(x)); c.resetBoard(); c.guess(w[4]); document.querySelector('[data-site=ispA]').dispatchEvent(new MouseEvent('click',{bubbles:true})); document.getElementById('card').scrollIntoView();"
+ },
+ {
+  "name": "enterprise tickets: EN-09 solved, the summary",
+  "page": "index.html",
+  "ticket": "EN-09",
+  "seed": 6102,
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4; c.go('EN-09'); const v=c.T.v, P=v.plan, G=v.G; const k=(x)=>{const i=document.querySelector('.term .cmdin'); i.value=x; i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); document.querySelector('#devtabs [data-d=sd1]').click(); tab('Command Prompt'); c.guess('right'); ['ssh '+P.user+'@'+v.at,P.userPw,'enable',P.secret,'configure terminal','router bgp '+G.as,'no neighbor '+G.B.peer+' weight 300','end','clear ip bgp *','copy running-config startup-config','','exit','tracert -d 8.8.8.8'].forEach(k); document.getElementById('board').scrollIntoView();"
  }
 ]

@@ -831,3 +831,80 @@ test("EN-08: the brief and every hint never name the right answer, a password, t
     }
   }
 });
+
+const EN09 = ENTERPRISE_TICKETS.find((d) => d.id === "EN-09");
+const fix09 = (T, save) => { const G = T.v.G; return onEdge(T, ["configure terminal", "router bgp " + G.as].concat(T.v.kind === "removed" ? ["neighbor " + G.A.peer + " weight " + G.weight] : T.v.kind === "moved" ? ["no neighbor " + G.B.peer + " weight " + G.weight, "neighbor " + G.A.peer + " weight " + G.weight] : ["no neighbor " + G.B.peer + " weight 300"], ["end", "clear ip bgp *"]), save !== false); };
+const trace09 = (dev) => [on(dev || "sd1")("tracert -d 8.8.8.8")];
+
+test("EN-09: the fault shows: a desk's trace to the internet leaves through Provider B; show ip bgp on the edge router says why; Provider A's session is up", () => {
+  for (const s of seedsOf(EN09)) {
+    const T = E.open(EN09, s), v = T.v, G = v.G;
+    assert.equal(T.seed, s, s + " opens on the enterprise asked for (" + v.kind + ")"); assert.ok(EN09.exhibits(T.sim, v));
+    assert.match(out(T, trace09()), new RegExp("\\s" + G.B.peer.replace(/\./g, "\\.") + "$", "m"), s + " out through B");
+    const o = out(T, onEdge(T, ["show ip bgp", "show ip bgp summary", "show running-config | section bgp"]));
+    assert.match(o, new RegExp("\\*>\\s+" + G.B.peer.replace(/\./g, "\\.")), s + " B's default route best");
+    assert.match(o, new RegExp(G.A.peer.replace(/\./g, "\\.") + "\\s+4\\s+" + G.A.as + "\\s.*\\s1\\s*$", "m"), s + " A established");
+    const ev = T.evidence.map((e) => e.id); for (const id of ["trace", "best", "cfg"]) assert.ok(ev.indexOf(id) >= 0, s + " the notebook has " + id + " (" + ev.join(" ") + ")");
+  }
+});
+
+test("EN-09: the board is one right answer and five near misses, each with its reason", () => {
+  for (const s of seedsOf(EN09)) {
+    const T = E.open(EN09, s), o = EN09.options(T.v, T.sim);
+    assert.equal(o.length, 6); assert.equal(o.filter((x) => x.right).length, 1); assert.ok(o.filter((x) => !x.right).every((x) => x.why && x.why.length > 30));
+    assert.equal(new Set(o.map((x) => x.id)).size, 6); assert.equal(o.find((x) => x.right).id, "right"); assert.ok(!o.some((x) => !x.right && x.id === T.v.kind));
+  }
+});
+
+test("EN-09: the weights as the records have them, saved, fix it; a desk's trace out through Provider A proves it; a right diagnosis solves it", () => {
+  for (const s of seedsOf(EN09)) {
+    const T = E.open(EN09, s), v = T.v;
+    out(T, trace09()); assert.equal(T.proven, false, s + " a trace through B proves nothing");
+    out(T, fix09(T)); assert.equal(T.fixed, true, s + " fixed (" + v.kind + ")"); assert.equal(T.proven, false);
+    out(T, onEdge(T, ["show ip bgp summary"])); assert.equal(T.proven, false, s + " the summary proves nothing");
+    out(T, [on("sd1")("tracert -d " + v.G.B.peer)]); assert.equal(T.proven, false, s + " a trace to Provider B's own address goes by B: it proves nothing");
+    out(T, trace09("fin")); assert.equal(T.proven, true, s + " a desk's trace out through A proves it");
+    E.guess(T, "right"); assert.equal(T.solved, true);
+    assert.ok(EN09.summary(v).cause.length > 60 && EN09.summary(v).fix.length > 40);
+  }
+});
+
+test("EN-09: the tempting wrong fixes don't: the sessions cleared, the edge router reloaded; Provider B shut, A's weight raised over B's, or the fix unsaved, isn't the fix", () => {
+  for (const s of seedsOf(EN09)) {
+    const T = E.open(EN09, s), v = T.v, G = v.G;
+    out(T, onEdge(T, ["clear ip bgp *", "reload", ""])); assert.equal(T.fixed, false, s + " cleared and reloaded"); assert.ok(EN09.exhibits(T.sim, v));
+    const U = E.open(EN09, s); out(U, fix09(U, false)); assert.equal(U.fixed, false, s + " not saved"); out(U, trace09()); assert.equal(U.proven, false); assert.match(U.partial || "", /saved configuration still has/, s + " Mason: not saved");
+    const W = E.open(EN09, s); out(W, onEdge(W, ["configure terminal", "router bgp " + G.as, "neighbor " + G.B.peer + " shutdown", "end"], true)); assert.equal(W.fixed, false, s + " Provider B shut: no backup at all"); out(W, trace09()); assert.equal(W.proven, false); assert.match(W.partial || "", /isn't as the records have it|weights aren't/, s + " Mason: the records' weights");
+    if (v.kind !== "removed") { const X = E.open(EN09, s); out(X, onEdge(X, ["configure terminal", "router bgp " + G.as, "neighbor " + G.A.peer + " weight 500", "end", "clear ip bgp *"], true)); assert.equal(X.fixed, false, s + " A's weight raised over B's"); out(X, trace09()); assert.equal(X.proven, false); assert.match(X.partial || "", /weights aren't as the records have them/, s + " Mason: the records' weights"); }
+  }
+});
+
+test("EN-09: the ladder climbs 0, 0, rung 1, rung 2, then narrows to two after a reset, for ever", () => {
+  const T = E.open(EN09, seeds[0]), wrongs = T.opts.filter((o) => !o.right).map((o) => o.id);
+  assert.equal(E.guess(T, wrongs[0]).rung, 0); assert.equal(E.guess(T, wrongs[1]).rung, 0);
+  assert.equal(E.guess(T, wrongs[2]).rung, 1); assert.equal(E.guess(T, wrongs[3]).rung, 2);
+  E.resetBoard(T); assert.equal(E.guess(T, wrongs[4]).rung, 3);
+  const L = E.live(T); assert.equal(L.length, 2); assert.ok(L.some((o) => o.right)); assert.ok(T.struck.every((x) => x.why));
+});
+
+test("EN-09: a saved ticket replays exactly", () => {
+  for (const s of seedsOf(EN09, 1)) {
+    const T = E.open(EN09, s);
+    for (const a of trace09().concat(fix09(T), trace09())) E.act(T, a);
+    const R = E.restore(EN09, JSON.parse(JSON.stringify(E.save(T))));
+    assert.equal(R.fixed, T.fixed); assert.deepEqual(R.evidence, T.evidence); assert.equal(R.proven, T.proven);
+    assert.equal(JSON.stringify(R.sim.net), JSON.stringify(T.sim.net));
+  }
+});
+
+test("EN-09: the brief and every hint never name the right answer, a password or the fix's command", () => {
+  for (const s of seedsOf(EN09)) {
+    const T = E.open(EN09, s), right = T.opts.find((o) => o.right).text.toLowerCase(), p = T.v.plan;
+    const texts = [EN09.rung1(T.v, T.sim), EN09.rung2(T.v, T.sim), ...EN09.fixHints(T.v, T.sim), EN09.brief(T.v, T.sim).quote, EN09.mason].map((x) => x.toLowerCase());
+    for (const x of texts) {
+      assert.ok(x.indexOf(right) < 0, x);
+      for (const bad of [p.secret, p.console, p.userPw, p.srv.pw].map((b) => b.toLowerCase())) assert.ok(x.indexOf(bad) < 0, "names a password: " + x);
+      for (const cmd of ["neighbor ", " weight 2", " weight 3", "copy running-config", "clear ip bgp"]) assert.ok(x.indexOf(cmd) < 0, "names " + cmd + ": " + x);
+    }
+  }
+});

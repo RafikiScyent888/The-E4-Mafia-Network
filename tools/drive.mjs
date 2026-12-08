@@ -1448,6 +1448,23 @@ Object.assign(PLAN, {
       await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal", "router bgp " + G.as].concat(lines, ["end", "copy running-config startup-config", "", "exit"])) await type(p, l);
     },
     proof: async (p) => { const v = await T(p, () => window.__e4.T.v), ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show ip bgp summary", "exit"]) await type(p, l); }
+  },
+  "EN-09": {
+    look: async (p, v) => {
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); await type(p, "tracert -d 8.8.8.8");
+      check(new RegExp("\\s" + v.G.B.peer.replace(/\./g, "\\.") + "$", "m").test((await term(p)).split("tracert -d").pop()), "EN-09 " + v.kind + ": the service desk PC's trace to the internet leaves through Provider B");
+      const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [];
+      for (const l of ["ssh " + m[1] + "@" + v.at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "show ip bgp"]) await type(p, l);
+      const o = (await term(p)).split("show ip bgp").pop(); await type(p, "exit");
+      check(new RegExp("\\*>\\s+" + v.G.B.peer.replace(/\./g, "\\.")).test(o), "EN-09: show ip bgp on the edge router has Provider B's default route as the best");
+    },
+    wrong: async (p, v) => { const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || []; await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "clear ip bgp *", "exit"]) await type(p, l); },
+    fix: async (p, v) => {
+      const ssh = await rec(p, "Remote logins (SSH)"), sec = await rec(p, "Enable secret"), m = ssh.match(/^user (\S+) · password (\S+)$/) || [], G = v.G, bg = await rec(p, "The internet edge (BGP)"), w = (bg.match(/weight (\d+)/) || [])[1];
+      const lines = v.kind === "removed" ? ["neighbor " + G.A.peer + " weight " + w] : v.kind === "moved" ? ["no neighbor " + G.B.peer + " weight " + w, "neighbor " + G.A.peer + " weight " + w] : ["no neighbor " + G.B.peer + " weight 300"];
+      await dev(p, "sd1"); await tab(p, "Command Prompt"); for (const l of ["ssh " + m[1] + "@" + v.at, m[2], "enable", (sec.match(/^(\S+)/) || [])[1], "configure terminal", "router bgp " + G.as].concat(lines, ["end", "clear ip bgp *", "copy running-config startup-config", "", "exit"])) await type(p, l);
+    },
+    proof: async (p) => { await dev(p, "fin"); await tab(p, "Command Prompt"); await type(p, "tracert -d 8.8.8.8"); }
   }
 });
 for (const [id, plan] of Object.entries(PLAN).filter(([k]) => !process.env.ONLY || k === process.env.ONLY || (process.env.ONLY === "tickets-office" && /^SO-/.test(k)) || (process.env.ONLY === "tickets-business" && /^SB-/.test(k)) || (process.env.ONLY === "tickets-campus" && /^CP-\d/.test(k)) || (process.env.ONLY === "tickets-enterprise" && /^EN-\d/.test(k)))) for (const seed of seedsFor(id)) {

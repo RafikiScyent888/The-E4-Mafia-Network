@@ -332,7 +332,7 @@ function natRule(S, a, off) {
 function ipRoute(S, a, off) {
   if (a.length < 3) return inc; if (!ip4(a[0]) || !isMask(a[1])) return bad;
   const net = a[0], mask = a[1]; if (netOf(net, mask) !== net) return ["%Inconsistent address and mask"];
-  let nh = null, iface = null, used = 1; if (ip4(a[2])) nh = a[2]; else if (/^null0?$/i.test(a[2] || "")) { iface = "Null0"; if (/^null$/i.test(a[2]) && a[3] === "0") used = 2; } else { const f = rtName(a, 2); if (!f || f.err) return bad; iface = f.name; used = f.used; }   /* Null0: the bit bucket (Level 5, work order 5: the route a BGP network statement needs) */
+  let nh = null, iface = null, used = 1; if (ip4(a[2])) nh = a[2]; else if (/^null0?$/i.test(a[2] || "")) { iface = "Null0"; if (/^null$/i.test(a[2]) && a[3] === "0") used = 2; } else { const f = rtName(a, 2) || tunName(a, 2); if (!f || f.err) return bad; iface = f.name; used = f.used; }   /* a tunnel can be the way out too (Level 5, work order 9). Null0: the bit bucket (Level 5, work order 5: the route a BGP network statement needs) */
   /* a distance of its own (1 to 255): a floating static route, believed only while nothing better knows the way (Level 5, work order 4) */
   const dv = a[2 + used]; if (dv != null && (!/^\d+$/.test(dv) || +dv < 1 || +dv > 255)) return bad; const ad = dv != null ? +dv : null;
   const same = function (x) { return x.net === net && x.mask === mask && x.nh === nh && x.iface === iface; };

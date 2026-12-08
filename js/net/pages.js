@@ -28,6 +28,7 @@ export function tabsFor(sim, id) {
     isp: [["about", "About"]],
     server: [["cmd", "Console"]]   /* a rack server's own console, on the rack's keyboard and screen (work order 9) */
   }[k] || [];
+  if (sim.d[id].cloud) return [{ key: "account", title: "Account" }];   /* the cloud (Level 5, work order 9): what the account holds; it's driven from cloudctl on the file server */
   if (sim.d[id].remote) return [["cmd", "Command Prompt"], ["vpn", "Secure client"]].map(function (t) { return { key: t[0], title: t[1] }; });   /* the field laptop, off-site (Level 5, work order 8) */
   return T.filter(function (t) { return (t[0] !== "printers" || !!sim.d[id].printer) && (t[0] !== "browser" || sim.net.site === "business"); }).concat(P).map(function (t) { return { key: t[0], title: t[1] }; });
 }
@@ -331,6 +332,17 @@ export function page(sim, id, key, opts) {
   if (id === "rogue" && key === "admin") {
     const g = x;
     return { kind: "form", form: "rogue", title: "Admin page", values: { dhcpOn: g.dhcp.on }, rows: [["Model", "Home router (old)"], ["LAN address", g.lan.ip + " / " + g.lan.mask], ["DHCP server", g.dhcp.on ? "On · " + g.dhcp.start + " to " + g.dhcp.end : "Off"], ["Internet (WAN)", g.wanOk ? "Connected" : "No cable in the WAN port"], ["Clients with a lease", String(g.leases.length)]], facts: { page: "rogue-admin", dhcpOn: g.dhcp.on } };
+  }
+  if (sim.d[id] && sim.d[id].cloud && key === "account") {   /* the cloud's account as its console would list it (Level 5, work order 9): read-only; changes go through cloudctl */
+    const C = sim.net.cloud, V = function (o) { return Object.keys(o || {}).map(function (k) { return o[k]; }); }, none = "none yet";
+    const ins = V(C.insts).filter(function (i) { return i.state === "running"; }), vpns = V(C.vpns);
+    return { kind: "rows", title: "Rafiki's cloud account", rows: [["Provider", C.provider + ", region " + C.region], ["How it's managed", "cloudctl on the file server, signed in for the network team (SSH to the file server, then cloudctl help)"],
+      ["VPCs", V(C.vpcs).map(function (v) { return v.name + " " + v.cidr; }).join("; ") || none], ["Subnets", V(C.subnets).map(function (s) { return s.name + " " + s.cidr; }).join("; ") || none],
+      ["Internet gateways", V(C.igws).map(function (g) { return g.name + (g.vpc ? " (attached to " + g.vpc + ")" : " (detached)"); }).join("; ") || none],
+      ["VPN gateways", V(C.vgws).map(function (g) { return g.name + (g.vpc ? " (attached to " + g.vpc + ")" : " (detached)"); }).join("; ") || none],
+      ["Security groups", V(C.sgs).filter(function (g) { return !/-default$/.test(g.name); }).map(function (g) { return g.name + " (" + g.rules.length + " inbound rule" + (g.rules.length === 1 ? "" : "s") + ")"; }).join("; ") || none],
+      ["Servers", ins.map(function (i) { return i.name + " " + i.ip + (i.pub ? ", public " + i.pub : ""); }).join("; ") || none],
+      ["VPN connections", vpns.map(function (v) { return v.name + ": tunnel " + (sim.cloudTun(v.name).up ? "UP" : "DOWN"); }).join("; ") || none]], facts: { page: "cloud" } };
   }
   if (id === "isp" && key === "about") return { kind: "rows", title: "About", rows: [["What it is", "The provider's network: outside the home. You can't log in here; test toward it from inside (ping, tracert)."], ["Provider DNS servers", sim.net.isp.dns.join(", ")]], facts: { page: "isp" } };
   return { kind: "rows", title: key, rows: [], facts: {} };

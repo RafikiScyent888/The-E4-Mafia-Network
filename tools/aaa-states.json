@@ -2525,5 +2525,41 @@
   "page": "build.html",
   "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J8',true,4242); const J=c.T, p=J.v.plan, R=p.ra, W=p.fw, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>c.act(a)); c.check(); document.querySelector('#vPhy').click(); on('rlap','Command Prompt'); ['ipconfig','tracert -d '+fs].forEach(l=>k(l));",
   "wait": "(() => { const t = document.querySelector('.term'); return !!t && document.fonts.status === 'loaded' && Math.abs(t.scrollTop + t.clientHeight - t.scrollHeight) < 3; })()"
+ },
+ {
+  "name": "enterprise: EN-J9 at the start, the first check, the cloud's Account tab with nothing in it yet, the logical diagram with the cloud",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J9',true,4242); const J=c.T, p=J.v.plan, P=p.cloud, W=p.fw, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); c.check(); document.querySelector('#vLog').click(); on('cloud','Account');",
+  "wait": "document.fonts.status === 'loaded'"
+ },
+ {
+  "name": "enterprise: EN-J9 part way, the private subnet never associated with its table: Mason's third rung, the database's SSH timing out",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J9',true,4242); const J=c.T, p=J.v.plan, P=p.cloud, W=p.fw, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>{ if(a.dev==='sd1'&&a.line==='cloudctl rtb associate '+P.rtPriv+' --subnet '+P.priv.name) return; c.act(a); }); for(let n=0;n<5;n++) c.check(); on('sd1','Command Prompt'); const d=Object.values(J.sim.net.cloud.insts).find(i=>i.name===P.db); k('ssh ubuntu@'+d.ip);",
+  "wait": "document.fonts.status === 'loaded'"
+ },
+ {
+  "name": "enterprise: EN-J9 part way, the key typed wrong: the tunnel line's evidence, cloudctl vpn show DOWN on the file server",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J9',true,4242); const J=c.T, p=J.v.plan, P=p.cloud, W=p.fw, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>{ if(a.dev==='sd1'&&a.line==='crypto isakmp key '+P.keys[0]+' address '+P.endpoint) a=Object.assign({},a,{line:'crypto isakmp key '+P.keys[0]+'x address '+P.endpoint}); c.act(a); }); c.check(); on('sd1','Command Prompt'); ['ssh '+p.srv.user+'@'+fs, p.srv.pw, 'cloudctl vpn show '+P.vpn, 'exit'].forEach(l=>k(l));",
+  "wait": "document.fonts.status === 'loaded'"
+ },
+ {
+  "name": "enterprise: EN-J9 done, the file server over SSH: cloudctl instance list, rtb show and sg show",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J9',true,4242); const J=c.T, p=J.v.plan, P=p.cloud, W=p.fw, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>c.act(a)); c.check(); on('sd1','Command Prompt'); ['ssh '+p.srv.user+'@'+fs, p.srv.pw, 'cloudctl instance list', 'cloudctl rtb show '+P.rtPriv, 'cloudctl sg show '+P.sgDb, 'exit'].forEach(l=>k(l));",
+  "wait": "document.fonts.status === 'loaded'"
+ },
+ {
+  "name": "enterprise: EN-J9 done, the edge router over SSH: show crypto isakmp sa and show interfaces tunnel 1; curl and ssh to the cloud",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J9',true,4242); const J=c.T, p=J.v.plan, P=p.cloud, W=p.fw, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>c.act(a)); c.check(); on('sd1','Command Prompt'); const w=Object.values(J.sim.net.cloud.insts).find(i=>i.name===P.web), d=Object.values(J.sim.net.cloud.insts).find(i=>i.name===P.db); ['ssh '+p.user+'@'+W.out.edgeIp, p.userPw, 'enable', p.secret, 'show crypto isakmp sa', 'show interfaces tunnel 1', 'exit', 'curl -kI https://'+w.pub, 'ssh ubuntu@'+d.ip].forEach(l=>k(l));",
+  "wait": "document.fonts.status === 'loaded'"
+ },
+ {
+  "name": "enterprise: EN-J9 done, every line met; the cloud's Account tab with the tunnel up; the logical diagram with the cloud",
+  "page": "build.html",
+  "setup": "sessionStorage.setItem('e4-instructor','1'); const c=window.__e4b; c.openJob('EN-J9',true,4242); const J=c.T, p=J.v.plan, P=p.cloud, W=p.fw, fs=p.srv.fsrv.ip; const k=(v,key)=>{const i=document.querySelector('.term .cmdin'); if(v!=null) i.value=v; i.dispatchEvent(new KeyboardEvent('keydown',{key:key||'Enter',bubbles:true}));}; const tab=n=>[...document.querySelectorAll('.win-tabs button')].find(b=>b.textContent===n).click(); const on=(d,t)=>{document.querySelector('#devtabs [data-d='+d+']').click(); tab(t);}; const A=J.def.solve(J.v); A.forEach(a=>c.act(a)); c.check(); document.querySelector('#vLog').click(); on('cloud','Account');",
+  "wait": "document.fonts.status === 'loaded'"
  }
 ]

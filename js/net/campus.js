@@ -17,6 +17,7 @@ import { newRouter } from "./rtcli.js";
 import { newFirewall } from "./fwcli.js";
 import * as DH from "./dhcpd.js";
 import * as SV from "./svc.js";
+import { newAccount } from "./cloud.js";
 
 const SECRETS = ["Core!Riser7", "Dist#Uplink4", "Bench*Floor22", "Riser&Fibre9", "Data!Room31", "Tier3#Mgmt8"];
 const CONSOLES = ["Console#HQ5", "Serial!Rack2", "Blue*Line44", "Con0!Desk9"];
@@ -73,7 +74,7 @@ export const CAMPUS_LAYOUT = {
   bpc1: { x: 620, y: 1350, px: 540, py: 1335, room: "boffice" }, bpc2: { x: 840, y: 1430, px: 780, py: 1335, room: "boffice" },
   ont2: { x: 900, y: -60, lab: "right", px: 600, py: 175, room: "data" },
   bont: { x: 430, y: 1240, lab: "right", px: 900, py: 1290, room: "boffice" },
-  rlap: { x: 10, y: -170, lab: "right", room: "away" },   /* the field laptop, out on the internet (Level 5, work order 8): on the logical diagram only */   /* the branch's own fibre line (Level 5, work order 7) */
+  rlap: { x: 10, y: -170, lab: "right", room: "away" }, cloud: { x: 640, y: -170, lab: "right", room: "cloud" },   /* the cloud (Level 5, work order 9): on the logical diagram only, out on the internet beside the field laptop */   /* the field laptop, out on the internet (Level 5, work order 8): on the logical diagram only */   /* the branch's own fibre line (Level 5, work order 7) */
   /* the firewall and the web server in its screened subnet (Level 5, work order 6): on the logical diagram on the top row with provider B's
      terminal, the firewall left of the edge router and the web server left of it; on the floor plan in the data room's two free places */
   fw: { x: 420, y: -60, lab: "right", px: 700, py: 110, room: "data" }, web: { x: 120, y: -60, lab: "right", px: 700, py: 205, room: "data" },   /* on the floor plan a column of their own: the data room is drawn wider once the firewall is out of its box */   /* provider B's fibre terminal on the data room's wall (Level 5, work order 5): above the edge router on the logical diagram (it grows upward for it), on the data room's top strip on the plan */
@@ -432,3 +433,29 @@ export function svcKit(net) {
   x.lx.syslog = ["Nov 22 09:17:01 " + x.host + " CRON[2211]: (root) CMD (cd / && run-parts --report /etc/cron.hourly)", "Nov 22 10:17:01 " + x.host + " CRON[2344]: (root) CMD (cd / && run-parts --report /etc/cron.hourly)",
     "Nov 22 10:30:12 " + x.host + " systemd[1]: Starting apt-daily.service - Daily apt download activities...", "Nov 22 10:30:19 " + x.host + " systemd[1]: apt-daily.service: Deactivated successfully.", "Nov 22 10:30:19 " + x.host + " systemd[1]: Finished apt-daily.service - Daily apt download activities."];
 }
+/* the ticket system moves to a public cloud (Level 5, work order 9): Rafiki's account with a provider (our own names, one by campus), the
+   agency's two images shared with it, the provider's VPN settings for a router of the edge's kind, and its command-line tool already signed
+   in on the file server for the network team. The records: the VPC's block (a 172.x /16 nothing of Rafiki's uses), its two subnets, every
+   resource's name, the database's port, the campus's /16 for the VPN's route. Rafiki's end of the VPN is the edge router at its provider-A
+   address, as the branch's tunnel is; the provider's end and the inside addresses come from the provider */
+const CLOUD_PROV = ["Harbour Cloud", "Meridian Cloud", "Lantern Cloud"], CLOUD_KEYS = [["Hc7#vpnTun3l!q", "Hc7#vpnTun3l!r"], ["Mer1d!an#Ke9z", "Mer1d!an#Ke9y"], ["L4ntern.Tun#5w", "L4ntern.Tun#5v"]];
+export function cloudKit(net) {
+  const p = net.plan, r = rng(net.seed ^ 0xc10d), i = Math.floor(r() * 3), b = p.vlans.svc.net.split(".")[1], x2 = [20, 24, 28][Math.floor(r() * 3)], pre = "172." + x2 + ".";
+  const prov = CLOUD_PROV[i], dom = prov.split(" ")[0].toLowerCase() + ".example";
+  p.cloud = { provider: prov, region: "north-1", api: "api.north-1." + dom, vpc: "rit-vpc", cidr: pre + "0.0/16", net: pre + "0.0", mask: "255.255.0.0",
+    pub: { name: "rit-public", cidr: pre + "1.0/24" }, priv: { name: "rit-private", cidr: pre + "2.0/24" }, igw: "rit-igw", vgw: "rit-vgw", cgw: "rafiki-hq", cgwIp: p.bgp.A.ours,
+    vpn: "rit-hq-vpn", rtPub: "rit-public-rt", rtPriv: "rit-private-rt", sgWeb: "rit-web-sg", sgDb: "rit-db-sg", web: "rit-tickets-web", db: "rit-tickets-db",
+    imgWeb: "rit-tickets-web-2611", imgDb: "rit-tickets-db-2611", dbPort: 5432, campus: "10." + b + ".0.0/16", site: "tickets.rafiki-it.example",
+    endpoint: "203.0.113.165", inside: { net: "169.254.21.0", mask: "255.255.255.252", provider: "169.254.21.1", ours: "169.254.21.2" },
+    keys: CLOUD_KEYS[i].slice(), policy: 20, ts: "CLOUD-TS", prof: "CLOUD-VPN", tunIf: "Tunnel1", tunSrc: "Gi0/0", desc: prov.split(" ")[0].toUpperCase() + "-VPN" };
+  const P = p.cloud;
+  net.cloud = newAccount({ provider: prov, region: P.region, account: "rafiki-it", api: { host: P.api, ip: "203.0.113.10" }, endpoint: P.endpoint, inside: P.inside,
+    ike: { encr: "aes 256", hash: "sha384", auth: "pre-share", group: 20, life: 28800 }, ts: { esp: "esp-gcm 256", auth: null, mode: "tunnel" }, keys: CLOUD_KEYS[i],
+    images: [{ name: P.imgWeb, owner: "the agency", desc: "Ticket system web front (nginx, HTTPS)", listens: [22, 443], site: P.site, user: "ubuntu" },
+      { name: P.imgDb, owner: "the agency", desc: "Ticket system database (PostgreSQL)", listens: [22, P.dbPort], user: "ubuntu" }],
+    pubPool: ["203.0.113.141", "203.0.113.142", "203.0.113.143", "203.0.113.144"], seed: net.seed });
+  net.devices.cloud = { id: "cloud", kind: "cloud", label: "Cloud", sub: prov, on: true, cloud: true };
+  net.rooms.cloud = "cloud"; net.roomNames.cloud = prov + ", region " + P.region;
+  net.devices.fsrv.lx.cloud = true;   /* the provider's command-line tool, signed in for the network team */
+}
+

@@ -164,8 +164,8 @@ The owner, 10 November 2026: "create a save point here." Where everything stands
   relay. See the CP-J10 notes in "Level 4, the campus" below.
 - **Level 4's tickets went live one at a time, smallest first (the owner's order):** CP-01, CP-02, CP-03, CP-04, CP-05, CP-06, CP-07, CP-08, CP-09, CP-10, CP-11, CP-12, CP-13, CP-14, CP-15 live (23 November to 6 December 2026), each after its own checks on a tree staged from its own commit (unit tests, its drive, its contrast states and plants). **Level 4 is complete: all 10 work orders and 15 tickets, live 6 December 2026, so it no longer carries `planned`.** See "Level 4, the campus" below for each ticket.
 - **The campus ticket cards' backup VLAN row** said "gateway undefined" (the backup VLAN isn't routed, so it has no gateway): it now gives a gateway only where there is one (`js/tickets/campus.js`), and the drive checks that nothing on any ticket card or its records reads undefined, shown to fail on the code before the fix. Live 6 December 2026, on its own. Checks: the campus tickets' unit tests (the new one shown to fail first); the CP-01 drive 132 checks on three campuses; contrast 7 states, 30136 text runs.
-- **Level 5 (Enterprise) goes live a work order at a time, smallest first:** EN-J1 live 6 December 2026 (unit tests 718 of 718, the full drive 9415 checks, the models 223); EN-J2 live 7 December 2026 (unit tests 723 of 723, the full drive 9487 checks, the models 223); EN-J3 live 7 December 2026 (unit tests 729 of 729, the full drive 9571 checks, the models 223); EN-J4 live 7 December 2026 (unit tests 734 of 734, the full drive 9652 checks, the models 223); EN-J5 live 8 December 2026 (its own checks and unit tests 739 of 739; the full drive and the models run on the live tree after EN-J10); EN-J6 live 8 December 2026 (its own checks and unit tests 748 of 748; the full drive and the models run on the live tree after EN-J10); EN-J7 live 8 December 2026 (its own checks and unit tests 753 of 753; the full drive and the models run on the live tree after EN-J10); EN-J8 live 8 December 2026 (its own checks and unit tests 763 of 763; the full drive and the models run on the live tree after EN-J10).
-- **Next, in the owner's order:** EN-J9, then the rest of Level 5's work orders, then its 15 tickets. The owner, 17 November 2026: "Please keep building it all out.
+- **Level 5 (Enterprise) goes live a work order at a time, smallest first:** EN-J1 live 6 December 2026 (unit tests 718 of 718, the full drive 9415 checks, the models 223); EN-J2 live 7 December 2026 (unit tests 723 of 723, the full drive 9487 checks, the models 223); EN-J3 live 7 December 2026 (unit tests 729 of 729, the full drive 9571 checks, the models 223); EN-J4 live 7 December 2026 (unit tests 734 of 734, the full drive 9652 checks, the models 223); EN-J5 live 8 December 2026 (its own checks and unit tests 739 of 739; the full drive and the models run on the live tree after EN-J10); EN-J6 live 8 December 2026 (its own checks and unit tests 748 of 748; the full drive and the models run on the live tree after EN-J10); EN-J7 live 8 December 2026 (its own checks and unit tests 753 of 753; the full drive and the models run on the live tree after EN-J10); EN-J8 live 8 December 2026 (its own checks and unit tests 763 of 763; the full drive and the models run on the live tree after EN-J10); EN-J9 live 8 December 2026 (its own checks and unit tests 768 of 768; the full drive and the models run on the live tree after EN-J10).
+- **Next, in the owner's order:** EN-J10, then the rest of Level 5's work orders, then its 15 tickets. The owner, 17 November 2026: "Please keep building it all out.
   We will come back and make changes once I go through it." 
 - **The container was rebuilt on 15 November 2026:** the worktrees were made again from the pushed branches, and the browser
   is now Chromium 1243 (`/opt/pw-browsers/chromium`): run the drive, AAA and models tools with `CHROME=/opt/pw-browsers/chromium`.
@@ -4513,6 +4513,83 @@ IAM, MFA ... authorization, least privilege"; "Security features and defense: ..
   (`RAn`, with a `vpnconnect` step that fills the Secure client form); 6 contrast states ("enterprise: EN-J8"); 36 Node plants and 8 page
   plants. Four EN-J6 plants re-aimed where EN-J8 moved their lines (the build page's and the diagram's device lists, the published-website
   cause, the firewall's verdict). Queued in the scratchpad's `q8.sh` after EN-J7's; results go here as they come in.
+
+### EN-J9, the ticket system moves to a cloud VPC, reached by VPN (built 1 and 2 December 2026, on `save/level5-en9`)
+
+Objectives read 1 December 2026 (Network+ V9 unchanged): "Cloud concepts: NFV, VPC, network security groups, cloud gateways, deployment
+models (public, private, hybrid), service models (SaaS, IaaS, PaaS)"; "Access and management: VPNs, SSH, GUI, API, and console".
+- **The story:** Rafiki's ticket system moves off the old server into a public cloud (IaaS, a hybrid deployment): a web front the customers
+  reach over HTTPS, and its database, which only the web front and the network team may reach. Rafiki has an account with a cloud provider
+  (our own unbranded names, three by campus); the agency left two images (the web front, the database). The cloud is driven from its
+  command-line tool on the file server (`cloudctl`, already signed in for the network team: the API over HTTPS, so it needs the file server's
+  way out to the internet). The database is reached from the campus over a site-to-site VPN from the edge router to the cloud's VPN gateway.
+- **The records:** the VPC's block (172.20.0.0/16 or another 172.x /16 by campus: overlaps nothing of Rafiki's), a public subnet and a
+  private one (/24s), the names (VPC, subnets, internet gateway, VPN gateway, customer gateway, VPN connection, route tables, security
+  groups, instances, images), the database's port (5432), the campus's /16 for the VPN's route.
+- **The work, in the cloud (`cloudctl` on the file server, over SSH from the service desk):** the VPC; the two subnets; an internet gateway
+  attached; a route table for the public subnet with 0.0.0.0/0 to the internet gateway, associated with it; security groups (the web front's:
+  HTTPS from anywhere, SSH from the campus only; the database's: 5432 from the web front's group only, SSH from the campus only); both
+  instances launched from the agency's images in their subnets and groups, a public address only for the web front; a VPN gateway attached,
+  a customer gateway at the edge router's provider-A address, the VPN connection with the campus's /16 as its static route; the private
+  subnet's route table sending the campus to the VPN gateway. `cloudctl vpn config` prints the provider's settings for a router of this
+  kind: IKE (AES 256, SHA-384, pre-shared key, group 20, 8 hours), IPsec (esp-gcm 256, tunnel mode), the provider's tunnel endpoint, the
+  key, the inside addresses (169.254.21.0/30: the provider .1, Rafiki .2).
+- **The work, on the edge router (by SSH, as EN-J7):** a second ISAKMP policy (20) matching the provider's (policy 10 stays for the branch),
+  the key for the provider's endpoint, a transform set and an IPsec profile of their own, `interface Tunnel1` (the inside address, source
+  Gi0/0, the provider's endpoint, `tunnel mode ipsec ipv4`, the profile), `ip route <VPC block> Tunnel1` (or via 169.254.21.1); saved.
+  Nothing on the firewall: the campus's traffic leaves by the default route to the edge, the replies are tracked.
+- **Lines (planned):** vpc; subnets; inet (internet gateway, route, association); sgs; instances; cloud VPN (gateway, customer gateway,
+  connection, private route table); tunnel (Tunnel1 up: source, destination, mode, the provider's IKE policy, the key, the transform set);
+  route (the edge sends the VPC through the tunnel, untranslated); reach (from the service desk: the web front's HTTPS at its public address,
+  the database's SSH at its private address through the tunnel: "Permission denied (publickey)", as a cloud server answers); closed (from the
+  field laptop on the internet: the web front's SSH and anything of the database's time out); works (the branch's tunnel still up too); saved.
+- **Engine to build:** `js/net/cloud.js` (pure: the account's state, `cloudctl`'s commands, output and errors, route table lookup, security
+  group verdicts, the provider's VPN settings); `cloudKit` in `campus.js`; one `cloud` device (off-site, like the field laptop: on the
+  logical diagram, not the floor plan; its tab lists the account's resources); in `sim.js` the provider's end of the tunnel as a pseudo peer
+  in `tunnels0` (its IKE policy, key and transform set from the account), the edge's traffic out of a tunnel to the cloud handed to the
+  cloud (`cloudIn`: the VPN connection, the instance's route table back, its security groups), traffic to an instance's public address
+  through the internet gateway; `cloudctl` in `linux.js` (the file server only); `ssh` to an instance answers "Permission denied
+  (publickey)"; curl to the web front answers as nginx does.
+- **Built:**
+  - `js/net/cloud.js` (pure): the account (`newAccount`), `cloudctl` (vpc, subnet, igw, rtb with route add/del and associate, sg with rule
+    add/del, image, instance launch/list/show/terminate, vgw, cgw, vpn create/list/show/config, each with list, delete and the provider's own
+    errors: InvalidSubnet.Range and .Conflict, DependencyViolation, Gateway.NotAttached, RouteAlreadyExists, a block not on its boundary, a VPC
+    block that isn't RFC 1918); a VPC comes with its main route table (the local route only) and its default group; a subnet reports its free
+    addresses with the provider's five kept back; servers take addresses from .10 and a public address from the provider's pool only with
+    `--public-ip`. `rtbFor` (a subnet's table, or its VPC's main one), `rtLookup` (longest match; a route to a detached gateway is a
+    blackhole), `sgAllows` (protocol, port or range, source block or source group; stateful), `cloudIn` (through the internet gateway or out
+    of a VPN tunnel: the way in, the server's route table back through the same gateway, then its groups), `vpnSides` (the provider's end of
+    each connection in the router's own terms), `tunWhy` (the provider's console's words for a tunnel that's down).
+  - `cloudKit` in `js/net/campus.js`: the provider (Harbour Cloud, Meridian Cloud or Lantern Cloud by campus), the records (`plan.cloud`),
+    the account, the one `cloud` device (off-site, `cloud: true`), `cloudctl` on the file server (`lx.cloud`).
+  - `js/net/sim.js`: the cloud device has no address of its own; in `tunnels0` a router tunnel aimed at the provider's endpoint pairs with the
+    connection whose customer gateway is the tunnel's source, and is judged by the provider's IKE policy, key and transform set (the tunnel's
+    `cloud` names the connection; it adds no link to the layer 2 graph); `cloudTun` (a connection's tunnel as the provider reports it); in
+    `routeBR` and `routeFromRouter` traffic out of a tunnel to the cloud goes to `cloudIn` (the provider's inside address answers ping);
+    traffic to a server's public address, from the campus through NAT, from the edge router or from the field laptop, goes to `cloudIn`
+    through the internet gateway. Results carry `cloudDev` and `cloudInst`.
+  - `js/net/linux.js`: `cloudctl` on the file server (its API reached over HTTPS: "Could not connect to the endpoint URL" without a way
+    out; "Command 'cloudctl' not found" anywhere else). `js/net/cmd.js`: `ssh` to a cloud server answers "Permission denied (publickey)."
+    once reached (a timeout when a table or a group stops it); the tunnel's packet counters count the cloud's tunnels at the router's end.
+    `js/net/web.js`: curl answers as the cloud server (nginx, its certificate for the site's name). `js/net/rtcli.js`: a static route can
+    leave by a tunnel (`ip route ... Tunnel1`), as on the real thing (found by the "other right ways" test).
+  - The work order EJ9 in `js/build/enterprise.js`: 13 lines (vpc, subnets, inet, sgs, inst, vgw, rtvpn, tunnel, route, reach, closed, works
+    with the branch's tunnel still up, saved), every cause worded so Mason's narrowed field never shows an empty option. Solved by SSH from
+    the service desk: the file server for `cloudctl`, then the edge router. Found by the walk-through: both subnets' route tables need the
+    campus pointed at the VPN gateway (without it on the public one, the web front's SSH over the tunnel times out: its replies head for the
+    internet gateway).
+  - The page: the cloud on the logical diagram beside the field laptop (its own icon, the provider's name under it), not on the floor plan;
+    its device button; its Account tab (the account as a console lists it, read-only, the VPN connection's tunnel UP or DOWN).
+  - Fixed for every enterprise drive from EN-J3 on (carried forward branch by branch, 2 December 2026): the drive read a device's tab with
+    `.win`, which build.html doesn't have (its window is `#win`); every section reading a tab would have stopped there. None of those
+    drives had run since the sections were written.
+- **Checks:** 5 unit tests (5 of 5); the drive section (69 checks on three campuses: the limits, the first check's words, the provider's
+  settings on the page, curl and ssh from the service desk, both tunnels QM_IDLE, the field laptop shut out of SSH, the Account tab, both
+  drawings measured clear in both fonts); 6 contrast states ("enterprise: EN-J9": all 6 pass, 40,492 text runs, 2 December 2026, run on a copy of 1c04d3f); 59 Node plants
+  (40 causes, 19 engine) and 8 page plants, queued in the scratchpad's `enN3.sh` (Node plants now, its browser checks after the browser lane).
+  Results go here as they come in.
+  - The page plants re-aimed for the cloud: every "left off the enterprise's work orders" plant (EJ9 in the list), the drawing plants of
+    EN-J4 to EN-J8 (the cloud after the field laptop in the diagram's list, in the build page's order and in the floor plan's filter).
 
 ## Objectives
 

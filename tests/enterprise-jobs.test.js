@@ -1012,6 +1012,121 @@ test("EN-J8: rungs and the ladder; a saved job replays exactly; the help never n
   assert.equal(JSON.stringify(R2.sim.net), JSON.stringify(U.sim.net));
 });
 
+/* ---------------------------------------------------------------- EN-J9, the ticket system in a cloud VPC, reached by VPN */
+const EJ9 = ENTERPRISE_JOBS.find((d) => d.id === "EN-J9");
+const solve9 = (J, swap) => { const acts = EJ9.solve(J.v); return swap ? swap(acts) : acts; };
+const inst9 = (J, name) => Object.values(J.sim.net.cloud.insts).find((i) => i.name === name && i.state === "running");
+
+test("EN-J9 starts with its work still to do, for the real reason; the walk-through passes every line", () => {
+  for (const s of seeds.slice(0, Math.max(1, N - 1))) {
+    let J = B.open(EJ9, s), c = B.check(J);
+    for (const r of c.res) { if (EJ9.already.indexOf(r.id) >= 0) assert.ok(r.ok, s + " " + r.id + " met before any work: " + r.ev); else { assert.equal(r.ok, false, s + " " + r.id); assert.ok(r.ev && r.ev.length > 10); } }
+    for (const [id, cause] of [["vpc", "none"], ["subnets", "novpc"], ["inet", "none"], ["sgs", "noweb"], ["inst", "noweb"], ["vgw", "none"], ["rtvpn", "novgw"], ["tunnel", "none"], ["route", "none"], ["reach", "noinst"], ["closed", "noinst"]]) assert.equal(line(J, id).cause, cause, s + " " + id);
+    J = B.open(EJ9, s); run(J, EJ9.solve(J.v)); c = B.check(J);
+    for (const r of c.res) assert.ok(r.ok, s + " " + r.id + " not met after the walk-through: " + r.ev);
+    assert.equal(J.done, true);
+  }
+});
+
+test("EN-J9: cloudctl's view (servers, tables, groups, the VPN up), the edge router's (both tunnels), and what each server answers from where", () => {
+  const s = seeds[0], J = B.open(EJ9, s); run(J, EJ9.solve(J.v)); const p = J.v.plan, P = p.cloud, esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), D = (d, l) => (B.act(J, { t: "cmd", dev: d, line: l }) || {}).out || "";
+  const w = inst9(J, P.web), d = inst9(J, P.db);
+  assert.ok(w.pub && !d.pub, "a public address on the web front only"); assert.ok(w.ip.startsWith(P.pub.cidr.split(".").slice(0, 3).join(".") + "."), "the web front in the public subnet");
+  ["ssh " + p.srv.user + "@" + p.srv.fsrv.ip, p.srv.pw].forEach((l) => D("sd1", l));
+  const il = D("sd1", "cloudctl instance list"), rp = D("sd1", "cloudctl rtb show " + P.rtPriv), sg = D("sd1", "cloudctl sg show " + P.sgDb), vs = D("sd1", "cloudctl vpn show " + P.vpn), bad = D("sd1", "cloudctl subnet create stray --vpc " + P.vpc + " --cidr 10.99.0.0/24");
+  D("sd1", "exit");
+  assert.match(il, new RegExp("^" + P.web + "\\s+i-\\S+\\s+running\\s+" + P.pub.name + "\\s+" + esc(w.ip) + "\\s+" + esc(w.pub) + "\\s+" + P.sgWeb + "$", "m"));
+  assert.match(il, new RegExp("^" + P.db + "\\s+i-\\S+\\s+running\\s+" + P.priv.name + "\\s+" + esc(d.ip) + "\\s+-\\s+" + P.sgDb + "$", "m"));
+  assert.match(rp, new RegExp("^" + esc(P.campus) + "\\s+" + P.vgw + "\\s+active$", "m")); assert.doesNotMatch(rp, /0\.0\.0\.0\/0/);
+  assert.match(sg, new RegExp("^1\\s+tcp\\s+" + P.dbPort + "\\s+" + P.sgWeb + "$", "m"));
+  assert.match(vs, /\bUP\s+IPsec established$/m);
+  assert.match(bad, /InvalidSubnet\.Range/, "a subnet outside the VPC is refused");
+  const [sa, t1, ipr] = sshOn(J, p.fw.out.edgeIp, ["show crypto isakmp sa", "show interfaces tunnel 1", "show ip route " + P.net]);
+  assert.match(sa, new RegExp("^" + esc(P.endpoint) + "\\s+" + esc(P.cgwIp) + "\\s+QM_IDLE", "m"), "the cloud's tunnel"); assert.match(sa, new RegExp("^" + esc(p.vpn.C.ours) + "\\s+" + esc(P.cgwIp) + "\\s+QM_IDLE", "m"), "the branch's tunnel still up");
+  assert.match(t1, /^Tunnel1 is up, line protocol is up$/m); assert.match(ipr, new RegExp("^S\\s+" + esc(P.net) + "/16 \\[1/0\\] via " + esc(P.inside.provider) + ", Tunnel1$", "m"));
+  /* from the service desk: the site (its certificate is for its name), both servers' SSH through the tunnel, no ping (no rule lets ICMP in) */
+  assert.match(D("sd1", "curl https://" + w.pub), /curl: \(60\) SSL: no alternative certificate subject name matches target host name/);
+  assert.match(D("sd1", "curl -kI https://" + w.pub), /^HTTP\/1\.1 200 OK$/m);
+  assert.match(D("sd1", "ssh ubuntu@" + d.ip), new RegExp("^ubuntu@" + esc(d.ip) + ": Permission denied \\(publickey\\)\\.$", "m"));
+  assert.match(D("sd1", "ssh ubuntu@" + w.ip), /Permission denied \(publickey\)/);
+  assert.match(D("sd1", "ping -n 2 " + d.ip), /Request timed out/);
+  /* from the internet: the site answers, SSH doesn't, the database's private address goes nowhere */
+  assert.match(D("rlap", "curl -kI https://" + w.pub), /200 OK/); assert.match(D("rlap", "ssh ubuntu@" + w.pub), /Connection timed out/); assert.match(D("rlap", "ssh ubuntu@" + d.ip), /Connection timed out/);
+  /* the database's own port: only from the web front's group, so not from the campus, tunnel or no tunnel */
+  assert.ok(J.sim.route("sd1", d.ip, { proto: "tcp", port: P.dbPort, sport: 55432 }).fail, "the database's port from the campus is shut");
+  /* cloudctl only where it's installed, and only while the file server can reach the provider's API */
+  ["ssh " + p.srv.user + "@" + p.fw.web.ip, p.srv.pw].forEach((l) => D("sd1", l)); assert.match(D("sd1", "cloudctl vpc list"), /Command 'cloudctl' not found/); D("sd1", "exit");
+  for (const c of J.sim.net.cables.filter((k) => [k.a.dev, k.b.dev].includes("edge") && [k.a.dev, k.b.dev].some((x) => x === "modem" || x === "ont2"))) B.act(J, { t: "pull", cable: c.id });
+  ["ssh " + p.srv.user + "@" + p.srv.fsrv.ip, p.srv.pw].forEach((l) => D("sd1", l)); assert.match(D("sd1", "cloudctl vpc list"), /Could not connect to the endpoint URL/, "both provider lines pulled: the API is out of reach"); D("sd1", "exit");
+});
+
+test("EN-J9: the tempting wrong ways each fail their own line for their own cause", () => {
+  const s = seeds[0], o = () => B.open(EJ9, s), p = o().v.plan, P = p.cloud, w = (f) => { const J = o(); return run(J, solve9(J, f)); };
+  const cl = (l) => "cloudctl " + l, launchW = cl("instance launch " + P.web + " --image " + P.imgWeb + " --subnet " + P.pub.name + " --sg " + P.sgWeb + " --public-ip"), launchD = cl("instance launch " + P.db + " --image " + P.imgDb + " --subnet " + P.priv.name + " --sg " + P.sgDb);
+  const cases = [
+    ["the VPC on the campus's own block", sdSwap(0, cl("vpc create " + P.vpc + " --cidr " + P.cidr), cl("vpc create " + P.vpc + " --cidr " + P.campus)), "vpc", "block"],
+    ["the public subnet never made", sdSwap(0, cl("subnet create " + P.pub.name + " --vpc " + P.vpc + " --cidr " + P.pub.cidr), null), "subnets", "none"],
+    ["the private subnet on another block", sdSwap(0, cl("subnet create " + P.priv.name + " --vpc " + P.vpc + " --cidr " + P.priv.cidr), cl("subnet create " + P.priv.name + " --vpc " + P.vpc + " --cidr " + P.priv.cidr.replace(".2.0/", ".3.0/"))), "subnets", "block"],
+    ["the internet gateway never attached", sdSwap(0, cl("igw attach " + P.igw + " --vpc " + P.vpc), null), "inet", "detached"],
+    ["no default route in the public table", sdSwap(0, cl("rtb route add " + P.rtPub + " --dest 0.0.0.0/0 --target " + P.igw), null), "inet", "noroute"],
+    ["the public subnet never associated", sdSwap(0, cl("rtb associate " + P.rtPub + " --subnet " + P.pub.name), null), "inet", "assoc"],
+    ["the web front's SSH from anywhere instead", sdSwap(0, cl("sg rule add " + P.sgWeb + " --proto tcp --port 22 --source " + P.campus), cl("sg rule add " + P.sgWeb + " --proto tcp --port 22 --source 0.0.0.0/0")), "sgs", "webssh"],
+    ["the web front's SSH from anywhere as well", sdAdd(0, cl("sg rule add " + P.sgWeb + " --proto tcp --port 22 --source " + P.campus), [cl("sg rule add " + P.sgWeb + " --proto tcp --port 22 --source 0.0.0.0/0")]), "sgs", "webopen"],
+    ["the database's port from the whole VPC", sdSwap(0, cl("sg rule add " + P.sgDb + " --proto tcp --port " + P.dbPort + " --source " + P.sgWeb), cl("sg rule add " + P.sgDb + " --proto tcp --port " + P.dbPort + " --source " + P.cidr)), "sgs", "dbport"],
+    ["the database's port from anywhere as well", sdAdd(0, cl("sg rule add " + P.sgDb + " --proto tcp --port 22 --source " + P.campus), [cl("sg rule add " + P.sgDb + " --proto tcp --port " + P.dbPort + " --source 0.0.0.0/0")]), "sgs", "dbopen"],
+    ["the web front in the private subnet", sdSwap(0, launchW, launchW.replace("--subnet " + P.pub.name, "--subnet " + P.priv.name)), "inst", "subnet"],
+    ["the web front with no public address", sdSwap(0, launchW, launchW.replace(" --public-ip", "")), "inst", "webpub"],
+    ["the database with a public address", sdSwap(0, launchD, launchD + " --public-ip"), "inst", "dbpub"],
+    ["the VPN gateway never attached", sdSwap(0, cl("vgw attach " + P.vgw + " --vpc " + P.vpc), null), "vgw", "detached"],
+    ["the customer gateway at the desks' translated address", sdSwap(0, cl("cgw create " + P.cgw + " --ip " + P.cgwIp), cl("cgw create " + P.cgw + " --ip " + p.bgp.block.first)), "vgw", "cgwip"],
+    ["the connection carrying all of 10/8", sdSwap(0, cl("vpn create " + P.vpn + " --vgw " + P.vgw + " --cgw " + P.cgw + " --route " + P.campus), cl("vpn create " + P.vpn + " --vgw " + P.vgw + " --cgw " + P.cgw + " --route 10.0.0.0/8")), "vgw", "route"],
+    ["the public table with no way back to the campus", sdSwap(0, cl("rtb route add " + P.rtPub + " --dest " + P.campus + " --target " + P.vgw), null), "rtvpn", "pub"],
+    ["the private table never associated", sdSwap(0, cl("rtb associate " + P.rtPriv + " --subnet " + P.priv.name), null), "rtvpn", "assoc"],
+    ["the provider's integrity left at SHA-256", sdSwap(1, "hash sha384", "hash sha256"), "tunnel", "policy"],
+    ["the key typed wrong", sdSwap(1, "crypto isakmp key " + P.keys[0] + " address " + P.endpoint, "crypto isakmp key " + P.keys[0] + "x address " + P.endpoint), "tunnel", "key"],
+    ["the branch's transform set reused", sdSwap(1, "crypto ipsec transform-set " + P.ts + " esp-gcm 256", "crypto ipsec transform-set " + P.ts + " esp-aes 256 esp-sha256-hmac"), "tunnel", "ts"],
+    ["Tunnel1 from provider B's line", sdSwap(1, "tunnel source " + P.tunSrc, "tunnel source Gi0/4"), "tunnel", "src"],
+    ["no route for the VPC", sdSwap(1, "ip route " + P.net + " " + P.mask + " " + P.inside.provider, null), "route", "none"],
+    ["the branch's ISAKMP policy changed for the cloud's", sdSwap(1, "crypto isakmp policy " + P.policy, "crypto isakmp policy 10"), "works", "branch"],
+    ["the edge router never saved", sdSwap(1, "copy running-config startup-config", null), "saved", "tun"]
+  ];
+  for (const [name, f, id, cause] of cases) { const J = w(f); assert.equal(line(J, id).cause, cause, name + ": " + line(J, id).ev); }
+  /* what each of those does to the traffic: the student's own tests show it */
+  { const J = w(sdAdd(0, cl("sg rule add " + P.sgWeb + " --proto tcp --port 22 --source " + P.campus), [cl("sg rule add " + P.sgWeb + " --proto tcp --port 22 --source 0.0.0.0/0")])); assert.equal(line(J, "closed").cause, "webssh"); }
+  { const J = w(sdSwap(0, launchW, launchW.replace(" --public-ip", ""))); assert.equal(line(J, "reach").cause, "site"); }
+  { const J = w(sdSwap(0, cl("rtb route add " + P.rtPub + " --dest " + P.campus + " --target " + P.vgw), null)); assert.equal(line(J, "reach").cause, "webssh"); }
+  { const J = w(sdSwap(0, cl("rtb associate " + P.rtPriv + " --subnet " + P.priv.name), null)); assert.equal(line(J, "reach").cause, "dbssh"); }
+  { const J = w(sdSwap(0, cl("cgw create " + P.cgw + " --ip " + P.cgwIp), cl("cgw create " + P.cgw + " --ip " + p.bgp.block.first))); assert.equal(line(J, "tunnel").cause, "far"); }
+  { const J = w(sdSwap(1, "ip route " + P.net + " " + P.mask + " " + P.inside.provider, null)); assert.equal(line(J, "reach").cause, "webssh"); }
+  { const J = w(sdSwap(0, cl("igw attach " + P.igw + " --vpc " + P.vpc), null)); assert.equal(line(J, "reach").cause, "site", "no gateway attached: the site doesn't answer"); }
+  { const J = w(sdSwap(0, cl("rtb route add " + P.rtPub + " --dest 0.0.0.0/0 --target " + P.igw), null)); assert.equal(line(J, "reach").cause, "site", "no default route: the site's replies have no way out"); }
+  { const J = w(sdSwap(0, cl("vpn create " + P.vpn + " --vgw " + P.vgw + " --cgw " + P.cgw + " --route " + P.campus), cl("vpn create " + P.vpn + " --vgw " + P.vgw + " --cgw " + P.cgw + " --route 10.99.0.0/16")));
+    assert.equal(line(J, "vgw").cause, "route"); assert.equal(line(J, "reach").cause, "webssh", "the connection's route not the campus: nothing comes back through the tunnel"); }
+});
+
+test("EN-J9: other right ways pass: the route by the tunnel's name, the cloud built in another order, the VPN connection before the servers", () => {
+  const s = seeds[0], o = () => B.open(EJ9, s), P = o().v.plan.cloud;
+  const f = (a) => {
+    a = sdSwap(1, "ip route " + P.net + " " + P.mask + " " + P.inside.provider, "ip route " + P.net + " " + P.mask + " Tunnel1")(a);
+    const [st, en] = sdAt(a, 0), body = a.slice(st + 2, en - 1), vpnFirst = body.filter((x) => /cloudctl (vgw|cgw|vpn create)/.test(x.line)), rest = body.filter((x) => !/cloudctl (vgw|cgw|vpn create)/.test(x.line));
+    const vpcPart = rest.filter((x) => /cloudctl (vpc|subnet)/.test(x.line)), others = rest.filter((x) => !/cloudctl (vpc|subnet)/.test(x.line));
+    return a.slice(0, st + 2).concat(vpcPart, vpnFirst, others, a.slice(en - 1));
+  };
+  const J = o(); run(J, solve9(J, f));
+  for (const r of B.check(J).res) assert.ok(r.ok, r.id + ": " + r.ev);
+});
+
+test("EN-J9: rungs and the ladder; a saved job replays exactly; the help never names a password, an address, a key or the fix", () => {
+  const J = B.open(EJ9, seeds[0]), p = J.v.plan, P = p.cloud;
+  const texts = [].concat(...EJ9.reqs.map((q) => [q.text, q.rung1(J.v, J.sim), q.rung2(J.v, J.sim), q.ok(J.v, J.sim)]), [EJ9.mason]).map((x) => String(x).toLowerCase());
+  for (const t of texts) for (const bad of [p.secret, p.userPw, p.srv.pw, P.keys[0], P.cidr, P.pub.cidr, P.priv.cidr, P.endpoint, P.inside.ours, P.inside.provider, P.campus, "sha384", "esp-gcm", "group 20", "--public-ip", "0.0.0.0/0", "--target"].map((x) => String(x).toLowerCase())) assert.ok(t.indexOf(bad) < 0, "names " + bad + ": " + t);
+  for (const q of EJ9.reqs) assert.ok(q.causes(J.sim, J.v).length >= 2, q.id + " has two causes or more, so the third rung can narrow");
+  for (const q of EJ9.reqs) for (const c of q.causes(J.sim, J.v)) assert.ok(c.text && c.text.length > 10 && c.not && c.not.length > 3, q.id + "/" + c.id + " has words of its own for the narrowed field");
+  const U = B.open(EJ9, seeds[0]); run(U, EJ9.solve(U.v));
+  const R2 = B.restore(EJ9, JSON.parse(JSON.stringify(B.save(U))));
+  assert.equal(JSON.stringify(R2.sim.net), JSON.stringify(U.sim.net));
+});
+
 /* every network in the campus's records, on each of the three VLAN sets (campus 11, 2025, 4242): no two overlap. The VPN's pool sat on
    10.b.250.0/24 until 2 December 2026, which is the printers' VLAN on the third set: the file server's replies to a VPN client would have
    gone to the printers. Checked on the last work order's records, so every network any work order adds is held to it */

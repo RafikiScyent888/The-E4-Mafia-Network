@@ -4739,6 +4739,19 @@ snapshot. Domains: Networking concepts (23%), Network implementation (20%),
 Network operations (19%), Network security (14%), Network troubleshooting
 (24%). The doc gives no numbered sub-objectives; invent none.
 
+## The rack gear from the owner's photographs (live 8 December 2026)
+
+The owner's photographs of 7 December 2026: an SFP+ pair, the label printer, a firewall, a modular rack router, a 24-port switch
+with 4 fibre slots, an OM3 LC cord, a 2U rack server. The owner: "Everything looks good in the models from your photos."
+- `assets/models/rack-gear.js`: the MSW-3900X for every layer 3 switch, the FW-2110 firewall (GE 0/0 to 0/7, SFP+ cages with dust
+  plugs; POWER, STATUS, HA, ALARM), the rack server for every server (its display shows its own name and live address), SB-14's
+  label printer (with a Physical tab of its own now), the SFP+ pair and the coiled OM3 cord (the preview only). The SFP module
+  rebuilt in `office-gear.js` (wire bail with a coloured sleeve, its label, LC plugs beige for multimode, blue for single-mode).
+- Print follows the lab where the photos differ; brand marks stay off.
+- The firewall's patch cables leave each plug straight, drop inside their own column and lie along the bench, so no cable crosses
+  another port's lights; Ports close-up frames the runs too (the models check found two link lights hidden before).
+- The modular rack router is kept for a later piece that needs a bigger router (the owner: "Keep the modular router for later").
+
 ## Photographs for the 3D models
 
 Asked for, not yet received. What was asked: for each item, front, back,

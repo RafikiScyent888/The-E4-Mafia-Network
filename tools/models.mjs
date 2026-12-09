@@ -372,7 +372,7 @@ CO.push(async () => {
 /* SO-10 on the desk, office 2025 (the back office's end holds the LX): a module in each switch's SFP1 with its orange cord,
    the back office's bail latch blue (LX), the closet's black (SX), both slots' lights dark; the LX swapped for an SX through
    the page, and the back office's latch drawn black and its slot lit */
-const bail = (p) => p.evaluate(async () => { const m = await import("./js/desk/model3d.js"), d = m.debug(), j = d.model.getObjectByName("port:SFP1"); if (!j) return "missing"; const plug = j.children.find((c) => /^plug:/.test(c.name)); if (!plug) return "no module"; let col = null; plug.traverse((o) => { if (!col && o.geometry && o.geometry.type === "TorusGeometry") col = "#" + o.material.color.getHexString(); }); return col; });
+const bail = (p) => p.evaluate(async () => { const m = await import("./js/desk/model3d.js"), d = m.debug(), j = d.model.getObjectByName("port:SFP1"); if (!j) return "missing"; const plug = j.children.find((c) => /^plug:/.test(c.name)); if (!plug) return "no module"; let col = null; plug.traverse((o) => { if (!col && o.userData.role === "bail") col = "#" + o.material.color.getHexString(); }); return col; });
 CO.push(async () => {
   const ctx = await GL.newContext({ viewport: { width: 900, height: 1000 }, reducedMotion: "reduce" });
   await ctx.addInitScript(() => { try { sessionStorage.setItem("e4-instructor", "1"); if (!sessionStorage.getItem("seeded")) { localStorage.setItem("e4-network-v1", JSON.stringify({ current: "SO-10", t: { "SO-10": { seed: 2025 } }, solved: {} })); sessionStorage.setItem("seeded", "1"); } } catch (e) { } });
@@ -605,6 +605,58 @@ CE.push(async () => {
   n = await fine(p); await p.click('.m3d-bar button:text-is("Lights")'); await settled(p, n);
   await led(p, "EN-J5 fibre ONT ETHERNET (unplugged)", null, "ETHERNET", "off");
   const k2 = await plugAt(p, "ETHERNET"); check(!k2.missing && k2.plug && k2.off > 10, "EN-J5 fibre ONT: unplugged, the plug hangs out of ETHERNET " + JSON.stringify(k2));
+  await ctx.close();
+});
+/* The owner's photographs of 7 December 2026: EN-J6 done (enterprise 5501). The firewall (FW-2110): its own model; POWER and STATUS lit, HA
+   and ALARM dark; a plug in GE 0/0 to 0/2 with their link lights lit, GE 0/5 empty and dark. The file server: the rack server's model, a plug in
+   ports 1 to 3 (eno1 to eno3) and none in 4, its display showing its own name and address. The Annex core switch: the MSW-3900X's own model,
+   its module's latch blue (the LX) with the link lit; distribution switch 1's port 1 plugged and lit */
+CE.push(async () => {
+  const { p, ctx } = await office("EN-J6", 5501);
+  const model = () => p.evaluate(async () => { const m = await import("./js/desk/model3d.js"); return m.debug().model.name; });
+  await physical(p, "fw", "Lights and console");
+  check(await model() === "device:Firewall", "EN-J6 firewall: drawn with its own model, drew " + await model());
+  await led(p, "EN-J6 firewall POWER", null, "POWER", "green"); await led(p, "EN-J6 firewall STATUS", null, "STATUS", "green");
+  await led(p, "EN-J6 firewall HA (no standby pair)", null, "HA", "off"); await led(p, "EN-J6 firewall ALARM", null, "ALARM", "off");
+  let n = await fine(p); await p.click('.m3d-bar button:text-is("Ports close-up")'); await settled(p, n);
+  for (const q of ["0", "1", "2"]) { const k = await plugAt(p, "GE 0/" + q); check(!k.missing && k.plug && k.off < 1, "EN-J6 firewall: a cable in GE 0/" + q + " " + JSON.stringify(k)); await led(p, "EN-J6 firewall GE 0/" + q + " link", "GE 0/" + q, "link", "green"); }
+  const e5 = await plugAt(p, "GE 0/5"); check(!e5.missing && e5.plug === false, "EN-J6 firewall: GE 0/5 empty " + JSON.stringify(e5));
+  await led(p, "EN-J6 firewall GE 0/5 link (nothing in it)", "GE 0/5", "link", "off");
+  await physical(p, "fsrv", "Rear ports");
+  check(await model() === "device:Rack server", "EN-J6 file server: drawn with the rack server's model, drew " + await model());
+  for (const q of ["1", "2", "3"]) { const k = await plugAt(p, q); check(!k.missing && k.plug && k.off < 1, "EN-J6 file server: a cable in port " + q + " (eno" + q + ") " + JSON.stringify(k)); }
+  const s4 = await plugAt(p, "4"); check(!s4.missing && s4.plug === false, "EN-J6 file server: port 4 (eno4) empty " + JSON.stringify(s4));
+  await led(p, "EN-J6 file server port 1 link", "1", "link", "green");
+  const lcd = await p.evaluate(async () => { const m = await import("./js/desk/model3d.js"); let t = null; m.debug().model.traverse((o) => { if (o.userData.role === "lcd") t = o.userData.text; }); const S = window.__e4b.T.sim, x = S.d.fsrv; return [t, x.host + "\n" + S.addr("fsrv").ip]; });
+  check(lcd[0] === lcd[1], "EN-J6 file server: its display shows its own name and address, drew " + JSON.stringify(lcd));
+  check(new RegExp("On its front display: " + lcd[1].split("\n")[0]).test(await p.$eval(".m3d-says", (x) => x.textContent)), "EN-J6 file server: the words give its display");
+  await physical(p, "anxc", "Fibre slots");
+  check(await model() === "device:Layer 3 switch", "EN-J6 Annex core switch: drawn with the MSW-3900X's own model, drew " + await model());
+  check(await bail(p) === "#2f6fd0", "EN-J6 Annex core switch: its module's bail latch is blue (LX): " + await bail(p));
+  await led(p, "EN-J6 Annex core switch SFP 25 link", "SFP1", "link", "green");
+  await physical(p, "dist1", "Front close-up");
+  const d1 = await plugAt(p, "1"); check(!d1.missing && d1.plug && d1.off < 1, "EN-J6 distribution switch 1: a cable in port 1 " + JSON.stringify(d1));
+  await led(p, "EN-J6 distribution switch 1 port 1 link", "1", "link", "green"); await led(p, "EN-J6 distribution switch 1 STATUS", null, "SYSTEM", "green");
+  await ctx.close();
+});
+/* SB-14's label printer (business 11): its own model, the Ethernet cable in NETWORK with its link lit; unplugged on the page: the plug out,
+   the link dark */
+CE.push(async () => {
+  const ctx = await GL.newContext({ viewport: { width: 900, height: 1000 }, reducedMotion: "reduce" });
+  await ctx.addInitScript(() => { try { sessionStorage.setItem("e4-instructor", "1"); } catch (e) { } });
+  await ctx.addInitScript(() => { if (!sessionStorage.getItem("seeded")) { localStorage.setItem("e4-network-v1", JSON.stringify({ current: "SB-14", t: { "SB-14": { seed: 11 } }, solved: {} })); sessionStorage.setItem("seeded", "1"); } });
+  const p = await ctx.newPage(); p.on("pageerror", (e) => errs.push("desk SB-14: " + e.message));
+  await p.goto(base + "index.html"); await p.waitForFunction(() => window.__e4);
+  if (plant) await p.evaluate(plant);
+  check(await p.evaluate(() => window.__e4.T.def.id) === "SB-14", "SB-14 models: the desk opened SB-14");
+  await physical(p, "printer2", "Its back");
+  check(await p.evaluate(async () => { const m = await import("./js/desk/model3d.js"); return m.debug().model.name; }) === "device:Label printer", "SB-14 label printer: drawn with its own model");
+  const k = await plugAt(p, "NETWORK"); check(!k.missing && k.plug && k.off < 1, "SB-14 label printer: its cable in NETWORK " + JSON.stringify(k));
+  await led(p, "SB-14 label printer NETWORK link", "NETWORK", "link", "green");
+  let n = await fine(p); await p.click('.cabs li button:text-is("Unplug it")'); await settled(p, n);
+  n = await fine(p); await p.click('.m3d-bar button:text-is("Its back")'); await settled(p, n);
+  const k2 = await plugAt(p, "NETWORK"); check(!k2.missing && k2.plug && k2.off > 10, "SB-14 label printer: unplugged, the plug hangs out of NETWORK " + JSON.stringify(k2));
+  await led(p, "SB-14 label printer NETWORK link (unplugged)", "NETWORK", "link", "off");
   await ctx.close();
 });
 const RUN = process.env.ONLY === "office" ? CO : process.env.ONLY === "business" ? CB : process.env.ONLY === "enterprise" ? CE : C.concat(CO, CB, CE);

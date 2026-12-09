@@ -64,7 +64,7 @@ const fix13 = (T) => { const v = T.v, L = v.list; return v.kind === "guest-out" 
 const again13 = (T) => T.v.kind === "guest-out" ? radioOn : [];
 /* SB-14: the label printer off the printer's address, the way it came by it; it asks again (or is set by hand) */
 const pre14 = (T) => T.v.plan.vlans.printers.net.replace(/0$/, "");
-const lp14 = { t: "client", dev: "printer2", values: { mode: "dhcp" } };   /* saved on its control panel as DHCP again: it asks for an address (as on the page; it has no Physical tab) */
+const lp14 = { t: "client", dev: "printer2", values: { mode: "dhcp" } };   /* saved on its control panel as DHCP again: it asks for an address (as on the page) */
 const fix14 = (T) => T.v.kind === "pool" ? ["ip dhcp excluded-address " + T.v.printer] : ["no ip dhcp pool LABEL-PRINTER"];
 const pool14 = (T) => { const P = T.v.plan.vlans.printers; return ["ip dhcp excluded-address " + pre14(T) + "1 " + pre14(T) + "29", "ip dhcp pool PRINTERS", "network " + P.net + " 255.255.255.0", "default-router " + P.gw, "exit"]; };
 const hand14 = (T, host) => ({ t: "client", dev: "printer2", values: { mode: "static", ip: pre14(T) + host, mask: "255.255.255.0", gw: T.v.plan.vlans.printers.gw } });

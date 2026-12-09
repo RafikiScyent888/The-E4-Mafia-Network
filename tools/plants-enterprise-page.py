@@ -43,7 +43,7 @@ PLANTS = [
  ("EN-J6: the firewall and the web server left off the logical diagram", "enterprise", "EN-J6", "js/desk/draw.js", '"bont", "fw", "web", "rlap", "cloud"] : []).filter(', '"bont", "rlap", "cloud"] : []).filter('),
  ("EN-J6: show nameif empty", "enterprise", "EN-J6", "js/net/fwcli.js", 'return [pad("Interface", 25) + pad("Name", 25) + "Security"].concat(FW_PORTS.filter(', 'return [pad("Interface", 25) + pad("Name", 25) + "Security"].concat([].filter('),
  ("EN-J6: no curl on Windows", "enterprise", "EN-J6", "js/net/cmd.js", 'case "curl": { const r = WEB.curl(sim, id, args); return { out:', 'case "curl-off": { const r = WEB.curl(sim, id, args); return { out:'),
- ("EN-J6: the firewall's Physical tab says nothing of its model", "enterprise", "EN-J6", "js/net/pages.js", "The firewall's 3D model is still to be built: it waits for photographs of a real one.", "The firewall."),
+ ("EN-J6: the firewall's Physical tab says nothing of what's printed on it", "enterprise", "EN-J6", "js/net/physical.js", 'says.push("Printed on the front: FW-2110, SECURITY APPLIANCE.', 'says.push("Printed on the front: SECURITY APPLIANCE.'),
  ("EN-J6: packet-tracer without its Action line", "enterprise", "EN-J6", "js/net/fwcli.js", 'L.push("Action: " + action);', ''),
  ("EN-J6: the firewall's write memory without [OK]", "enterprise", "EN-J6", "js/net/fwcli.js", '" bytes copied in 0.230 secs", "[OK]"];', '" bytes copied in 0.230 secs"];'),
  ("EN-J7 left off the enterprise's work orders", "enterprise", "EN-J7", "js/build/enterprise.js", "export const ENTERPRISE_JOBS = [EJ1, EJ2, EJ3, EJ4, EJ5, EJ6, EJ7, EJ8, EJ9, EJ10];", "export const ENTERPRISE_JOBS = [EJ1, EJ2, EJ3, EJ4, EJ5, EJ6, EJ8, EJ9, EJ10];"),

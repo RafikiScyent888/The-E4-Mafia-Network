@@ -7,7 +7,7 @@ PLANTS = [
  ("a level 2 ticket opens while its level is locked", "js/desk/app.js", "  if (!isOpen(def.level || 1)) def = HOME_TICKETS[0];", ""),
  ("the office tickets left out of the level 2 queue", "js/desk/left.js", "      tickets.forEach(function (t) { ol.appendChild(el(\"li\", null, ticketButton(ctx, t))); });\n", ""),
  ("your laptop has no device button on the desk", "js/desk/app.js", '"printer", "tech", "injector"', '"printer", "injector"'),
- ("the office's ticket card says home network", "js/desk/app.js", '({ office: "office network", business: "business network" }[net.site] || "home network")', '"home network"'),
+ ("the office's ticket card says home network", "js/desk/app.js", '{ office: "office network", business: "business network", campus: "campus network" }[net.site] || "home network"', '"home network"'),
  ("Mason never says SO-01's fix isn't saved", "js/tickets/office.js", "  partial() { return \"It runs right now, but the switch hasn't saved it: the next power cut or reload puts the printer's port back the way it was.\"; },", "  partial() { return \"\"; },"),
  ("show version never says it came back from a power cut", "js/net/swcli.js", '"System returned to ROM by " + (sw.restart || "power-on"), "",', ''),
  ("a duplex mismatch shows no late collisions", "js/net/swcli.js", "const d = duplexEnds(p, l); if (!d.mismatch) return null;", "return null;"),

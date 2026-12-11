@@ -14,6 +14,7 @@ import { exec } from "../net/cmd.js";
 import { page, physical } from "../net/pages.js";
 import { rng, hash } from "../net/util.js";
 import { checkSheet, sheetRows } from "../net/ipam.js";
+import { stamp } from "../proof/log.js";
 
 const STATE_CHANGING = { cmd: 1, reseat: 1, unplug: 1, replace: 1, tighten: 1, power: 1, router: 1, client: 1, rogue: 1, print: 1, speed: 1, outside: 1, rejoin: 1, pcprinter: 1, forget: 1, join: 1, injector: 1, tftp: 1, crossover: 1, ipam: 1, tone: 1, repatch: 1, cablemap: 1, sfp: 1, polarity: 1, unstray: 1, joinssid: 1, apnet: 1, radio: 1, cabinet: 1, vpnconnect: 1, vpndisconnect: 1 };   /* print, speed and outside change nothing, but they draw on the same counter as ping, so replay needs them; the last four are the business's pages (its access point, the phones' Wi-Fi, the closet cabinet); vpnconnect and vpndisconnect, the field laptop's secure client (Level 5's tickets) */
 const PHYSICAL = { look: 1, test: 1, reseat: 1, unplug: 1, replace: 1, crossover: 1, tighten: 1, power: 1, tone: 1, probe: 1, repatch: 1, polarity: 1, unstray: 1 };   /* unstray: CP-15's switch nobody recorded, taken away */
@@ -29,27 +30,28 @@ export function open(def, seed) {
   if (!built) throw new Error(def.id + ": the fault would not show on any seed");
   if (built.sim.bump) built.sim.bump();   /* the fault was planted straight into the network: the first pass after it runs */
   const opts = rng(hash(def.id + "/opts/" + s)).shuffle(def.options(built.v, built.sim));
-  return { def: def, seed: s, sim: built.sim, v: built.v, opts: opts, reds: [], struck: [], wrong: 0, rung: 0, diagnosed: false, fixed: false, proven: false, solved: false, evidence: [], net: [], fixHint: 0, notes: "", partial: null };
+  return { def: def, seed: s, sim: built.sim, v: built.v, opts: opts, reds: [], struck: [], wrong: 0, rung: 0, diagnosed: false, fixed: false, proven: false, solved: false, evidence: [], net: [], fixHint: 0, notes: "", partial: null, proofAt: null };
 }
 
 /* rebuild the network for a saved ticket and replay what changed it */
 export function restore(def, saved) {
   const T = open(def, saved.seed);
-  for (const a of saved.net || []) { apply(T, a, true); T.net.push(a); }   /* kept as well as replayed, so the next save holds everything done before a reload */
-  Object.assign(T, { reds: saved.reds || [], struck: saved.struck || [], wrong: saved.wrong || 0, rung: saved.rung || 0, diagnosed: !!saved.diagnosed, proven: !!saved.proven, solved: !!saved.solved, evidence: saved.evidence || [], fixHint: saved.fixHint || 0, notes: saved.notes || "" });
+  for (const a of saved.net || []) { if (a.t === "cmd" && a.at === undefined) stamp(T.sim, a); apply(T, a, true); T.net.push(a); }   /* kept as well as replayed, so the next save holds everything done before a reload; progress saved before the log was stamped is stamped as it replays */
+  Object.assign(T, { reds: saved.reds || [], struck: saved.struck || [], wrong: saved.wrong || 0, rung: saved.rung || 0, diagnosed: !!saved.diagnosed, proven: !!saved.proven, solved: !!saved.solved, evidence: saved.evidence || [], fixHint: saved.fixHint || 0, notes: saved.notes || "", proofAt: saved.proofAt == null ? null : saved.proofAt });
   T.fixed = def.fixed(T.sim, T.v);
   return T;
 }
 export function save(T) {
-  return { seed: T.seed, net: T.net, reds: T.reds, struck: T.struck, wrong: T.wrong, rung: T.rung, diagnosed: T.diagnosed, proven: T.proven, solved: T.solved, evidence: T.evidence, fixHint: T.fixHint, notes: T.notes };
+  return { seed: T.seed, net: T.net, reds: T.reds, struck: T.struck, wrong: T.wrong, rung: T.rung, diagnosed: T.diagnosed, proven: T.proven, solved: T.solved, evidence: T.evidence, fixHint: T.fixHint, notes: T.notes, proofAt: T.proofAt == null ? null : T.proofAt };
 }
 
 /* everything the student does goes through here */
 export function act(T, a) {
+  stamp(T.sim, a);   /* where it was typed, and whether it was a password (the technician's report never shows one) */
   const res = apply(T, a, false);
   if (res && res.facts) observe(T, res.facts);
   T.fixed = T.def.fixed(T.sim, T.v);
-  if (res && res.facts && T.fixed && !T.proven && T.def.proves(res.facts, T.sim, T.v)) { T.proven = true; res.proved = true; T.partial = null; }
+  if (res && res.facts && T.fixed && !T.proven && T.def.proves(res.facts, T.sim, T.v)) { T.proven = true; res.proved = true; T.partial = null; T.proofAt = STATE_CHANGING[a.t] ? T.net.length - 1 : null; }
   /* it works, but the cause is still there (a symptom treated): Mason says so */
   else if (res && res.facts && !T.fixed && !T.proven && T.def.partial && T.def.proves(res.facts, T.sim, T.v)) { T.partial = T.def.partial(T.v, T.sim); res.partial = T.partial; }
   if (!T.solved && T.diagnosed && T.fixed && T.proven) { T.solved = true; res.solved = true; }

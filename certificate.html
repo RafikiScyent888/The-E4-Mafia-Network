@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Level certificate · The E4 Mafia Network</title>
+<meta name="description" content="The E4 Mafia Network: your certificate for a finished level, its code from your instructor, and the details to add it to LinkedIn.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231e3a8a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/e4.css">
+<link rel="stylesheet" href="css/report.css">
+</head>
+<body data-page="report">
+<header class="rbar">
+  <span class="brand2">THE E4 MAFIA <span>NETWORK</span></span>
+  <nav class="rnav" aria-label="Back to the lab"><a href="index.html">Ticket Desk</a><a href="build.html">Build</a><a href="portfolio.html">Your hands-on proof</a></nav>
+  <span class="spacer"></span>
+  <button id="dys" type="button" aria-pressed="false">Easier reading: off</button>
+</header>
+<main class="rmain" id="main">
+  <div class="rtop">
+    <div>
+      <h1 id="ch">Your level certificate</h1>
+      <p class="lede">For a level you've finished. It counts once your instructor issues its code: send them your technician's reports, and they'll send you the code for your name.</p>
+    </div>
+    <div class="rtools" id="tools" hidden>
+      <label class="f" for="techName">Your name, exactly as your instructor has it</label>
+      <input id="techName" type="text" autocomplete="name" maxlength="80">
+      <label class="f" for="certCode">Certificate code from your instructor</label>
+      <input id="certCode" type="text" autocomplete="off" spellcheck="false" maxlength="40" placeholder="CWP-E4-L1-XXXX-XXXX">
+      <p id="codeMsg" class="small" role="status"></p>
+      <button type="button" class="btn" id="printBtn">Print or save as PDF</button>
+    </div>
+  </div>
+  <p id="status" class="rstatus" role="status">Opening your certificate.</p>
+  <article class="cert" id="cert" aria-label="Level certificate" hidden></article>
+  <section class="pf" id="li" aria-labelledby="lih" hidden>
+    <h2 id="lih">Add it to LinkedIn</h2>
+    <p class="small">LinkedIn opens its own form for Licenses &amp; Certifications. It no longer fills the form in itself, so copy each of these into it.</p>
+    <p><a class="btn" id="liBtn" href="https://www.linkedin.com/profile/add?startTask=CERTIFICATION_NAME" target="_blank" rel="noopener">Open LinkedIn's form</a></p>
+    <dl class="lidl" id="liVals"></dl>
+  </section>
+</main>
+<footer>Cyber Warrior Program — built by an instructor, for students, to make certification study more interactive. For educational purposes only. Not affiliated with, endorsed by, or sponsored by CompTIA®. All trademarks belong to their respective owners.</footer>
+<script type="module" src="js/proof/certpage.js"></script>
+</body>
+</html>

@@ -11,6 +11,8 @@ export function load() {
   s.t = s.t || {}; s.solved = s.solved || {};
   return s;
 }
+/* the day a ticket or work order was first finished in this browser (its technician's report is dated by it): the local date, never UTC */
+export function stampDay(s, id) { s.on = s.on || {}; if (!s.on[id]) { const d = new Date(); s.on[id] = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); } }
 export function store(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* private window: progress lasts for this visit */ } }
 
 export function newSeed() {

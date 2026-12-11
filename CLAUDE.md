@@ -4729,6 +4729,34 @@ The owner, 2 December 2026: "Keep building, start Level 5's tickets." Network+ V
     keeps none); EN-J8's drive filling the secure client's form in `.win` (the window is `#win`). And EN-J7's 43 Node plants are all caught
     after its wrong-ways test was strengthened.
 
+## The hands-on proof pilot (`save/proof-pilot`, worktree `/home/user/e4-pilot`; live 9 December 2026)
+
+The owner, 7 December 2026: "Yes, pilot on E4 with Instructor 1 alone". The plan: "Hands-on proof from the labs: plan"
+(https://claude.ai/artifact/SpwGhuG7e4gNufyTvhJhRk); the approved preview: https://claude.ai/artifact/LGZ6rEpTA531f9jBoEGKLU. Built on its own
+branch from E4's finished tree; live 9 December 2026, after E4's last ticket, with the full checks on its own tree.
+
+- **Step 1, the command log** (`js/proof/log.js`): every action stamped with where it was typed (`a.at`), passwords typed at a prompt marked
+  (`a.secret`), a pulled cable's ends kept. `redactLine` hides a secret by the command's shape (abbreviations too); `knownSecrets` hides any
+  password the records hold wherever it turns up (device ids never read as keys). A report never carries a password.
+- **Step 2, the technician's report** (`report.html#t=CP-01` or `#j=SO-J1`, `js/proof/page.js`, `report.js`, `css/report.css`): rebuilt from
+  this browser's save; the complaint or the client's words, what the commands showed, every command in order and where, the fix and its proof;
+  the student's name and two parts of their own (`e4-reports-v1`); printed as the paper alone. The day finished is stamped (`stampDay`).
+- **Step 3, resume lines and interview cards** (`portfolio.html`, `js/proof/resume.js`): lines for finished work only, each with the Network+
+  items it matches word for word (`tools/objectives-netplus-2026-12-07.md`); the interview card under each ticket's report.
+- **Step 4, the level certificate** (`certificate.html#L=n`, `js/proof/cert.js`, `certpage.js`): only for a level finished in this browser;
+  "Not issued yet" until the student types the code Instructor 1 sent. Codes `CWP-E4-L<n>-XXXX-XXXX` (no I, L, O, U, 0 or 1). The tier comes only
+  from the hub's verify list (`/Cyber-Warrior-Command-Center-2.0/verify-list.json`): "Instructor verified" only when the list has this code with
+  this name at that tier. Each list line is `{f, lab, level, tier, date}`, `f` the SHA-256 of `"cwp-verify-v1|" + code + "|" + name` (both
+  normalised): no name. Add to LinkedIn opens LinkedIn's own form (it no longer fills it in), with every value beside it to copy; its credential
+  link is the verify page with the code filled in (`verifyLink`). The instructor's code tool is in the Instructor window (both pages, behind the
+  PIN): name, level, tier, date; it shows the code and the list's line, and keeps nothing.
+- **Step 5, the verify page on the hub** (RafikiScyent888/Cyber-Warrior-Command-Center-2.0, `verify.html`, `verify-list.json`, branch
+  `save/proof-pilot`, live on the hub's `main` 9 December 2026): the hub's own copy of the fingerprint rules, held to the same vectors as `tests/proof.test.js` ("the verify
+  fingerprint matches the vectors ..."): change one and both checks fail until the other matches.
+- **Checks:** `tests/proof.test.js`; `tools/report.mjs` (34) with `tools/plants-report.py` (13); `tools/cert.mjs` (28: the certificate, the
+  code tool through the PIN from `E4_PIN`, the list routed) with `tools/plants-cert.py` (17); the contrast states in
+  `tools/aaa-report-states.json` (12). The hub: `verify/verify-page.mjs` and its 13 plants.
+
 ## Objectives
 
 Read from the owner's "All updated Objectives" Google Doc
